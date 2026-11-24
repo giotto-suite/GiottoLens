@@ -697,8 +697,10 @@
         sprintf("GiottoDisk::setArtifactDumpDir(%s)", r(project)),
         sprintf("src <- GiottoDisk::sourceCreate(%s)", r(project)),
         sprintf("g <- Giotto::%s(\n    %s\n)", spec$fun, paste(a, collapse = ",\n    ")),
-        sprintf("GiottoDisk::snapshotSave(src, g, name = %s%s)", r(snapshot),
-            if (!is.null(description)) paste0(", description = ", r(description)) else "")
+        sprintf("GiottoDisk::snapshotSave(src, g, name = %s%s%s)", r(snapshot),
+            if (!is.null(description)) paste0(", description = ", r(description)) else "",
+            if (!is.null(spec$platform)) paste0(", extra = list(platform = ", r(spec$platform), ")")
+            else "")
     ), collapse = "\n")
 }
 
@@ -734,7 +736,7 @@
 # reader's steps; tilework's progressr updates count the running step's
 # tiles; the reader's messages are the log and the job's progress text.
 .jw_import <- function(fun, args, project, snapshot, description, threads, method,
-                       steps = list()) {
+                       steps = list(), platform = NULL) {
     options(giotto.cores = threads, giotto.no_python_warn = TRUE, progressr.enable = TRUE)
     tr <- .lens_step_tracker(c(list(list(id = "project", label = "Create the project")), steps,
         list(list(id = "snapshot", label = "Save the snapshot"))))
@@ -767,7 +769,8 @@
             })
         tr$set("snapshot", state = "running")
         suppressMessages(GiottoDisk::snapshotSave(src, g, name = snapshot, keep = TRUE,
-            creator = "GiottoLens", description = description, method = method, verbose = FALSE))
+            creator = "GiottoLens", description = description, method = method,
+            extra = if (!is.null(platform)) list(platform = platform), verbose = FALSE))
         tr$set("snapshot", state = "done")
     }, error = function(e) tr$finish(FALSE))
     tr$finish(TRUE)

@@ -39,6 +39,27 @@
     })
 }
 
+# The platform recorded at import (`extra$platform`, .jw_import()) on
+# snapshot `tag` of `src` or the nearest snapshot it was made from; NULL when
+# none has one
+.snapshot_platform <- function(src, tag) {
+    all <- GiottoDisk::snapshotInfo(src, deleted = TRUE)
+    seen <- character()
+    todo <- tag
+    while (length(todo)) {
+        t <- todo[[1L]]
+        todo <- todo[-1L]
+        if (t %in% seen) next
+        seen <- c(seen, t)
+        i <- match(t, all$tag)
+        if (is.na(i)) next
+        p <- all$extra[[i]]$platform
+        if (is.character(p) && length(p) == 1L && nzchar(p)) return(p)
+        todo <- c(todo, as.character(unlist(all$parents[[i]])))
+    }
+    NULL
+}
+
 # What the info button and object_info() show of snapshot `tag` of `src`,
 # read from its sidecars without loading it: snapshot.json (who saved it, why,
 # from what) and manifest.json (what the object holds). `save` is the row of

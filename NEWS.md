@@ -21,6 +21,16 @@
   gene matrix, cell metadata, mosaic images, score threshold and negative control keywords,
   with the run's details from `experiment.json`. Choosing the experiment folder asks for a
   region folder. `import_dataset(platform = "merscope")` does the same from R.
+* Preprocessing's QC filter has "min counts per cell": cells with fewer raw counts over all
+  features are removed before `filterGiotto()`, and the QC: counts panel shows the cutoff.
+  Its default is 10 for a snapshot imported from MERSCOPE, 5 for one imported from Xenium,
+  and 10 otherwise. "feature in min cells" and "min features per cell" now default to 1.
+  An import records its platform on the snapshot (`extra = list(platform = )`), and
+  snapshots made from it inherit it.
+* Preprocessing defaults follow the number of features of the object: with 1,000 or fewer,
+  PCA uses all features; with more than 10,000, highly variable features use `var_p_resid`
+  and keep up to 3,000. With `var_p_resid`, `calculateHVF()` is called without
+  `expression_values`.
 * An import shows a checklist of what it loads (create the project, transcripts, each
   polygon set, expression, gene panel, cell metadata, each image, save the snapshot), each
   step with a timer, a tick when done or a cross when it fails, and a bar with tiles done

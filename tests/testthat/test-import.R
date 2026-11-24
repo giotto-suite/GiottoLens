@@ -258,7 +258,7 @@ test_that("the default folder: preference, else the fallback, else none and a fo
 })
 
 test_that("the R code passes the arguments given and saves a snapshot", {
-    spec <- list(fun = "createGiottoXeniumObject", dir_arg = "xenium_dir")
+    spec <- list(platform = "xenium", fun = "createGiottoXeniumObject", dir_arg = "xenium_dir")
     code <- .import_code(spec, "/d", list(qv_threshold = 30, load_images = NULL), "/p", "imported",
         "first")
     expect_identical(strsplit(code, "\n")[[1L]], c(
@@ -270,7 +270,8 @@ test_that("the R code passes the arguments given and saves a snapshot", {
         "    load_images = NULL,",
         "    backend = src",
         ")",
-        "GiottoDisk::snapshotSave(src, g, name = \"imported\", description = \"first\")"))
+        paste0("GiottoDisk::snapshotSave(src, g, name = \"imported\", description = \"first\", ",
+            "extra = list(platform = \"xenium\"))")))
     expect_error(.import_args_check(list(fun = "createGiottoXeniumObject", dir_arg = "xenium_dir"),
         list(nope = 1), "t"), "not an argument of Giotto::createGiottoXeniumObject")
 })

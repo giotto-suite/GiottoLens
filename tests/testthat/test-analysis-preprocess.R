@@ -114,7 +114,7 @@ test_that("a change reruns only the steps below it", {
     a$wait(300)
     st <- vapply(a$status, `[[`, "", "status")
     expect_true(all(st == "done"), info = paste(names(st), st, collapse = ", "))
-    expect_setequal(names(r$panels()), c("qc-cells", "qc-feats", "pca-elbow"))
+    expect_setequal(names(r$panels()), c("qc-counts", "qc-cells", "qc-feats", "pca-elbow"))
     expect_true(all(c("qc_pass", "umap_1", "umap_2", "leiden_clus", "cell_type",
         "cell_type_auto", "cell_type_auto_score") %in% names(meta())))
     priv <- a$.__enclos_env__$private

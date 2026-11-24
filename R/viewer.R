@@ -2037,6 +2037,9 @@ LensViewer <- R6::R6Class("LensViewer",
         # What the analysis is given of the viewer
         analysis_host = function() list(
             root = paste0("snapshot:", private$snapshot),
+            platform = if (!is.null(private$project) && !is.null(private$snapshot))
+                tryCatch(.snapshot_platform(private$project, private$snapshot),
+                    error = function(e) NULL),
             start_job = function(label, fun, args, progress = FALSE, on_end = NULL)
                 private$start_job(label, fun, args, progress = progress, on_end = on_end),
             cancel = function(id, why) private$cancel(id, why),
@@ -3157,7 +3160,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 fun = spec$fun, args = full, project = project, snapshot = snapshot,
                 description = description, threads = .lens_pref("threads"),
                 method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
-                steps = steps),
+                steps = steps, platform = spec$platform),
                 ref = ref, progress = TRUE, own = TRUE, on_end = function(r) {
                     private$import_job <- NULL
                     if (r$state == "done") {

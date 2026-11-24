@@ -344,6 +344,9 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   time (`private$import_job`). A failed or cancelled import removes what it wrote
   (`.import_cleanup()`). The page opens the result with `open`; with `analyze`,
   `private$analyze_next` makes `open_snapshot()` of that snapshot start Preprocessing.
+- An import records its platform on the snapshot it saves (`extra$platform`, `.jw_import()`).
+  `.snapshot_platform()` reads it from a snapshot or the nearest snapshot it was made from;
+  nothing else sets or guesses a platform.
 
 ### Jobs (adr/0025)
 
@@ -397,6 +400,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   the value from the nearest step above. Result names of the Preprocessing steps come from
   `.lens_names()` (`.pre_names()`); the viewer gets the cluster and cell type column names
   in `analysis_markers` (`columns`).
+- Defaults that depend on the data come from `.data_defaults(platform, n_feats)`, applied
+  by `default_values()` over the catalog's fixed defaults: the QC filter's min counts per
+  cell by platform (host's `platform`, from `.snapshot_platform()`), and PCA features and
+  HVF method by the number of features. The schema's `default` of a parameter is the same.
 
 ### Preferences
 

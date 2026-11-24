@@ -280,10 +280,11 @@
     nndescent <- requireNamespace("rnndescent", quietly = TRUE)
     list(
         filter = list(
+            .num("min_counts_per_cell", "min counts per cell", 10, c(0, 200), integer = TRUE),
             .num("expression_threshold", "expression threshold", 1, c(0, 10), step = 0.5),
-            .num("feat_det_in_min_cells", "feature in min cells", 100, c(0, 500),
+            .num("feat_det_in_min_cells", "feature in min cells", 1, c(0, 500),
                 integer = TRUE),
-            .num("min_det_feats_per_cell", "min features per cell", 10, c(0, 300),
+            .num("min_det_feats_per_cell", "min features per cell", 1, c(0, 300),
                 integer = TRUE)
         ),
         normalize = list(
@@ -483,6 +484,15 @@
             fun = "filterGiotto",
             params = par$filter,
             run = function(g, p) {
+                if (p$min_counts_per_cell > 0) {
+                    st <- as.data.frame(Giotto::addStatistics(g, expression_values = "raw",
+                        return_gobject = FALSE, verbose = FALSE)$cell_stats)
+                    keep <- as.character(st$cells[st$total_expr >= p$min_counts_per_cell])
+                    if (length(keep) < 2L)
+                        stop("fewer than 2 cells have at least ", p$min_counts_per_cell,
+                            " counts (min counts per cell)")
+                    g <- GiottoClass::subsetGiotto(g, cell_ids = keep, verbose = FALSE)
+                }
                 out <- Giotto::filterGiotto(g,
                     expression_threshold   = p$expression_threshold,
                     feat_det_in_min_cells  = p$feat_det_in_min_cells,
@@ -491,9 +501,11 @@
                 out
             },
             result = function(g, p, before) {
-                feats <- as.data.frame(Giotto::addStatistics(before, expression_values = "raw",
+                stats <- Giotto::addStatistics(before, expression_values = "raw",
                     detection_threshold = ceiling(p$expression_threshold) - 1,
-                    return_gobject = FALSE, verbose = FALSE)$feat_stats)
+                    return_gobject = FALSE, verbose = FALSE)
+                feats <- as.data.frame(stats$feat_stats)
+                all_cells <- as.data.frame(stats$cell_stats)
                 by_feat <- Giotto::filterGiotto(before,
                     expression_threshold   = p$expression_threshold,
                     feat_det_in_min_cells  = p$feat_det_in_min_cells,
@@ -505,7 +517,8 @@
                 kept_feats <- GiottoClass::featIDs(g)
                 list(
                     meta = data.frame(cell_ID = as.character(cells$cells),
-                        qc_nr_feats = cells$nr_feats, qc_total_expr = cells$total_expr,
+                        qc_nr_feats = cells$nr_feats,
+                        qc_total_expr = all_cells$total_expr[match(cells$cells, all_cells$cells)],
                         qc_pass = ifelse(cells$cells %in% kept_cells, "pass", "removed")),
                     feats = data.frame(feat_ID = as.character(feats$feats),
                         nr_cells = feats$nr_cells,
@@ -542,17 +555,21 @@
             label = "Highly variable features", input = "normalize",
             fun = "calculateHVF",
             params = par$hvf,
-            run = function(g, p) Giotto::calculateHVF(g,
-                expression_values = .lens_values(p), method = p$method,
-                reverse_log_scale = p$reverse_log_scale, logbase = p$logbase,
-                expression_threshold = p$expression_threshold,
-                nr_expression_groups = p$nr_expression_groups,
-                zscore_threshold = p$zscore_threshold,
-                difference_in_cov = p$difference_in_cov,
-                var_threshold = p$var_threshold, n_top_feats = p$n_top_feats,
-                theta = p$theta, random_subset = p$random_subset,
-                set_seed = p$set_seed, seed_number = p$seed_number, calc_gini = p$calc_gini,
-                show_plot = FALSE, return_plot = FALSE, save_plot = FALSE),
+            run = function(g, p) {
+                args <- list(method = p$method,
+                    reverse_log_scale = p$reverse_log_scale, logbase = p$logbase,
+                    expression_threshold = p$expression_threshold,
+                    nr_expression_groups = p$nr_expression_groups,
+                    zscore_threshold = p$zscore_threshold,
+                    difference_in_cov = p$difference_in_cov,
+                    var_threshold = p$var_threshold, n_top_feats = p$n_top_feats,
+                    theta = p$theta, random_subset = p$random_subset,
+                    set_seed = p$set_seed, seed_number = p$seed_number, calc_gini = p$calc_gini,
+                    show_plot = FALSE, return_plot = FALSE, save_plot = FALSE)
+                if (p$method != "var_p_resid") args <- c(list(expression_values = .lens_values(p)),
+                    args)
+                eval(as.call(c(list(quote(Giotto::calculateHVF), quote(g)), args)))
+            },
             result = function(g, p, before) {
                 fm <- as.data.frame(GiottoClass::fDataDT(g))
                 n <- sum(fm$hvf == "yes")
@@ -561,7 +578,8 @@
                     summary = sprintf("%d of %d features", n, nrow(fm)))
             },
             code = function(p, up) paste0("g <- calculateHVF(g, ", paste(c(
-                paste0("expression_values = ", .code_value(.values_of(p, up))),
+                if (!identical(p$method, "var_p_resid"))
+                    paste0("expression_values = ", .code_value(.values_of(p, up))),
                 .preprocess_args("hvf", p, c("method", "reverse_log_scale", "logbase",
                     "expression_threshold", "nr_expression_groups", "zscore_threshold",
                     "difference_in_cov", "var_threshold", "n_top_feats", "theta",
@@ -837,6 +855,12 @@
 
 .analysis_help_preprocess <- function() list(
     filter = list(
+        min_counts_per_cell = paste0(
+            "Minimum total raw count a cell must have to be kept, over all features. For example, ",
+            "10 removes cells with fewer than 10 transcripts. Cells are filtered by counts before ",
+            "genes and cells are filtered by detection. 0 keeps all cells. The default follows ",
+            "the platform the snapshot was imported from: 10 for MERSCOPE, 5 for Xenium, and 10 ",
+            "when the platform is not known. The QC: counts plot shows this cutoff."),
         expression_threshold = paste0(
             "The raw count at which a gene counts as detected in a cell. For example, with 1 a ",
             "gene with at least one transcript in a cell is detected; with 2 a single transcript ",
