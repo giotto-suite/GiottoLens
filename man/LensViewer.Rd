@@ -92,6 +92,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-compare_selections}{\code{LensViewer$compare_selections()}}
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
     \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
+    \item \href{#method-LensViewer-chain}{\code{LensViewer$chain()}}
     \item \href{#method-LensViewer-push_panel}{\code{LensViewer$push_panel()}}
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
     \item \href{#method-LensViewer-panels}{\code{LensViewer$panels()}}
@@ -1555,6 +1556,36 @@ only. Default: option \code{GiottoLens.network_dir}, else preference
   }
   \subsection{Returns}{
     The \link{LensAnalysis}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-chain"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-chain}{}}}
+\subsection{\code{LensViewer$chain()}}{
+  Experimental: the chain of analysis cards over the
+object shown, made by the first call and kept until another object
+is shown. Each card is a chunk of Giotto code with parameters; the
+Analysis panel's Cards view shows the chain, and cards are dragged
+into it from its library. Nothing runs until the chain is run.
+The cell metadata the cards report (QC, clusters, UMAP) is shown
+as columns of the viewer.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$chain(open = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{open}}{Whether the page shows the Cards view}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The chain (an internal R6 object: \code{add()}, \code{add_preset()},
+\code{set()}, \code{move()}, \code{remove()}, \code{run()}, \code{start()}, \code{code()},
+\code{gobject()})
   }
 }
 

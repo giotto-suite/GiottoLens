@@ -1677,6 +1677,24 @@ LensViewer <- R6::R6Class("LensViewer",
             a
         },
 
+        #' @description Experimental: the chain of analysis cards over the
+        #'   object shown, made by the first call and kept until another object
+        #'   is shown. Each card is a chunk of Giotto code with parameters; the
+        #'   Analysis panel's Cards view shows the chain, and cards are dragged
+        #'   into it from its library. Nothing runs until the chain is run.
+        #'   The cell metadata the cards report (QC, clusters, UMAP) is shown
+        #'   as columns of the viewer.
+        #' @param open Whether the page shows the Cards view
+        #' @returns The chain (an internal R6 object: `add()`, `add_preset()`,
+        #'   `set()`, `move()`, `remove()`, `run()`, `start()`, `code()`,
+        #'   `gobject()`)
+        chain = function(open = TRUE) {
+            if (is.null(private$lens_chain)) private$start_chain("LensViewer$chain")
+            if (isTRUE(open) && self$connected())
+                self$send("chain_state", c(private$lens_chain$state(), list(open = TRUE)))
+            private$lens_chain
+        },
+
         #' @description Show a Vega-Lite chart as a docked panel, for example
         #'   from `GiottoVisuals::renderSpec(..., engine = "vegalite")`. Rows
         #'   with a `cell_ID` are linked to the viewer: they dim when not
@@ -1985,7 +2003,75 @@ LensViewer <- R6::R6Class("LensViewer",
             a <- private$lens_analysis
             private$lens_analysis <- NULL
             if (!is.null(a)) a$close()
+            private$close_chain()
         },
+        # ── Its chain of analysis cards (R/cards.R), experimental ──
+        lens_chain = NULL,
+        chain_meta = NULL,
+        start_chain = function(site) {
+            cat <- private$need_catalog(site)
+            if (!requireNamespace("Giotto", quietly = TRUE))
+                stop("[", site, "] analysis cards need the Giotto package", call. = FALSE)
+            expr <- Filter(function(s) s$slot == "expression", cat$sources)
+            ft <- private$feat_type %||% if (length(expr)) expr[[1L]]$feat_type else "rna"
+            private$lens_chain <- .LensChain$new(.job_runner(private$analysis_host()),
+                root = paste0("snapshot:", private$snapshot), spat_unit = cat$spat_unit,
+                feat_type = ft, on_change = function(ch) private$chain_changed())
+            private$lens_chain
+        },
+        close_chain = function() {
+            ch <- private$lens_chain
+            private$lens_chain <- NULL
+            private$chain_meta <- NULL
+            if (!is.null(ch)) ch$cancel()
+            private$owned$chain <- NULL
+        },
+        # Tells the page, and shows the cards' cell metadata as columns
+        chain_changed = function() {
+            ch <- private$lens_chain
+            if (is.null(ch)) return(invisible())
+            if (self$connected()) private$broadcast(.encode_ws_message("chain_state", ch$state()))
+            m <- ch$meta()
+            if (!identical(m, private$chain_meta)) {
+                private$chain_meta <- m
+                private$own_columns("chain", m %||% data.frame(cell_ID = character()))
+            }
+            # A cluster card that ran: the cells coloured by its column, once the
+            # page has it (as the Analysis panel's steps do)
+            col <- ch$take_color()
+            if (!is.null(col) && self$connected())
+                private$broadcast(.encode_ws_message("analysis_color", list(column = col)))
+            invisible()
+        },
+        # A message for the chain from a tab: `chain_open` makes one
+        chain_message = function(ws, type, dat) tryCatch({
+            ch <- private$lens_chain %||% private$start_chain("LensViewer")
+            one <- function(x) if (is.character(x) && length(x) == 1L) x else
+                stop("[LensViewer] ", type, ": expected one string", call. = FALSE)
+            pos <- function(x) if (is.numeric(x) && length(x) == 1L) as.integer(x)
+            if (!identical(type, "chain_open") && !ch$ready())
+                stop("[LensViewer] the analysis cards are still being set up", call. = FALSE)
+            switch(type,
+                chain_open = ch$open(),
+                chain_add = if (!is.null(dat$preset)) ch$add_preset(one(dat$preset), at = pos(dat$at))
+                    else ch$add(one(dat$card), at = pos(dat$at)),
+                chain_move = ch$move(one(dat$id), pos(dat$to)),
+                chain_remove = ch$remove(one(dat$id)),
+                chain_set = do.call(ch$set, c(list(one(dat$id)),
+                    stats::setNames(list(dat$value), one(dat$param)))),
+                chain_step_add = ch$add_step(one(dat$id), one(dat$sub), at = pos(dat$at)),
+                chain_step_move = ch$move_step(one(dat$id), one(dat$step), pos(dat$to)),
+                chain_step_remove = ch$remove_step(one(dat$id), one(dat$step)),
+                chain_step_set = do.call(ch$set_step, c(list(one(dat$id), one(dat$step)),
+                    stats::setNames(list(dat$value), one(dat$param)))),
+                chain_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
+                chain_cancel = ch$cancel())
+        }, error = function(e) {
+            private$add_log("error", list(where = type, message = conditionMessage(e)))
+            warning("[LensViewer] ", .console_text(conditionMessage(e)), call. = FALSE)
+            # The page shows what R has, not the change it asked for
+            private$chain_changed()
+        }),
         # A message for the analysis from a tab: `analysis_open` makes one
         analysis_message = function(ws, type, dat) tryCatch({
             if (identical(type, "analysis_open")) {
@@ -3447,6 +3533,8 @@ LensViewer <- R6::R6Class("LensViewer",
                             for (j in priv$running_jobs) ws$send(priv$job_json(j, "running"))
                             ws$send(.encode_ws_message("selections", priv$saved_msg()))
                             if (!is.null(priv$lens_analysis)) priv$lens_analysis$on_ready(ws)
+                            if (!is.null(priv$lens_chain))
+                                ws$send(.encode_ws_message("chain_state", priv$lens_chain$state()))
                             if (length(priv$waiting))
                                 ws$send(.encode_ws_message("claim_request",
                                     list(waiting = length(priv$waiting))))
@@ -3464,6 +3552,10 @@ LensViewer <- R6::R6Class("LensViewer",
                         analysis_region = , analysis_run = , analysis_add = , analysis_remove = ,
                         analysis_history = , analysis_feature = , analysis_open =
                             priv$analysis_message(ws, parsed$type, dat),
+                        chain_open = , chain_add = , chain_move = , chain_remove = , chain_set = ,
+                        chain_step_add = , chain_step_move = , chain_step_remove = ,
+                        chain_step_set = , chain_run = , chain_cancel =
+                            priv$chain_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear)
                         preferences_set = tryCatch(.lens_pref_from_viewer(dat),

@@ -16,6 +16,7 @@ import {
   tableRows, draftParams, paramShown, controlsOthers, progressText, progressFraction,
 } from './analysis-model.ts';
 import { categoryPalette } from '../render/colors.ts';
+import { initChain, chainView, closeLibrary, takeShowWanted, chainDragging } from './chain.ts';
 
 const model = emptyModel();
 const mounted = new Set();          // render functions of open panels
@@ -30,6 +31,7 @@ const progressBoxes = new Set();    // progress blocks of running steps
 const tableState = new Map();       // `${step}/${table}` -> { filter, sort, desc }
 const TABLE_ROWS = 500;
 let ensurePanel = () => {};
+let mode = 'steps';                 // 'steps', or 'cards' (the chain of cards, chain.ts)
 
 const el = (tag, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -729,6 +731,21 @@ function runBar(tab) {
   return bar;
 }
 
+// Steps (the analyses of the catalog) or cards (the chain, experimental)
+function modeBar() {
+  const bar = el('div', 'an-tabs ch-modes');
+  for (const [m, label, title] of [
+    ['steps', 'steps', 'the analyses of the catalog, as steps'],
+    ['cards', 'cards (experimental)', 'a chain of analysis cards dragged in from the card library']]) {
+    const b = el('button', 'an-tab' + (mode === m ? ' an-active' : ''), label);
+    b.dataset.mode = m;
+    b.title = title;
+    b.addEventListener('click', () => { mode = m; refresh(); });
+    bar.append(b);
+  }
+  return bar;
+}
+
 // Fill `body` with the panel; it follows the model until destroyed
 export function createAnalysisPanel(body, ctx) {
   const root = el('div', 'an-root');
@@ -744,6 +761,10 @@ export function createAnalysisPanel(body, ctx) {
     refresh();
   };
   const render = () => {
+    // A redraw during a drag would drop the card being dragged; chain.ts
+    // redraws when it ends
+    if (chainDragging()) return;
+    if (takeShowWanted()) mode = 'cards';
     // Keep the focused label box while typing
     const focused = document.activeElement;
     if ((focused?.classList?.contains('an-linput') || focused?.classList?.contains('an-num') ||
@@ -754,8 +775,10 @@ export function createAnalysisPanel(body, ctx) {
     const helpWas = helpOpen && root.contains(helpOpen.btn) ? helpOpen.key : null;
     root.replaceChildren();
     const hd = el('div', 'an-hd');
-    hd.append(el('span', 'an-title', 'Giotto analysis'), el('span', 'an-overall', overall(model)));
+    hd.append(el('span', 'an-title', 'Giotto analysis'),
+      el('span', 'an-overall', mode === 'cards' ? '' : overall(model)));
     const cancel = el('button', 'tool-btn an-cancel');
+    if (mode === 'cards') cancel.style.display = 'none';
     cancel.title = 'cancel the running step and the steps waiting to run';
     const ic = el('i'); ic.setAttribute('data-lucide', 'square'); cancel.append(ic);
     cancel.disabled = !Object.values(model.status).some(s => s.status === 'running' || s.status === 'queued');
@@ -765,6 +788,15 @@ export function createAnalysisPanel(body, ctx) {
     if (!isConnected()) root.append(el('div', 'an-error an-offline',
       'R is not connected: changes are not run. If the viewer was closed or relaunched, ' +
       'open the URL R printed last.'));
+    root.append(modeBar());
+    if (mode === 'cards') {
+      root.append(chainView({ paramsBlock, tableBlock, refresh }));
+      createIcons({ icons, root });
+      root.scrollTop = top;
+      ctx?.setTitle?.('analysis · cards');
+      return;
+    }
+    closeLibrary();
     const tabs = pipelines(model);
     if (wantTab && tabs.some(t => t.id === wantTab)) { activeTab = wantTab; wantTab = null; }
     if (!tabs.some(t => t.id === activeTab)) activeTab = tabs[0]?.id ?? null;
@@ -802,7 +834,7 @@ export function createAnalysisPanel(body, ctx) {
   };
   mounted.add(render);
   render();
-  return { destroy() { mounted.delete(render); root.remove(); }, show: render };
+  return { destroy() { mounted.delete(render); closeLibrary(); root.remove(); }, show: render };
 }
 
 // Applied once the column has arrived with the metadata; with `focus`, only
@@ -831,6 +863,7 @@ function applyColor() {
 // schema arrives that R sent unasked (viewer$analysis() from R)
 export function initAnalysis({ place }) {
   ensurePanel = place;
+  initChain({ refresh, place: () => { mode = 'cards'; ensurePanel(); } });
   let online = null;
   setInterval(() => {
     const now = isConnected();

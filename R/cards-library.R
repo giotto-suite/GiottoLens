@@ -4,11 +4,16 @@
 # calls and parameters, with what a step read from the steps above it
 # (.pre_names(), .values_of()) turned into item parameters. Each declares what
 # it reads (`reads`), so a change above that it does not read leaves it done.
+# A card whose verb works by several methods offers them from a menu
+# (`.methods()`); the methods are Giotto's param classes and their ids.
 
 # `params` without those of ids `ids`
 .drop_params <- function(params, ids) Filter(function(q) !q$id %in% ids, params)
 
-.cardlib_filter <- function() .card("filter", "QC filter", group = "filter",
+# `params` with id `id` in front of them (a step's `method` first)
+.pick_params <- function(params, ids) Filter(function(q) q$id %in% ids, params)
+
+.cardlib_filter <- function() .card("filter", "QC filter", kind = "filter",
     fun = "filterGiotto", changes_cells = TRUE,
     brief = "Drops cells with few features detected and features detected in few cells.",
     params = .preprocess_params()$filter,
@@ -20,55 +25,105 @@
     report = function(g, vars, p, before) {
         ids <- as.character(GiottoClass::spatIDs(before))
         kept <- as.character(GiottoClass::spatIDs(g))
-        list(meta = data.frame(cell_ID = ids,
-                qc_pass = ifelse(ids %in% kept, "pass", "removed")),
+        list(meta = data.frame(cell_ID = ids, pass = ifelse(ids %in% kept, "pass", "removed")),
             summary = sprintf("%d of %d cells, %d of %d features", length(kept), length(ids),
                 length(GiottoClass::featIDs(g)), length(GiottoClass::featIDs(before))))
     })
 
-.cardlib_normalize <- function() .card("normalize", "Normalize", group = "process",
-    fun = "normalizeGiotto",
-    brief = "Normalizes raw counts, optionally log-transformed and z-scored.",
-    params = .preprocess_params()$normalize,
-    reads = function(p) list(.item("expression", "raw")),
+# Expression values processed by Giotto param objects (processExpression()),
+# in order: one step per param family, each with its method
+.cardlib_process <- function() .card("process", "Process expression", kind = "process",
+    fun = "processExpression",
+    brief = "Expression values from others, by steps such as normalization and scaling.",
+    params = list(
+        .item_param("expression_values", "from", "expression", "raw"),
+        .steps_param("param", "steps", c("normalize", "scale", "threshold")),
+        .name_param("normalized", id = "name", label = "name")),
+    reads = function(p) list(),
+    check = function(p) if (length(p$param) < 2L) "add a step from the card library",
     chunk = quote(
-        g <- Giotto::normalizeGiotto(g, norm_methods = .(norm_methods),
-            library_size_norm = .(library_size_norm), scalefactor = .(scalefactor),
-            log_norm = .(log_norm), logbase = .(logbase), scale_feats = .(scale),
-            scale_cells = .(scale), scale_order = .(scale_order), theta = .(theta),
-            verbose = FALSE)),
-    writes = function(p) c(list(.item("expression", "normalized")),
-        if (isTRUE(p$scale)) list(.item("expression", "scaled"))),
-    report = function(g, vars, p, before) list(summary = paste0("writes ",
-        if (isTRUE(p$scale)) "normalized and scaled" else "normalized", " values")))
+        g <- Giotto::processExpression(g, param = .(param),
+            expression_values = .(expression_values$name), name = .(name))),
+    writes = function(p) list(.item("expression", p$name)),
+    report = function(g, vars, p, before) list(summary = sprintf("writes %s from %s, %d step%s",
+        p$name, p$expression_values$name, length(p$param) - 1L,
+        if (length(p$param) == 2L) "" else "s")))
 
-.cardlib_hvf <- function() .card("hvf", "Highly variable features", group = "process",
-    fun = "calculateHVF",
+.process_verb <- c("processData", "GiottoClass")
+
+.subcardlib_normalize <- function() .subcard("normalize", "Normalize",
+    brief = "Library size, log and other normalizations (normParam).",
+    .methods(ctor = "normParam", verb = .process_verb, list(
+        .method("library", "library size", "libraryNormParam", ctor = "normParam",
+            spec = list(scalefactor = list(label = "scale factor", slider = list(min = 100,
+                max = 1e5, step = NULL, log = TRUE), min = 1))),
+        .method("log", "log", "logNormParam", ctor = "normParam",
+            spec = list(base = list(label = "log base", slider = list(min = 1.5, max = 10,
+                step = 0.5, log = FALSE), min = 1.0001))),
+        .method("pearson", "Pearson residuals", "pearsonResidNormParam", ctor = "normParam"),
+        .method("osmfish", "osmFISH", "osmFISHNormParam", ctor = "normParam"),
+        .method("quantile", "quantile", "quantileNormParam", ctor = "normParam"),
+        .method("tf-idf", "TF-IDF", "tfidfNormParam", ctor = "normParam"),
+        .method("l2", "L2", "l2NormParam", ctor = "normParam"),
+        .method("arcsinh", "arcsinh", "arcsinhNormParam", ctor = "normParam",
+            spec = list(c = list(label = "cofactor"))),
+        .method("clr", "CLR", "clrNormParam", ctor = "normParam"))))
+
+.subcardlib_scale <- function() .subcard("scale", "Scale",
+    brief = "Z-scores per feature or per cell (scaleParam).",
+    .methods(ctor = "scaleParam", verb = .process_verb, list(
+        .method("zscore", "z-score", "zscoreScaleParam", ctor = "scaleParam",
+            spec = list(MARGIN = .param("MARGIN", "per", list(
+                .ch(1, "feature", value = "1"), .ch(2, "cell", value = "2")), "2"))),
+        .method("default", "features and cells", "defaultScaleParam", ctor = "scaleParam",
+            spec = list(verbose = NULL)))))
+
+.subcardlib_threshold <- function() .subcard("threshold", "Threshold",
+    brief = "1 where a value passes a threshold, else 0 (thresholdParam).",
+    .methods(ctor = "thresholdParam", verb = .process_verb, list(
+        .method("binarize", "binarize", "binarizeThreshParam", ctor = "thresholdParam",
+            spec = list(n_bins = list(label = "histogram bins", slider = list(min = 16,
+                max = 4096, step = 1, log = TRUE), min = 2))),
+        .method("minmax", "min-max", "minmaxThreshParam", ctor = "thresholdParam"))))
+
+.cardlib_hvf <- function() {
+    par <- .preprocess_params()$hvf
+    only <- function(ids) .pick_params(par, ids)
+    .card("hvf", "Highly variable features", kind = "analyze", fun = "calculateHVF",
     brief = "Marks the features that vary most between cells.",
+    methods = .methods(verb = c("analyzeData", "GiottoClass"), list(
+        .method("cov_groups", "cov groups", "covGroupsParam",
+            fields = only(c("zscore_threshold", "nr_expression_groups", "expression_threshold"))),
+        .method("cov_loess", "cov loess", "covLoessParam",
+            fields = only(c("difference_in_cov", "expression_threshold"))),
+        .method("var_p_resid", "Pearson residual variance", "varParam",
+            fields = only(c("var_threshold", "theta"))))),
     params = c(list(.item_param("expression_values", "expression values", "expression",
-        "normalized")), .drop_params(.preprocess_params()$hvf, "expression_values")),
+        "normalized")), .drop_params(par, c("expression_values", "method", "zscore_threshold",
+        "nr_expression_groups", "expression_threshold", "difference_in_cov", "var_threshold",
+        "theta"))),
     reads = function(p) list(),
     writes = function(p) list(.item("feat_meta", "hvf")),
     chunk = quote(
         g <- Giotto::calculateHVF(g, expression_values = .(expression_values$name),
-            method = .(method), reverse_log_scale = .(reverse_log_scale), logbase = .(logbase),
-            expression_threshold = .(expression_threshold),
-            nr_expression_groups = .(nr_expression_groups),
-            zscore_threshold = .(zscore_threshold), difference_in_cov = .(difference_in_cov),
-            var_threshold = .(var_threshold), n_top_feats = .(n_top_feats), theta = .(theta),
-            random_subset = .(random_subset), set_seed = .(set_seed),
-            seed_number = .(seed_number), calc_gini = .(calc_gini),
+            method = .(method), ..(method_args), reverse_log_scale = .(reverse_log_scale),
+            logbase = .(logbase), n_top_feats = .(n_top_feats), random_subset = .(random_subset),
+            set_seed = .(set_seed), seed_number = .(seed_number), calc_gini = .(calc_gini),
             show_plot = FALSE, return_plot = FALSE, save_plot = FALSE)),
     report = function(g, vars, p, before) {
         fm <- as.data.frame(GiottoClass::fDataDT(g))
         list(summary = sprintf("%d of %d features", sum(fm$hvf == "yes"), nrow(fm)))
     })
+}
 
-.cardlib_pca <- function() .card("pca", "PCA", group = "reduce", fun = "runPCA",
+.cardlib_pca <- function() .card("pca", "PCA", kind = "reduce", fun = "runPCA",
     brief = "Principal components of the expression of each cell.",
+    methods = .methods(verb = c("reduceData", "GiottoClass"), list(
+        .method("auto", "auto", "autoPcaParam"), .method("random", "randomized", "randomPcaParam"),
+        .method("irlba", "irlba", "irlbaPcaParam"), .method("exact", "exact", "exactPcaParam"))),
     params = c(list(.item_param("expression_values", "expression values", "expression",
         c("scaled", "normalized"))),
-        .drop_params(.preprocess_params()$pca, c("expression_values", "rev"))),
+        .drop_params(.preprocess_params()$pca, c("expression_values", "rev", "method"))),
     reads = function(p) if (identical(p$feats_to_use, "hvf")) list(.item("feat_meta", "hvf")),
     chunk = quote(
         g <- Giotto::runPCA(g, expression_values = .(expression_values$name),
@@ -84,7 +139,7 @@
             summary = sprintf("%d components", length(ev)))
     })
 
-.cardlib_umap <- function() .card("umap", "UMAP", group = "reduce", fun = "runUMAP",
+.cardlib_umap <- function() .card("umap", "UMAP", kind = "reduce", fun = "runUMAP",
     brief = "A 2D embedding of the cells from their principal components.",
     params = c(list(.item_param("pca", "PCA", "pca")), .preprocess_params()$umap),
     reads = function(p) list(),
@@ -104,63 +159,95 @@
         list(meta = meta)
     })
 
-.cardlib_nn_network <- function() .card("nn_network", "Nearest network", group = "cluster",
-    fun = "createNearestNetwork",
+.cardlib_nn_network <- function() {
+    par <- .preprocess_params()$network
+    snn <- .pick_params(par, c("minimum_shared", "top_shared", "keep_knn"))
+    .card("nn_network", "Nearest network", kind = "network", fun = "createNearestNetwork",
     brief = "Links each cell to the cells most like it in PCA space.",
-    params = c(list(.item_param("pca", "PCA", "pca")), .preprocess_params()$network),
+    methods = .methods(list(.method("sNN", "sNN", fields = snn), .method("kNN", "kNN"))),
+    params = c(list(.item_param("pca", "PCA", "pca")),
+        .drop_params(par, c("type", "minimum_shared", "top_shared", "keep_knn"))),
     reads = function(p) list(),
     prepare = function(p) {
-        if (!nzchar(p$name %||% "")) p$name <- paste0(p$type, ".", p$pca$name)
+        if (!nzchar(p$name %||% "")) p$name <- paste0(p$method, ".", p$pca$name)
         p
     },
     chunk = quote(
-        g <- Giotto::createNearestNetwork(g, type = .(type), dim_reduction_to_use = "pca",
+        g <- Giotto::createNearestNetwork(g, type = .(method), dim_reduction_to_use = "pca",
             dim_reduction_name = .(pca$name), dimensions_to_use = .(dimensions_to_use),
-            k = .(k), minimum_shared = .(minimum_shared), top_shared = .(top_shared),
-            engine = .(engine), ef = .(ef), keep_knn = .(keep_knn), name = .(name))),
-    # keep_knn keeps the kNN network an sNN network is made from
-    writes = function(p) c(list(.item("nn_network", p$name, type = p$type)),
-        if (identical(p$type, "sNN") && isTRUE(p$keep_knn))
-            list(.item("nn_network", paste0("kNN.", p$pca$name), type = "kNN"))))
+            k = .(k), ..(method_args), engine = .(engine), ef = .(ef), name = .(name))),
+    # keep_knn keeps the kNN network an sNN network is made from. Listed first:
+    # an empty network parameter below takes the last made, the network named
+    writes = function(p) c(
+        if (identical(p$method, "sNN") && isTRUE(p$method_args$keep_knn))
+            list(.item("nn_network", paste0("kNN.", p$pca$name), type = "kNN")),
+        list(.item("nn_network", p$name, type = p$method))))
+}
 
-.cardlib_leiden <- function() .card("leiden", "Leiden clusters", group = "cluster",
-    fun = "doLeidenCluster",
-    brief = "Clusters the cells on a nearest network.",
-    params = c(list(.item_param("network", "nearest network", "nn_network")),
-        .preprocess_params()$leiden),
+# Clusters of a nearest network by clusterData(), whose methods are the
+# network clustering params of clusterParam()
+.cardlib_cluster <- function() .card("cluster", "Clusters", kind = "cluster",
+    fun = "clusterData",
+    brief = "Clusters the cells on a nearest network (Leiden, Louvain).",
+    methods = .methods(ctor = "clusterParam", verb = c("clusterData", "GiottoClass"),
+        on = "igraph", list(
+        .method("leiden_igraph", "Leiden", "LeidenIgraphClusParam", ctor = "clusterParam",
+            spec = list(weights = NULL, initial_membership = NULL,
+                resolution = list(slider = list(min = 0.01, max = 5, step = NULL, log = TRUE),
+                    min = 0.001),
+                n_iterations = list(label = "iterations", integer = TRUE, min = 1),
+                beta = list(label = "randomness (beta)", advanced = TRUE),
+                objective_function = .param("objective_function", "objective function",
+                    list(.ch("modularity", value = "modularity"), .ch("CPM", value = "CPM")),
+                    "modularity"))),
+        .method("louvain_community", "Louvain", "LouvainCommunityClusParam",
+            ctor = "clusterParam",
+            spec = list(resolution = list(slider = list(min = 0.01, max = 5, step = NULL,
+                log = TRUE), min = 0.001), louv_random = list(label = "random order",
+                advanced = TRUE))))),
+    params = c(list(.item_param("network", "nearest network", "nn_network")), .seed_params(),
+        list(.name_param("", "the method, e.g. leiden_clus"))),
     reads = function(p) list(),
+    prepare = function(p) {
+        if (!nzchar(p$name %||% "")) p$name <- paste0(sub("_.*$", "", p$method), "_clus")
+        p
+    },
     chunk = quote(
-        g <- Giotto::doLeidenCluster(g, nn_network_to_use = .(network$type),
-            network_name = .(network$name), objective_function = .(objective_function),
-            weights = .(weights), resolution = .(resolution), beta = .(beta),
-            n_iterations = .(n_iterations), set_seed = .(set_seed),
-            seed_number = .(seed_number), name = .(name))),
+        g <- GiottoClass::clusterData(g, param = .(method_call), name = .(name),
+            nn_network_to_use = .(network$type), network_name = .(network$name),
+            set_seed = .(set_seed), seed_number = .(seed_number))),
     writes = function(p) list(.item("cell_group", p$name)),
     report = function(g, vars, p, before) {
         cm <- as.data.frame(GiottoClass::pDataDT(g))
         cl <- as.character(cm[[p$name]])
-        lv <- as.character(sort(unique(as.integer(cl))))
+        lv <- unique(cl[!is.na(cl)])
+        num <- suppressWarnings(as.numeric(lv))
+        lv <- if (!anyNA(num)) lv[order(num)] else sort(lv)
         meta <- data.frame(cell_ID = as.character(cm$cell_ID))
         meta[[p$name]] <- factor(cl, levels = lv)
         list(meta = meta, summary = sprintf("%d clusters", length(lv)))
     })
 
-.cardlib_markers <- function() .card("markers", "Markers", group = "analyze",
-    fun = "findMarkers_one_vs_all",
+.cardlib_markers <- function() {
+    par <- .preprocess_params()$markers
+    only <- function(ids) .pick_params(par, ids)
+    .card("markers", "Markers", kind = "analyze", fun = "findMarkers_one_vs_all",
     brief = "The genes that tell each group of cells from the others.",
+    methods = .methods(verb = c("analyzeData", "GiottoClass"), list(
+        .method("scran", "scran", "scranMarkersParam", fields = only(c("pval", "logFC"))),
+        .method("gini", "Gini", "giniMarkersParam",
+            fields = only(c("min_expression", "min_detection"))))),
     params = c(list(
         .item_param("expression_values", "expression values", "expression",
             c("scaled", "normalized")),
         .item_param("cluster_column", "groups", "cell_group")),
-        Filter(function(q) q$id %in% c("method", "top", "pval", "logFC", "min_feats",
-            "min_expression", "min_detection"), .preprocess_params()$markers)),
+        only(c("top", "min_feats"))),
     reads = function(p) list(),
     chunk = quote(
         markers <- Giotto::findMarkers_one_vs_all(g,
             expression_values = .(expression_values$name),
-            cluster_column = .(cluster_column$name), method = .(method), pval = .(pval),
-            logFC = .(logFC), min_feats = .(min_feats), min_expression = .(min_expression),
-            min_detection = .(min_detection), verbose = FALSE)),
+            cluster_column = .(cluster_column$name), method = .(method), ..(method_args),
+            min_feats = .(min_feats), verbose = FALSE)),
     report = function(g, vars, p, before) {
         m <- as.data.frame(vars$markers)
         rank_col <- if (p$method == "gini") "comb_rank" else "Top"
@@ -171,16 +258,20 @@
                 feat = as.character(m$feats), score = m[[score_col]]),
             summary = sprintf("%d markers in %d groups", nrow(m), length(unique(m$cluster))))
     })
+}
 
 .cardlib_spatial_network <- function() .card("spatial_network", "Spatial network",
-    group = "spatial", fun = "createSpatialNetwork",
+    kind = "network", fun = "createSpatialNetwork",
     brief = "Links each cell to its spatial neighbors.",
+    methods = .methods(list(
+        .method("kNN", "k nearest", fields = list(
+            .num("k", "k", 20, c(2, 50), min = 1, integer = TRUE),
+            .advanced(.num("maximum_distance_knn", "max distance", "auto", c(1, 200),
+                min = 0, auto = TRUE)))),
+        .method("Delaunay", "Delaunay", fields = list(
+            .advanced(.num("maximum_distance_delaunay", "max distance", "auto", c(1, 200),
+                min = 0, auto = TRUE)))))),
     params = list(
-        .param("method", "method", list(.ch("kNN", value = "kNN"),
-            .ch("Delaunay", value = "Delaunay")), "kNN"),
-        .num("k", "k (kNN)", 20, c(2, 50), min = 1, integer = TRUE),
-        .advanced(.num("maximum_distance_knn", "max distance (kNN)", "auto", c(1, 200),
-            min = 0, auto = TRUE)),
         .advanced(.num("minimum_k", "minimum neighbors", 0, c(0, 20), min = 0,
             integer = TRUE)),
         .name_param("", "method_network, e.g. kNN_network")),
@@ -190,9 +281,8 @@
         p
     },
     chunk = quote(
-        g <- Giotto::createSpatialNetwork(g, method = .(method), k = .(k),
-            maximum_distance_knn = .(maximum_distance_knn), minimum_k = .(minimum_k),
-            name = .(name), verbose = FALSE)),
+        g <- Giotto::createSpatialNetwork(g, method = .(method), ..(method_args),
+            minimum_k = .(minimum_k), name = .(name), verbose = FALSE)),
     writes = function(p) list(.item("spatial_network", p$name)),
     report = function(g, vars, p, before) {
         n <- GiottoClass::getSpatialNetwork(g, name = p$name, output = "networkDT")
@@ -200,7 +290,7 @@
             if (nrow(n)) stats::median(n$distance) else NA_real_))
     })
 
-.cardlib_proximity <- function() .card("proximity", "Proximity enrichment", group = "analyze",
+.cardlib_proximity <- function() .card("proximity", "Proximity enrichment", kind = "analyze",
     fun = "cellProximityEnrichment",
     brief = "Which groups of cells are neighbors more or less often than by chance.",
     params = c(list(
@@ -231,13 +321,20 @@
     })
 
 # ── Presets ─────────────────────────────────────────────────────────────────
+#
+# A preset's card may give `params` and, for a steps card, `steps`: a list of
+# list(sub, params).
 
 # UMAP last: an object card's change reruns the object cards below it, and
-# nothing here reads the UMAP
+# nothing here reads the UMAP. Normalized values as normalizeGiotto()'s
+# standard method makes them.
 .cardset_preprocess <- function() list(id = "preprocess", label = "Preprocessing",
     brief = "QC, normalization, PCA, clusters, their markers and UMAP.",
-    cards = lapply(c("filter", "normalize", "hvf", "pca", "nn_network", "leiden", "markers",
-        "umap"), function(k) list(card = k)))
+    cards = c(list(list(card = "filter"), list(card = "process", steps = list(
+            list(sub = "normalize", params = list(method = "library")),
+            list(sub = "normalize", params = list(method = "log"))))),
+        lapply(c("hvf", "pca", "nn_network", "cluster", "markers", "umap"),
+            function(k) list(card = k))))
 
 .cardset_interactions <- function() list(id = "interactions", label = "Spatial interactions",
     brief = "Which groups of cells are neighbors more or less often than by chance.",

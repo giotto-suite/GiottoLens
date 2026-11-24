@@ -9,8 +9,18 @@
 #
 # `.card()` builds one:
 #   id, label     : id (letters, digits, "_") and name
-#   group         : "filter", "process", "reduce", "cluster", "spatial" or
-#                   "analyze", where the card is listed
+#   kind          : the Giotto verb family: "filter", "process", "reduce",
+#                   "network", "cluster" or "analyze". Where the card is listed,
+#                   and what it does in the viewer (`.kind_effects()`): a
+#                   filter's pass column, a cluster column coloured by.
+#   methods       : optional `.methods()`: the methods the verb works by (Giotto
+#                   param classes), one picked per card from a menu of those the
+#                   object's expression has a method for (`.cw_dispatch()`).
+#                   Adds parameter `method` and each method's fields, shown for
+#                   that method only, and fills `method_args` (the shown fields
+#                   of the method picked, by name) and `method_call` (the param
+#                   object's constructor call), for `..(method_args)` and
+#                   `.(method_call)` in the chunk.
 #   fun           : the Giotto function it calls, for help texts
 #   brief         : one sentence
 #   params        : as the steps' (analysis-steps.R), plus item parameters
@@ -40,6 +50,12 @@
 #                   `before` the object it read. Returns what is shown:
 #                   `summary`, `meta` (cell metadata columns), tables.
 #   changes_cells : TRUE when the card can drop cells (a filter)
+#   check         : optional function(p) returning why the card cannot run
+#                   with these values (a reason, shown as blocked), or NULL
+#
+# A steps parameter (`.steps_param()`) holds an ordered list of sub-cards, each
+# a Giotto param family (`.subcard()`: Normalize, Scale, ...) with its own
+# method menu, filled in as `list(<constructor calls>)`.
 #
 # Keys (adr/0021 for the steps'). A declared card's key is its code, its
 # parameter values, the keys of the cards that wrote the items it reads and
@@ -58,24 +74,136 @@
 # Reports and chunks run in the jobs' daemon (adr/0025) as plain code: they
 # call packages with `::` only.
 
-.card <- function(id, label, chunk, group = "process", fun = "", brief = "",
-                  params = list(), writes = NULL, reads = NULL, prepare = NULL,
-                  report = NULL, changes_cells = FALSE) {
+.card_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze")
+
+.card <- function(id, label, chunk, kind, fun = "", brief = "",
+                  params = list(), methods = NULL, writes = NULL, reads = NULL,
+                  prepare = NULL, report = NULL, changes_cells = FALSE, check = NULL) {
     if (!grepl("^[A-Za-z][A-Za-z0-9_]*$", id))
         stop("[.card] card id '", id, "' is not a name", call. = FALSE)
+    if (!kind %in% .card_kinds)
+        stop("[.card] ", id, ": kind must be one of ", paste(.card_kinds, collapse = ", "),
+            call. = FALSE)
     if (!is.language(chunk)) stop("[.card] ", id, ": chunk must be quoted code", call. = FALSE)
+    if (!is.null(methods)) params <- c(.method_params(methods), params)
     ids <- vapply(params, `[[`, "", "id")
     if (anyDuplicated(ids)) stop("[.card] ", id, ": duplicated parameter ids", call. = FALSE)
     used <- unique(unlist(lapply(.chunk_fills(chunk), .fill_vars)))
-    bad <- setdiff(used, ids)
+    bad <- setdiff(used, c(ids, if (!is.null(methods)) c("method_args", "method_call")))
     if (length(bad)) stop("[.card] ", id, ": .() uses ", paste(bad, collapse = ", "),
         ", not parameters", call. = FALSE)
     object <- .assigns_g(chunk)
     if (object && is.null(writes)) writes <- function(p) list()
-    list(id = id, label = label, group = group, fun = fun, brief = brief, params = params,
-        chunk = chunk, object = object, writes = writes, reads = reads, prepare = prepare,
-        report = report, changes_cells = isTRUE(changes_cells))
+    list(id = id, label = label, kind = kind, fun = fun, brief = brief, params = params,
+        methods = methods, chunk = chunk, object = object, writes = writes, reads = reads,
+        prepare = prepare, report = report, changes_cells = isTRUE(changes_cells),
+        check = check)
 }
+
+# ── Methods: how a verb works ───────────────────────────────────────────────
+#
+# `.methods(list(.method(...), ...), verb, ctor)`: `verb` is the Giotto generic
+# the methods dispatch through (`c(generic, package)`, e.g. c("reduceData",
+# "GiottoClass")) and `on` what it is tested on: "expression" (the class of
+# the object's raw expression values) or a class name such as "igraph". NULL
+# verb: every method is offered. `ctor` is the Giotto constructor that makes
+# the param object from a method id (`normParam("log", base = 2)`), for
+# `method_call`.
+.methods <- function(list, verb = NULL, on = "expression", ctor = NULL) {
+    names(list) <- vapply(list, `[[`, "", "id")
+    list(list = list, verb = verb, on = on, ctor = ctor)
+}
+
+# One method: id (as the constructor or the Giotto function takes it), label,
+# `cls` the param class dispatched on, and `fields`, its parameters. With
+# `ctor`, the fields are those of the param object `ctor(id)` makes (its
+# `@param` list or its slots), with their values as defaults, overridden by
+# `spec` (by field: changes to the parameter made, or a whole parameter for a
+# field with no form of its own; NULL drops it); `fields` adds others.
+.method <- function(id, label = id, cls = NULL, fields = list(), ctor = NULL, spec = list()) {
+    if (!is.null(ctor)) fields <- c(.class_fields(ctor, id, spec), fields)
+    list(id = id, label = label, cls = cls, fields = fields)
+}
+
+# The fields of the param object Giotto's `ctor(method)` makes, as parameters.
+# A field's form follows its default: TRUE/FALSE a yes/no menu, a number a
+# number box, more than one string a menu of them; others are left out unless
+# `spec` gives a whole parameter (one with a `type`).
+.class_fields <- function(ctor, method, spec = list()) {
+    obj <- getExportedValue("Giotto", ctor)(method)
+    defaults <- if (methods::.hasSlot(obj, "param")) methods::slot(obj, "param")
+        else stats::setNames(lapply(methods::slotNames(obj), function(n) methods::slot(obj, n)),
+            methods::slotNames(obj))
+    out <- list()
+    for (f in names(defaults)) {
+        if (f %in% names(spec) && is.null(spec[[f]])) next
+        d <- defaults[[f]]
+        par <- if (!is.null(spec[[f]]$type)) spec[[f]]
+            else if (is.logical(d) && length(d) == 1L && !is.na(d)) .yes_no(f, f, d)
+            else if (is.numeric(d) && length(d) == 1L && !is.na(d)) {
+                big <- abs(d) >= 100
+                .num(f, f, d, if (big) c(d / 100, d * 100) else c(0, max(1, 4 * abs(d))),
+                    min = if (d >= 0) 0 else NULL, integer = is.integer(d), log = big)
+            } else if (is.character(d) && length(d) > 1L)
+                .param(f, f, lapply(d, function(v) .ch(v, value = v)), d[[1L]])
+            else NULL
+        if (is.null(par)) next
+        if (!is.null(spec[[f]]) && is.null(spec[[f]]$type)) par <- utils::modifyList(par, spec[[f]])
+        out[[length(out) + 1L]] <- par
+    }
+    out
+}
+
+# The parameters a `.methods()` adds: `method` (a menu of the method ids, the
+# first the default) and the fields, each shown for the methods that have it
+.method_params <- function(m) {
+    ms <- m$list
+    menu <- .param("method", "method", unname(lapply(ms, function(x)
+        .ch(x$id, x$label, value = x$id))), ms[[1L]]$id)
+    fields <- list()
+    for (x in ms) for (f in x$fields) {
+        if (is.null(fields[[f$id]])) { f$methods <- x$id; fields[[f$id]] <- f }
+        else fields[[f$id]]$methods <- c(fields[[f$id]]$methods, x$id)
+    }
+    c(list(menu), lapply(unname(fields), function(f) {
+        if (length(f$methods) < length(ms)) f$show_if <- c(list(method = f$methods), f$show_if)
+        f$methods <- NULL
+        f
+    }))
+}
+
+# `method_args` and `method_call` for the method picked in `p`: the fields of
+# that method that apply (`show_if`) and are not NULL, by name
+.method_fill <- function(m, params, p, keys) {
+    x <- m$list[[p$method]]
+    ids <- vapply(x$fields, `[[`, "", "id")
+    args <- list()
+    for (par in params) if (par$id %in% ids && .param_shown(par, keys) && !is.null(p[[par$id]]))
+        args[par$id] <- list(p[[par$id]])
+    p$method_args <- args
+    if (!is.null(m$ctor))
+        p$method_call <- as.call(c(list(call("::", as.name("Giotto"), as.name(m$ctor)), x$id), args))
+    p
+}
+
+# The (generic, package, class) dispatch checks of a `.methods()`, by method id
+.method_checks <- function(m) {
+    if (is.null(m$verb)) return(list())
+    lapply(Filter(function(x) !is.null(x$cls), m$list), function(x)
+        list(generic = m$verb[[1L]], package = m$verb[[2L]], on = m$on, cls = x$cls))
+}
+
+# The method ids of `m` the object takes, from `ok` (named by check key)
+.methods_offered <- function(m, ok) {
+    ids <- names(m$list)
+    if (is.null(m$verb)) return(ids)
+    Filter(function(i) {
+        cls <- m$list[[i]]$cls
+        is.null(cls) || isTRUE(ok[[.check_key(m$verb[[1L]], m$on, cls)]])
+    }, ids)
+}
+
+.check_key <- function(generic, on, cls) paste(generic, on, cls, sep = "|")
 
 # An item of the object: a kind ("expression", a dimension reduction method
 # such as "pca" or "umap", "nn_network", "spatial_network", "spatial_locs",
@@ -90,16 +218,51 @@
         choices = list(), default = "")
 }
 
+# A parameter holding sub-cards of ids `accepts`, in order (`.subcard()`);
+# its R value is the call list(<constructor calls>)
+.steps_param <- function(id, label, accepts) {
+    list(id = id, label = label, type = "steps", accepts = accepts, choices = list(),
+        default = list())
+}
+
+# A sub-card: a Giotto param family (`ctor`, e.g. normParam) with its methods
+# (`.methods()` of `.method(..., ctor = ctor)`), one picked per step
+.subcard <- function(id, label, methods, brief = "") {
+    list(id = id, label = label, brief = brief, methods = methods,
+        params = .method_params(methods))
+}
+
+# Every sub-card, by id
+.subcard_library <- function() {
+    env <- environment(.subcard_library)
+    fns <- ls(env, pattern = "^\\.subcardlib_", all.names = TRUE)
+    subs <- lapply(fns, function(f) get(f, envir = env)())
+    names(subs) <- vapply(subs, `[[`, "", "id")
+    subs
+}
+
+# The R value of a steps parameter: the call list(<ctor>(<method>, <fields>))
+.steps_call <- function(steps, subs) {
+    as.call(c(list(as.name("list")), lapply(steps, function(st) {
+        sub <- subs[[st$sub]]
+        p <- list()
+        for (par in sub$params)
+            p[par$id] <- list(.param_r(par, st$values[[par$id]] %||% par$default))
+        .method_fill(sub$methods, sub$params, p, st$values)$method_call
+    })))
+}
+
 .kind_label <- function(kind) switch(kind,
     expression = "expression values", pca = "PCA", umap = "UMAP",
     nn_network = "nearest network", spatial_network = "spatial network",
     spatial_locs = "spatial locations", cell_group = "categorical cell column",
     feat_meta = "feature metadata column", kind)
 
-# The arguments of the .() calls in a chunk
+# The arguments of the .() and ..() calls in a chunk
 .chunk_fills <- function(x) {
     if (!is.call(x)) return(list())
-    if (identical(x[[1L]], as.name(".")) && length(x) == 2L) return(list(x[[2L]]))
+    if ((identical(x[[1L]], as.name(".")) || identical(x[[1L]], as.name(".."))) &&
+            length(x) == 2L) return(list(x[[2L]]))
     unlist(lapply(as.list(x)[-1L], .chunk_fills), recursive = FALSE)
 }
 
@@ -121,10 +284,11 @@
     any(vapply(as.list(x)[-1L], .assigns_g, NA))
 }
 
-# The chunk with its .() filled from `p`
+# The chunk with its .() filled from `p`, and its ..() spliced in (a list of
+# arguments)
 .fill_chunk <- function(chunk, p) {
     env <- list2env(p, parent = environment(.fill_chunk))
-    do.call(bquote, list(chunk, where = env))
+    do.call(bquote, list(chunk, where = env, splice = TRUE))
 }
 
 # Code as text, without the braces around a chunk
@@ -175,6 +339,106 @@
     sets
 }
 
+
+# A card with help texts from the help files of the functions its parameters
+# are passed to (analysis-rd-help.R): its chunk read as a step's run(), with
+# each `.(x)` as `p$x`
+.card_help <- function(card) {
+    ids <- vapply(card$params, `[[`, "", "id")
+    as_p <- function(x) {
+        if (is.name(x) && as.character(x) %in% ids) return(call("$", as.name("p"), x))
+        if (!is.call(x)) return(x)
+        if (identical(x[[1L]], as.name("$"))) { x[[2L]] <- as_p(x[[2L]]); return(x) }
+        for (i in seq_along(x)[-1L]) if (!is.null(x[[i]])) x[[i]] <- as_p(x[[i]])
+        x
+    }
+    unfill <- function(x) {
+        if (!is.call(x)) return(x)
+        if (identical(x[[1L]], as.name(".")) && length(x) == 2L) return(as_p(x[[2L]]))
+        # ..(method_args): every field of every method, by name
+        if (identical(x[[1L]], as.name("..")) && length(x) == 2L) return(NULL)
+        args <- as.list(x)
+        keep <- !vapply(args, function(a) is.call(a) && identical(a[[1L]], as.name("..")), NA)
+        if (!all(keep)) {
+            x <- as.call(c(args[keep], lapply(stats::setNames(nm = method_fields),
+                function(f) call("$", as.name("p"), as.name(f)))))
+        }
+        for (i in seq_along(x)[-1L]) if (!is.null(x[[i]])) x[[i]] <- unfill(x[[i]])
+        x
+    }
+    method_fields <- unique(unlist(lapply(card$methods$list, function(m)
+        vapply(m$fields, `[[`, "", "id")))) %||% character()
+    run <- function(g, p) NULL
+    body(run) <- unfill(card$chunk)
+    step <- tryCatch(.with_rd_help(list(fun = card$fun, params = card$params, run = run)),
+        error = function(e) NULL)
+    if (!is.null(step)) card$params <- step$params
+    card
+}
+
+# What a card needs above it with its default values: list(kind, name), name
+# NULL for any of the kind
+.card_requires <- function(card, disk) {
+    vals <- .default_values(list(x = card), disk)$x
+    p <- list()
+    out <- list()
+    for (par in card$params) {
+        if (identical(par$type, "item")) {
+            out[[length(out) + 1L]] <- list(kind = par$kind, name = NULL)
+            p[par$id] <- list(list(kind = par$kind, name = ""))
+        } else if (!identical(par$type, "steps")) p[par$id] <- list(.param_r(par, vals[[par$id]]))
+    }
+    if (is.function(card$reads)) for (r in tryCatch(card$reads(p), error = function(e) list()))
+        out[[length(out) + 1L]] <- list(kind = r$kind, name = r$name)
+    out
+}
+
+# A parameter for the page, as the steps' are (LensAnalysis step_schema());
+# an item parameter is a menu of the items of its kind in `avail`, after
+# "auto", which names the one it takes
+.card_param_schema <- function(par, value, avail, disk, subs = list(), offered = NULL) {
+    base <- list(id = par$id, label = par$label, help = par$help %||% "",
+        help_src = par$help_src, advanced = isTRUE(par$advanced),
+        show_if = if (length(par$show_if)) lapply(par$show_if, as.list))
+    if (identical(par$type, "steps")) return(c(base, list(type = "steps",
+        accepts = as.list(par$accepts),
+        value = unname(lapply(value %||% list(), function(st) {
+            sub <- subs[[st$sub]]
+            list(id = st$id, sub = st$sub, label = sub$label, brief = sub$brief,
+                ctor = paste0(sub$methods$ctor, "(\"", st$values$method, "\")"),
+                params = lapply(sub$params, function(q) .card_param_schema(q,
+                    st$values[[q$id]], avail, disk, offered = offered[[st$sub]])))
+        })))))
+    if (identical(par$type, "item")) {
+        of <- Filter(function(it) identical(it$kind, par$kind), avail)
+        names <- unique(vapply(of, `[[`, "", "name"))
+        auto <- .pick_item(avail, par, "")
+        return(c(base, list(type = "choice", value = value %||% "", default = "",
+            choices = c(list(list(value = "", label = if (is.null(auto)) "auto (none above)"
+                else paste0("auto (", auto$name, ")"))),
+                lapply(names, function(n) list(value = n, label = n))))))
+    }
+    choices <- .offered(par$choices, disk)
+    # The method menu lists the methods the object's expression has
+    if (identical(par$id, "method") && is.character(offered))
+        choices <- Filter(function(c) c$value %in% offered, choices)
+    c(base, list(type = par$type, value = value, min = par$min, max = par$max,
+        integer = isTRUE(par$integer), slider = par$slider, auto = isTRUE(par$auto),
+        placeholder = par$placeholder,
+        default = .default_values(list(x = list(params = list(par))), disk)$x[[par$id]],
+        choices = unname(lapply(choices, function(c) list(value = c$value, label = c$label)))))
+}
+
+# What a card of each kind does in the viewer, beside showing its results:
+#   prefix  its cell metadata columns are named `<card id>_<column>` (a
+#           filter's `pass`: two filters keep two columns)
+#   color   the viewer colours the cells by its column when it runs from a
+#           change (not when its result is reused)
+#   offer   the card offers "colour by" for its columns
+.kind_effects <- function(kind) switch(kind,
+    filter  = list(prefix = TRUE,  color = FALSE, offer = TRUE),
+    cluster = list(prefix = FALSE, color = TRUE,  offer = TRUE),
+    list(prefix = FALSE, color = FALSE, offer = FALSE))
 
 # ── Worker side (runs in the jobs' daemon, or in-process for a local runner) ──
 #
@@ -275,7 +539,8 @@
 
 # Set up the state for root key `root`, unless it is set up for it. Returns
 # the items of the base object and whether its raw expression is on disk.
-.cw_init <- function(g, root, spat_unit, feat_type, helpers, cap_mb = 4096, state = NULL) {
+.cw_init <- function(g, root, spat_unit, feat_type, helpers, cap_mb = 4096, checks = list(),
+                     state = NULL) {
     w <- state
     if (is.null(w)) {
         w <- get0(".lens_c", envir = globalenv(), inherits = FALSE)
@@ -298,8 +563,33 @@
     w$cap <- cap_mb * 2^20
     raw <- GiottoClass::getExpression(w$base, values = "raw", spat_unit = spat_unit,
         feat_type = feat_type, output = "exprObj")[]
-    list(items = w$items(w$base, spat_unit, feat_type),
-        disk = inherits(raw, "parquetExprStore"))
+    disk <- inherits(raw, "parquetExprStore")
+    list(items = w$items(w$base, spat_unit, feat_type), disk = disk,
+        dispatch = w$dispatch(checks, class(raw)[[1L]], disk))
+}
+
+# Whether each (generic, package, on, cls) check finds a method: the generic
+# has one for class `on` ("expression": the raw expression's class) and param
+# class `cls`, other than the generic's catch-all. On disk-backed expression a
+# method defined for any class does not count either: it may read the store
+# into memory. Named by `.check_key()`.
+.cw_dispatch <- function(checks, expr_class, disk) {
+    requireNamespace("Giotto", quietly = TRUE)
+    if (disk) requireNamespace("GiottoDisk", quietly = TRUE)
+    ok <- vapply(checks, function(ck) {
+        on <- if (identical(ck$on, "expression")) expr_class else ck$on
+        f <- tryCatch(methods::getGeneric(ck$generic, package = ck$package),
+            error = function(e) NULL)
+        if (is.null(f) || is.null(methods::getClassDef(ck$cls))) return(FALSE)
+        m <- tryCatch(methods::selectMethod(f, c(on, ck$cls), optional = TRUE),
+            error = function(e) NULL)
+        if (is.null(m)) return(FALSE)
+        def <- as.character(m@defined)
+        if (identical(def[[2L]], "ANY")) return(FALSE)
+        !(disk && identical(ck$on, "expression") && identical(def[[1L]], "ANY"))
+    }, NA)
+    stats::setNames(as.list(ok), vapply(checks, function(ck)
+        paste(ck$generic, ck$on, ck$cls, sep = "|"), ""))
 }
 
 # The object of object key `okey` (the base for the root)
@@ -387,29 +677,44 @@
 }
 
 # The helpers .cw_init() gives the state, as the daemon runs them
-.cw_helpers <- function() lapply(list(items = .cw_items, take = .cw_take, put = .cw_put),
+.cw_helpers <- function() lapply(list(items = .cw_items, take = .cw_take, put = .cw_put,
+    dispatch = .cw_dispatch),
     .job_fun)
 
 # ── Runners: how a chain calls the worker side ──────────────────────────────
 #
-# A runner is function(fun, args, label) calling `fun(g, <args>)` over the
-# object and returning its value, or an error.
+# A runner calls `fun(g, <args>)` over the object: `call(fun, args, label)`
+# waits and returns its value or an error; `start(fun, args, label, on_end)`
+# returns at once and calls `on_end(list(result =) or list(error =))` later,
+# returning an id `cancel(id)` takes.
 
 # In this session, over `g`, with state of its own
 .local_runner <- function(g) {
     state <- new.env()
-    function(fun, args, label = NULL)
+    call <- function(fun, args, label = NULL)
         do.call(fun, c(list(g), args, list(state = state)), quote = TRUE)
+    list(state = state, call = call,
+        start = function(fun, args, label, on_end) {
+            later::later(function() on_end(tryCatch(list(result = call(fun, args)),
+                error = function(e) list(error = e))))
+            NULL
+        },
+        cancel = function(id) invisible())
 }
 
 # As jobs of a viewer (adr/0025): `host` is the viewer's analysis host
-.job_runner <- function(host) function(fun, args, label = "cards") {
-    out <- NULL
-    host$start_job(label, fun, args, on_end = function(r) out <<- .worker_out(r))
-    while (is.null(out)) later::run_now(0.05)
-    if (!is.null(out$error)) stop(conditionMessage(out$error), call. = FALSE)
-    out$result
-}
+.job_runner <- function(host) list(
+    call = function(fun, args, label = "cards") {
+        out <- NULL
+        host$start_job(label, fun, args, on_end = function(r) out <<- .worker_out(r))
+        while (is.null(out)) later::run_now(0.05)
+        if (!is.null(out$error)) stop(conditionMessage(out$error), call. = FALSE)
+        out$result
+    },
+    start = function(fun, args, label, on_end)
+        host$start_job(label, fun, args, progress = TRUE, on_end = function(r)
+            on_end(if (identical(r$state, "cancelled")) list(cancelled = TRUE) else .worker_out(r))),
+    cancel = function(id) if (!is.null(id)) host$cancel(id, "cancelled by the chain"))
 
 # ── The chain ───────────────────────────────────────────────────────────────
 
@@ -419,26 +724,35 @@
 .LensChain <- R6::R6Class(".LensChain",
     public = list(
         initialize = function(runner, root, spat_unit = "cell", feat_type = "rna",
-                              cards = list(),
+                              cards = list(), on_change = NULL,
                               cap_mb = getOption("GiottoLens.analysis_cache_mb", 4096)) {
             private$runner <- runner
+            private$on_change <- on_change
             private$root <- root
             private$spat_unit <- spat_unit
             private$feat_type <- feat_type
             private$cap_mb <- cap_mb
             private$lib <- .card_library()
             for (cd in cards) private$lib[[cd$id]] <- cd
+            private$lib <- lapply(private$lib, .card_help)
+            private$subs <- .subcard_library()
         },
 
-        # The cards that can be added: id, label, group, object, declared, brief
-        library = function() data.frame(
+        # The cards that can be added: id, label, kind, object, declared, brief,
+        # and the methods offered on the object shown
+        library = function() {
+            private$init()
+            data.frame(
             id = names(private$lib),
             label = vapply(private$lib, `[[`, "", "label"),
-            group = vapply(private$lib, `[[`, "", "group"),
+            kind = vapply(private$lib, `[[`, "", "kind"),
+            methods = vapply(private$lib, function(cd) if (is.null(cd$methods)) ""
+                else paste(private$offered(cd$methods), collapse = ", "), ""),
             object = vapply(private$lib, `[[`, NA, "object"),
             declared = vapply(private$lib, function(cd) is.function(cd$reads), NA),
             brief = vapply(private$lib, `[[`, "", "brief"),
-            row.names = NULL),
+            row.names = NULL)
+        },
 
         presets = function() {
             ps <- .card_presets()
@@ -458,13 +772,13 @@
             id <- card
             n <- 1L
             while (id %in% ids) id <- paste0(card, "_", n <- n + 1L)
-            vals <- .default_values(list(x = private$lib[[card]]), private$info$disk)$x
-            inst <- list(id = id, card = card, values = vals)
+            inst <- list(id = id, card = card, values = private$defaults(private$lib[[card]]))
             at <- min(max(as.integer(at %||% (length(ids) + 1L)), 1L), length(ids) + 1L)
             new <- append(private$chain, list(inst), after = at - 1L)
             names(new)[[at]] <- id
             private$chain <- new
             if (length(params)) do.call(self$set, c(list(id), params))
+            private$notify()
             invisible(id)
         },
 
@@ -475,8 +789,12 @@
                 paste(names(.card_presets()), collapse = ", "), call. = FALSE)
             at <- at %||% (length(private$chain) + 1L)
             ids <- character()
-            for (k in seq_along(ps$cards)) ids <- c(ids, self$add(ps$cards[[k]]$card,
-                at = at + k - 1L, params = ps$cards[[k]]$params %||% list()))
+            for (k in seq_along(ps$cards)) {
+                cd <- ps$cards[[k]]
+                id <- self$add(cd$card, at = at + k - 1L, params = cd$params %||% list())
+                for (st in cd$steps) self$add_step(id, st$sub, params = st$params %||% list())
+                ids <- c(ids, id)
+            }
             invisible(ids)
         },
 
@@ -487,6 +805,7 @@
             to <- min(max(as.integer(to), 1L), length(ids))
             ord <- append(seq_along(ids)[-i], i, after = to - 1L)
             private$chain <- private$chain[ord]
+            private$notify()
             invisible(self)
         },
 
@@ -494,6 +813,72 @@
             private$index(id)
             private$chain[[id]] <- NULL
             for (k in c("results", "held", "errors", "undeclared")) private[[k]][[id]] <- NULL
+            private$notify()
+            invisible(self)
+        },
+
+        # The sub-cards that can go in a steps parameter: id, label, brief
+        steps_library = function() data.frame(id = names(private$subs),
+            label = vapply(private$subs, `[[`, "", "label"),
+            brief = vapply(private$subs, `[[`, "", "brief"), row.names = NULL),
+
+        # Add sub-card `sub` to the steps of card `id` at position `at`
+        # (default: the end), with field values `params`; returns its id
+        add_step = function(id, sub, at = NULL, params = list()) {
+            par <- private$steps_par(id)
+            if (!sub %in% par$accepts)
+                stop("[LensChain] card '", id, "' takes ", paste(par$accepts, collapse = ", "),
+                    ", not '", sub, "'", call. = FALSE)
+            steps <- private$chain[[id]]$values[[par$id]] %||% list()
+            ids <- vapply(steps, `[[`, "", "id")
+            sid <- sub
+            n <- 1L
+            while (sid %in% ids) sid <- paste0(sub, "_", n <- n + 1L)
+            vals <- private$defaults(private$subs[[sub]])
+            at <- min(max(as.integer(at %||% (length(steps) + 1L)), 1L), length(steps) + 1L)
+            steps <- append(steps, list(list(id = sid, sub = sub, values = vals)), after = at - 1L)
+            private$chain[[id]]$values[[par$id]] <- steps
+            if (length(params)) do.call(self$set_step, c(list(id, sid), params))
+            private$notify()
+            invisible(sid)
+        },
+
+        # Move step `step` of card `id` to position `to`
+        move_step = function(id, step, to) {
+            par <- private$steps_par(id)
+            steps <- private$chain[[id]]$values[[par$id]]
+            i <- private$step_index(id, step)
+            to <- min(max(as.integer(to), 1L), length(steps))
+            private$chain[[id]]$values[[par$id]] <- steps[append(seq_along(steps)[-i], i,
+                after = to - 1L)]
+            private$notify()
+            invisible(self)
+        },
+
+        remove_step = function(id, step) {
+            par <- private$steps_par(id)
+            i <- private$step_index(id, step)
+            private$chain[[id]]$values[[par$id]] <- private$chain[[id]]$values[[par$id]][-i]
+            private$notify()
+            invisible(self)
+        },
+
+        # Set field values of step `step` of card `id`, by field
+        set_step = function(id, step, ...) {
+            par <- private$steps_par(id)
+            i <- private$step_index(id, step)
+            st <- private$chain[[id]]$values[[par$id]][[i]]
+            vals <- list(...)
+            for (f in names(vals)) {
+                q <- Find(function(x) identical(x$id, f), private$subs[[st$sub]]$params)
+                if (is.null(q)) stop("[LensChain] step '", step, "' has no field '", f, "'",
+                    call. = FALSE)
+                st$values[[f]] <- tryCatch(.param_key(q, vals[[f]], private$info$disk),
+                    error = function(e) stop("[LensChain] ", id, "/", step, "$", f, ": ",
+                        conditionMessage(e), call. = FALSE))
+            }
+            private$chain[[id]]$values[[par$id]][[i]] <- st
+            private$notify()
             invisible(self)
         },
 
@@ -507,6 +892,9 @@
                 if (is.null(par)) stop("[LensChain] card '", id, "' has no parameter '", pid,
                     "'", call. = FALSE)
                 v <- vals[[pid]]
+                if (identical(par$type, "steps"))
+                    stop("[LensChain] ", id, "$", pid, ": set steps with add_step(), ",
+                        "set_step(), move_step() and remove_step()", call. = FALSE)
                 key <- if (identical(par$type, "item")) {
                     if (is.null(v)) "" else if (is.character(v) && length(v) == 1L) v
                         else stop("[LensChain] ", id, "$", pid, " must be one item name",
@@ -515,6 +903,7 @@
                     stop("[LensChain] ", id, "$", pid, ": ", conditionMessage(e), call. = FALSE))
                 private$chain[[id]]$values[[pid]] <- key
             }
+            private$notify()
             invisible(self)
         },
 
@@ -526,6 +915,7 @@
             data.frame(id = names(pl),
                 card = vapply(pl, `[[`, "", "card"),
                 label = vapply(pl, function(e) private$lib[[e$card]]$label, ""),
+                kind = vapply(pl, function(e) private$lib[[e$card]]$kind, ""),
                 object = vapply(pl, `[[`, NA, "object"),
                 declared = vapply(pl, `[[`, NA, "declared"),
                 status = vapply(st, `[[`, "", "status"),
@@ -553,10 +943,37 @@
             private$init()
             if (!is.null(through)) private$index(through)
             for (tries in seq_len(3L * (length(private$chain) + 1L))) {
-                if (!private$run_pass(through)) break
+                private$init()
+                e <- private$next_entry(through)
+                if (is.null(e)) break
+                label <- paste("card:", private$lib[[e$card]]$label)
+                out <- tryCatch(list(result = private$runner$call(.cw_card,
+                    private$job_args(e), label = label)), error = function(err) list(error = err))
+                private$apply(e, out)
             }
+            private$notify()
             invisible(self)
         },
+
+        # Run as `$run()` does without waiting: one card at a time as jobs,
+        # telling `on_change` as each starts and ends
+        start = function(through = NULL) {
+            if (!is.null(through)) private$index(through)
+            private$want <- list(through = through, tries = 0L)
+            private$pump()
+            invisible(self)
+        },
+
+        # Stop the card running and the cards waiting to run
+        cancel = function() {
+            private$want <- NULL
+            r <- private$running
+            if (!is.null(r)) private$runner$cancel(r$job)
+            invisible(self)
+        },
+
+        # Whether a card is running or waiting to
+        busy = function() !is.null(private$running) || !is.null(private$want),
 
         # What card `id` reported at its current key, or NULL
         result = function(id) {
@@ -565,12 +982,108 @@
             if (!is.null(r) && identical(r$key, private$plan()[[id]]$key)) r$res
         },
 
+        # The chain for the page: its cards with their parameters, status and
+        # result tables; the library and presets; per gap between cards (and
+        # below the last) the items the object has there
+        state = function() {
+            lib <- function(disk) unname(lapply(private$lib, function(cd) list(id = cd$id,
+                label = cd$label, kind = cd$kind, fun = cd$fun, brief = cd$brief,
+                object = cd$object, declared = is.function(cd$reads),
+                changes_cells = cd$changes_cells, requires = .card_requires(cd, disk),
+                methods = if (!is.null(cd$methods) && !is.null(private$info))
+                    private$offered_labels(cd$methods))))
+            presets <- unname(lapply(.card_presets(), function(ps) list(id = ps$id,
+                label = ps$label, brief = ps$brief, cards = vapply(ps$cards, `[[`, "", "card"))))
+            steps <- unname(lapply(private$subs, function(sb) list(id = sb$id, label = sb$label,
+                brief = sb$brief, ctor = paste0(sb$methods$ctor, "()"),
+                methods = if (!is.null(private$info)) private$offered_labels(sb$methods))))
+            if (is.null(private$info)) return(list(ready = FALSE, cards = list(),
+                gaps = list(list()), busy = self$busy(), library = lib(FALSE),
+                presets = presets, steps = steps))
+            pl <- private$plan()
+            disk <- private$info$disk
+            item_list <- function(av) unname(lapply(av, function(it)
+                list(kind = it$kind, name = it$name, by = it$by %||% "")))
+            cards <- unname(lapply(names(pl), function(id) {
+                e <- pl[[id]]
+                card <- private$lib[[e$card]]
+                st <- private$status_of(id, pl)
+                if (identical(private$running$id, id) && identical(private$running$key, e$key))
+                    st <- list(status = "running", message = "",
+                        elapsed = as.numeric(difftime(Sys.time(), private$running$t0,
+                            units = "secs")))
+                r <- private$results[[id]]
+                res <- if (identical(r$key, e$key)) r$res
+                tabs <- Filter(Negate(is.null), lapply(setdiff(names(res), "meta"), function(k)
+                    if (is.data.frame(res[[k]])) .analysis_table(res[[k]], k, k)))
+                fx <- .kind_effects(card$kind)
+                cols <- private$card_columns(id, res)
+                sub_offered <- lapply(private$subs, function(sb) private$offered(sb$methods))
+                list(id = id, card = e$card, label = card$label, fun = card$fun,
+                    kind = card$kind, object = card$object, declared = e$declared,
+                    method = if (!is.null(card$methods)) {
+                        m <- card$methods$list[[private$chain[[id]]$values$method]]
+                        m$label %||% m$id
+                    },
+                    columns = as.list(cols), offer = fx$offer && length(cols) > 0L,
+                    changes_cells = card$changes_cells, status = st$status,
+                    message = st$message %||% "", elapsed = st$elapsed,
+                    secs = if (identical(st$status, "done")) r$secs,
+                    reads_from = as.list(e$from),
+                    params = lapply(card$params, function(par) .card_param_schema(par,
+                        private$chain[[id]]$values[[par$id]], e$avail, disk, private$subs,
+                        offered = if (identical(par$type, "steps")) sub_offered
+                            else if (!is.null(card$methods)) private$offered(card$methods))),
+                    tables = unname(tabs))
+            }))
+            gaps <- c(lapply(pl, function(e) item_list(e$avail)), list(item_list(private$avail_end)))
+            list(ready = TRUE, cards = cards, gaps = unname(gaps), busy = self$busy(),
+                disk = disk, library = lib(disk), presets = presets, steps = steps)
+        },
+
+        # Columns cards of a colouring kind made by running since the last call
+        # (not by reusing a result), to colour by: the last one is the one
+        take_color = function() {
+            ev <- private$color_events
+            private$color_events <- character()
+            if (length(ev)) ev[[length(ev)]]
+        },
+
+        # Whether the worker is set up: until then the chain cannot change
+        ready = function() !is.null(private$info),
+
+        # Set the worker up without waiting (`$run()` and the others wait for
+        # it); `on_change` hears when it is
+        open = function() {
+            if (is.null(private$info) && is.null(private$running)) {
+                private$want <- private$want %||% list(through = NULL, tries = 0L, idle = TRUE)
+                private$pump()
+            } else private$notify()
+            invisible(self)
+        },
+
+        # Cell metadata the done cards reported (`meta`), joined by cell_ID,
+        # later cards' columns over earlier ones of the same name; NULL when none
+        meta = function() {
+            pl <- private$plan()
+            out <- NULL
+            for (id in names(pl)) {
+                r <- private$results[[id]]
+                m <- if (identical(r$key, pl[[id]]$key)) private$card_meta(id, r$res)
+                if (is.null(m)) next
+                if (is.null(out)) { out <- m; next }
+                out <- out[setdiff(names(out), setdiff(names(m), "cell_ID"))]
+                out <- merge(out, m, by = "cell_ID", all = TRUE, sort = FALSE)
+            }
+            out
+        },
+
         # The object after the last object card, after running the chain
         gobject = function() {
             self$run()
             pl <- Filter(function(e) e$object && is.null(e$blocked), private$plan())
             okey <- if (length(pl)) pl[[length(pl)]]$okey else private$root
-            private$runner(.cw_object, list(okey = okey), label = "cards: object")
+            private$runner$call(.cw_object, list(okey = okey), label = "cards: object")
         },
 
         # The code of the chain, as text: each card's filled chunk under its label
@@ -600,6 +1113,7 @@
     private = list(
         runner = NULL, root = NULL, spat_unit = NULL, feat_type = NULL, cap_mb = NULL,
         lib = NULL,
+        subs = NULL,             # sub-cards (.subcard_library())
         info = NULL,             # .cw_init(): items of the base object, disk
         chain = list(),          # by id: list(id, card, values (keys by parameter))
         results = list(),        # by id: list(key, res, secs): done at that key
@@ -607,15 +1121,83 @@
         errors = list(),         # by id: list(key, message)
         undeclared = list(),     # by id: items it wrote without listing them
         runs = list(),           # list(id, how) per job, in order
+        color_events = character(),
+        on_change = NULL,
+        running = NULL,          # list(id, key, t0, job) of the card running
+        want = NULL,             # list(through, tries) while an async run goes on
         recent = character(),
         avail_end = list(),
 
         init = function() {
             if (!is.null(private$info)) return(invisible())
-            private$info <- private$runner(.cw_init, list(root = private$root,
-                spat_unit = private$spat_unit, feat_type = private$feat_type,
-                helpers = .cw_helpers(), cap_mb = private$cap_mb), label = "cards: set up")
+            private$info <- private$runner$call(.cw_init, private$init_args(),
+                label = "cards: set up")
             invisible()
+        },
+
+        # Card `id`'s cell metadata from its result `res`, with its kind's names
+        card_meta = function(id, res) {
+            m <- res$meta
+            if (!is.data.frame(m) || !"cell_ID" %in% names(m)) return(NULL)
+            m$cell_ID <- as.character(m$cell_ID)
+            kind <- private$lib[[private$chain[[id]]$card]]$kind
+            if (.kind_effects(kind)$prefix) {
+                k <- names(m) != "cell_ID"
+                names(m)[k] <- paste0(id, "_", names(m)[k])
+            }
+            m
+        },
+        card_columns = function(id, res) {
+            m <- if (!is.null(res)) private$card_meta(id, res)
+            setdiff(names(m), "cell_ID")
+        },
+
+        # The steps parameter of card `id`
+        steps_par = function(id) {
+            private$index(id)
+            par <- Find(function(q) identical(q$type, "steps"),
+                private$lib[[private$chain[[id]]$card]]$params)
+            if (is.null(par)) stop("[LensChain] card '", id, "' has no steps", call. = FALSE)
+            par
+        },
+        step_index = function(id, step) {
+            steps <- private$chain[[id]]$values[[private$steps_par(id)$id]]
+            i <- match(step, vapply(steps, `[[`, "", "id"))
+            if (is.na(i)) stop("[LensChain] card '", id, "' has no step '", step, "'",
+                call. = FALSE)
+            i
+        },
+
+        init_args = function() {
+            checks <- c(unlist(lapply(private$lib, function(cd) .method_checks(cd$methods)),
+                recursive = FALSE), unlist(lapply(private$subs, function(sb)
+                .method_checks(sb$methods)), recursive = FALSE))
+            list(root = private$root, spat_unit = private$spat_unit,
+                feat_type = private$feat_type, helpers = .cw_helpers(), cap_mb = private$cap_mb,
+                checks = unname(checks[!duplicated(vapply(checks, function(ck)
+                    .check_key(ck$generic, ck$on, ck$cls), ""))]))
+        },
+
+        # The method ids `m` offers on the object shown, and their labels
+        offered = function(m) .methods_offered(m, private$info$dispatch),
+        offered_labels = function(m) unname(lapply(private$offered(m), function(i)
+            m$list[[i]]$label %||% i)),
+
+        # Default values of `x` (a card or sub-card), its method the first offered
+        defaults = function(x) {
+            vals <- .default_values(list(x = x), private$info$disk)$x
+            if (!is.null(x$methods)) {
+                off <- private$offered(x$methods)
+                if (length(off) && !vals$method %in% off) vals$method <- off[[1L]]
+            }
+            vals
+        },
+
+        # Why the method of values `vals` is not offered, or NULL
+        method_problem = function(m, vals) {
+            if (is.null(m) || vals$method %in% private$offered(m)) return(NULL)
+            sprintf("method '%s' has no implementation for this object's expression%s",
+                vals$method, if (isTRUE(private$info$disk)) " on disk" else "")
         },
 
         index = function(id) {
@@ -653,20 +1235,33 @@
                             else sprintf("needs a %s above it", .kind_label(par$kind)))
                         else reads[[length(reads) + 1L]] <- it
                         p[par$id] <- list(it[setdiff(names(it), c("src", "by"))])
+                    } else if (identical(par$type, "steps")) {
+                        for (st in key %||% list()) why <- c(why, private$method_problem(
+                            private$subs[[st$sub]]$methods, st$values))
+                        p[par$id] <- list(.steps_call(key %||% list(), private$subs))
                     } else p[par$id] <- list(.param_r(par, key))
                 }
+                why <- c(why, private$method_problem(card$methods, inst$values))
+                if (!is.null(card$methods)) p <- .method_fill(card$methods, card$params, p,
+                    inst$values)
                 if (is.null(why) && is.function(card$prepare)) p <- card$prepare(p)
+                if (is.null(why) && is.function(card$check)) why <- card$check(p)
                 if (is.null(why) && is.function(card$reads)) for (r in card$reads(p)) {
                     it <- .find_item(avail, r$kind, r$name)
                     if (is.null(it)) why <- c(why, sprintf("needs %s '%s' above it",
                         .kind_label(r$kind), r$name))
                     else reads[[length(reads) + 1L]] <- it
                 }
+                # The cards that wrote what it reads (the object shown: none)
+                e$from <- unique(unlist(lapply(reads, `[[`, "by")))
                 if (is.null(why)) {
                     e$p <- p
                     e$code <- .fill_chunk(card$chunk, p)
-                    own <- c(inst$card, deparse(e$code),
-                        jsonlite::toJSON(inst$values, auto_unbox = TRUE))
+                    # Parameters that do not apply (another method's) stay out of the key
+                    shown <- Filter(function(q) .param_shown(q, inst$values), card$params)
+                    own <- c(inst$card, deparse(e$code), jsonlite::toJSON(
+                        inst$values[intersect(names(inst$values),
+                            vapply(shown, `[[`, "", "id"))], auto_unbox = TRUE))
                     key_on <- function(on)
                         paste0(inst$card, ":", .key_hash(paste(c(own, on), collapse = "\n")))
                     okey_of <- function(k)
@@ -708,59 +1303,120 @@
             list(status = "stale")
         },
 
-        # Runs the first card down to `through` the worker does not hold;
-        # FALSE when there is none or the cards left cannot run
-        run_pass = function(through) {
+        # The first card down to `through` the worker does not hold, or NULL
+        # when there is none or the cards left cannot run
+        next_entry = function(through) {
             pl <- private$plan()
-            upto <- if (is.null(through)) length(pl) else match(through, names(pl))
-            keys <- unname(unlist(lapply(pl, function(e) c(e$key, e$okey))))
+            upto <- if (is.null(through) || !through %in% names(pl)) length(pl)
+                else match(through, names(pl))
             for (id in names(pl)[seq_len(upto)]) {
                 e <- pl[[id]]
                 if (!is.null(e$blocked)) {
-                    if (e$object) return(FALSE)
+                    if (e$object) return(NULL)
                     next
                 }
                 err <- private$errors[[id]]
                 if (!is.null(err) && identical(err$key, e$key)) {
-                    if (e$object) return(FALSE)
+                    if (e$object) return(NULL)
                     next
                 }
                 done <- identical(private$results[[id]]$key, e$key)
                 if (done && (!e$object || identical(private$held[[id]], e$okey))) next
-                card <- private$lib[[e$card]]
-                report <- card$report
-                if (is.function(report)) environment(report) <- globalenv()
-                private$recent <- utils::tail(unique(c(private$recent, keys)), 80L)
-                r <- tryCatch(private$runner(.cw_card, list(code = list(e$code),
-                    object = e$object, report = report, key = e$key, okey = e$okey,
-                    parent = e$parent, p = e$p, writes = e$writes,
-                    rebase = e$declared && !card$changes_cells, alt = e$alt,
-                    keep = unique(c(keys, private$recent))),
-                    label = paste("card:", card$label)), error = function(err) err)
-                if (inherits(r, "error")) {
-                    msg <- conditionMessage(r)
-                    if (grepl("lens_missing_input", msg, fixed = TRUE)) {
-                        # The worker no longer holds the input: the card that made it again
-                        up <- Find(function(k) identical(pl[[k]]$okey, e$parent), names(pl))
-                        if (is.null(up)) private$info <- NULL
-                        else private$held[[up]] <- NULL
-                        private$init()
-                        return(TRUE)
-                    }
-                    private$errors[[id]] <- list(key = e$key, message = msg)
-                    return(TRUE)
-                }
-                private$runs[[length(private$runs) + 1L]] <- list(id = id, how = r$how)
-                if (length(r$undeclared)) {
-                    private$undeclared[[id]] <- r$undeclared
-                    e[c("key", "okey")] <- e$alt[c("key", "okey")]
-                }
-                private$errors[[id]] <- NULL
-                private$results[[id]] <- list(key = e$key, res = r$result, secs = r$secs)
-                if (e$object) private$held[[id]] <- e$okey
-                return(TRUE)
+                e$id <- id
+                e$keep <- unname(unlist(lapply(pl, function(x) c(x$key, x$okey))))
+                return(e)
             }
-            FALSE
-        }
+            NULL
+        },
+
+        job_args = function(e) {
+            card <- private$lib[[e$card]]
+            report <- card$report
+            if (is.function(report)) environment(report) <- globalenv()
+            private$recent <- utils::tail(unique(c(private$recent, e$keep)), 80L)
+            list(code = list(e$code), object = e$object, report = report, key = e$key,
+                okey = e$okey, parent = e$parent, p = e$p, writes = e$writes,
+                rebase = e$declared && !card$changes_cells, alt = e$alt,
+                keep = unique(c(e$keep, private$recent)))
+        },
+
+        # Takes a job's end (list(result =) or list(error =)) for entry `e`
+        apply = function(e, out) {
+            id <- e$id
+            if (!is.null(out$error)) {
+                msg <- conditionMessage(out$error)
+                if (grepl("lens_missing_input", msg, fixed = TRUE)) {
+                    # The worker no longer holds the input: the card that made it again
+                    pl <- private$plan()
+                    up <- Find(function(k) identical(pl[[k]]$okey, e$parent), names(pl))
+                    if (is.null(up)) private$info <- NULL
+                    else private$held[[up]] <- NULL
+                } else if (!is.null(private$chain[[id]]))
+                    private$errors[[id]] <- list(key = e$key, message = msg)
+                return(invisible())
+            }
+            r <- out$result
+            private$runs[[length(private$runs) + 1L]] <- list(id = id, how = r$how)
+            if (is.null(private$chain[[id]])) return(invisible())
+            if (length(r$undeclared)) {
+                private$undeclared[[id]] <- r$undeclared
+                e[c("key", "okey")] <- e$alt[c("key", "okey")]
+            }
+            private$errors[[id]] <- NULL
+            private$results[[id]] <- list(key = e$key, res = r$result, secs = r$secs)
+            if (e$object) private$held[[id]] <- e$okey
+            kind <- private$lib[[private$chain[[id]]$card]]$kind
+            if (identical(r$how, "ran") && .kind_effects(kind)$color)
+                private$color_events <- c(private$color_events,
+                    private$card_columns(id, r$result))
+            invisible()
+        },
+
+        # Starts the next job of an async run, unless one is running; first
+        # the worker's setup when it is not set up
+        pump = function() {
+            if (!is.null(private$running) || is.null(private$want)) return(invisible())
+            if (is.null(private$info)) {
+                private$running <- list(id = ".init")
+                private$running$job <- private$runner$start(.cw_init, private$init_args(),
+                    "cards: set up",
+                    function(out) {
+                        private$running <- NULL
+                        if (!is.null(out$result)) private$info <- out$result
+                        else {
+                            private$want <- NULL
+                            if (!is.null(out$error)) warning("[LensChain] could not set up: ",
+                                conditionMessage(out$error), call. = FALSE)
+                        }
+                        private$notify()
+                        private$pump()
+                    })
+                return(invisible())
+            }
+            if (isTRUE(private$want$idle)) {
+                private$want <- NULL
+                return(invisible())
+            }
+            e <- private$next_entry(private$want$through)
+            if (is.null(e) || private$want$tries > 3L * (length(private$chain) + 1L)) {
+                private$want <- NULL
+                private$notify()
+                return(invisible())
+            }
+            private$want$tries <- private$want$tries + 1L
+            label <- paste("card:", private$lib[[e$card]]$label)
+            private$running <- list(id = e$id, key = e$key, t0 = Sys.time())
+            private$notify()
+            private$running$job <- private$runner$start(.cw_card, private$job_args(e), label,
+                function(out) {
+                    private$running <- NULL
+                    if (!isTRUE(out$cancelled)) private$apply(e, out)
+                    private$notify()
+                    private$pump()
+                })
+            invisible()
+        },
+
+        notify = function() if (is.function(private$on_change)) private$on_change(self)
     )
 )

@@ -1,10 +1,13 @@
 test_that("a card is an object card when its chunk assigns g", {
-    obj <- .card("x", "X", quote(g <- f(g, a = .(a))), params = list(.text_param("a", "a")))
-    res <- .card("y", "Y", quote(out <- f(g, a = .(a$name))),
+    obj <- .card("x", "X", quote(g <- f(g, a = .(a))), kind = "process",
+        params = list(.text_param("a", "a")))
+    res <- .card("y", "Y", quote(out <- f(g, a = .(a$name))), kind = "analyze",
         params = list(.item_param("a", "a", "pca")))
     expect_true(obj$object)
     expect_false(res$object)
-    expect_error(.card("z", "Z", quote(g <- f(g, .(b))), params = list()), "uses b")
+    expect_error(.card("z", "Z", quote(g <- f(g, .(b))), kind = "process", params = list()),
+        "uses b")
+    expect_error(.card("z", "Z", quote(g <- f(g)), kind = "plot"), "kind must be")
     expect_identical(.chunk_text(.fill_chunk(obj$chunk, list(a = "p c"))),
         "g <- f(g, a = \"p c\")")
 })
@@ -33,7 +36,7 @@ lens_chain_local <- function(cards = list()) {
         runs <- priv$runs[seq_along(priv$runs) > from]
         vapply(Filter(function(r) r$how == h, runs), `[[`, "", "id")
     }
-    list(ch = ch, priv = priv, state = environment(run)$state,
+    list(ch = ch, priv = priv, state = run$state,
         ran = function() how("ran"), rebased = function() how("rebased"),
         clear = function() from <<- length(priv$runs))
 }
@@ -49,8 +52,7 @@ test_that("a chain runs its cards in order and shows the code it ran", {
     r <- lens_chain_local()
     ch <- lens_chain_preprocess(r$ch)
     it <- ch$items()
-    expect_true(all(c("normalized", "scaled", "pca", "umap", "sNN.pca", "leiden_clus") %in%
-        it$name))
+    expect_true(all(c("normalized", "pca", "umap", "sNN.pca", "leiden_clus") %in% it$name))
     expect_identical(it$by[it$name == "sNN.pca"], "nn_network")
     expect_true(all(ch$cards()$status == "stale"))
     suppressMessages(ch$run())
@@ -58,7 +60,9 @@ test_that("a chain runs its cards in order and shows the code it ran", {
     expect_identical(d$status, rep("done", 8L))
     expect_identical(d$object, c(rep(TRUE, 6L), FALSE, TRUE))
     expect_true(all(d$declared))
-    expect_match(d$message[d$id == "leiden"], "3 clusters")
+    expect_match(d$message[d$id == "cluster"], "3 clusters")
+    expect_identical(d$kind, c("filter", "process", "analyze", "reduce", "network", "cluster",
+        "analyze", "reduce"))
     expect_setequal(unique(ch$result("markers")$markers$cluster), c("1", "2", "3"))
     code <- ch$code()
     expect_match(code, "min_det_feats_per_cell = 10L", fixed = TRUE)
@@ -66,6 +70,98 @@ test_that("a chain runs its cards in order and shows the code it ran", {
         fixed = TRUE)
     expect_match(code, "markers <- Giotto::findMarkers_one_vs_all", fixed = TRUE)
     expect_match(code, "cluster_column = \"leiden_clus\"", fixed = TRUE)
+    # keep_knn also writes kNN.pca: Leiden still takes the sNN network
+    expect_match(code, "nn_network_to_use = \"sNN\", network_name = \"sNN.pca\"", fixed = TRUE)
+})
+
+test_that("a Process card runs its steps as Giotto param objects", {
+    r <- lens_chain_local()
+    ch <- lens_chain_preprocess(r$ch)
+    code <- gsub("\\s+", " ", ch$code())
+    expect_match(code, paste0("g <- Giotto::processExpression(g, param = list(Giotto::normParam(",
+        "\"library\", scalefactor = 6000), Giotto::normParam(\"log\", base = 2, offset = 1)), ",
+        "expression_values = \"raw\", name = \"normalized\")"), fixed = TRUE)
+    suppressMessages(ch$run("process"))
+    # As normalizeGiotto()'s standard method makes them
+    fx <- lens_analysis_fixture()
+    ref <- suppressMessages(Giotto::normalizeGiotto(Giotto::filterGiotto(fx$mem,
+        expression_threshold = 1, feat_det_in_min_cells = 10, min_det_feats_per_cell = 10,
+        verbose = FALSE), verbose = FALSE))
+    val <- function(g) as.matrix(GiottoClass::getExpression(g, values = "normalized",
+        output = "matrix"))
+    g <- r$state$cache[[r$priv$plan()$process$okey]]
+    expect_equal(val(g), val(ref))
+
+    # The preset's steps: two Normalize steps, by library size then log
+    st <- r$priv$chain$process$values$param
+    expect_identical(vapply(st, `[[`, "", "id"), c("normalize", "normalize_2"))
+    expect_identical(vapply(st, function(x) x$values$method, ""), c("library", "log"))
+
+    r$clear()
+    ch$set_step("process", "normalize_2", base = 10)
+    expect_match(ch$code(), "Giotto::normParam(\"log\", base = 10, offset = 1)", fixed = TRUE)
+    suppressMessages(ch$run("pca"))
+    expect_identical(r$ran(), c("process", "hvf", "pca"))
+    ch$move_step("process", "normalize_2", 1L)
+    expect_identical(ch$cards()$status[[2L]], "stale")
+    # Another method: its own fields, the others' left out of the code
+    ch$set_step("process", "normalize", method = "pearson")
+    expect_match(ch$code(), "Giotto::normParam(\"pearson\", theta = 100)", fixed = TRUE)
+    expect_no_match(ch$code(), "normParam(\"pearson\", scalefactor", fixed = TRUE)
+    ch$remove_step("process", "normalize_2")
+    ch$remove_step("process", "normalize")
+    expect_match(ch$cards()$message[[2L]], "add a step")
+    expect_error(ch$add_step("process", "nope"), "takes normalize, scale, threshold")
+    expect_error(ch$set("process", param = list()), "add_step")
+    expect_error(ch$set_step("process", "nope", base = 2), "no step 'nope'")
+})
+
+test_that("a method's fields come from its Giotto param class", {
+    subs <- .subcard_library()
+    expect_setequal(names(subs), c("normalize", "scale", "threshold"))
+    ids <- vapply(subs$normalize$params, `[[`, "", "id")
+    expect_identical(ids[[1L]], "method")
+    expect_true(all(c("scalefactor", "base", "offset", "theta") %in% ids))
+    base <- Find(function(q) q$id == "base", subs$normalize$params)
+    expect_identical(base$show_if$method, "log")
+    cl <- .card_library()$cluster
+    res <- Find(function(q) q$id == "resolution", cl$params)
+    expect_setequal(res$show_if$method %||% c("leiden_igraph", "louvain_community"),
+        c("leiden_igraph", "louvain_community"))
+    obj <- Find(function(q) q$id == "objective_function", cl$params)
+    expect_identical(obj$show_if$method, "leiden_igraph")
+    p <- .method_fill(cl$methods, cl$params, list(method = "louvain_community", resolution = 2,
+        louv_random = FALSE, n_iterations = 20), list(method = "louvain_community"))
+    expect_identical(names(p$method_args), c("resolution", "louv_random"))
+    expect_identical(deparse(p$method_call), paste0("Giotto::clusterParam(\"louvain_community\", ",
+        "resolution = 2, louv_random = FALSE)"))
+})
+
+test_that("the method menus list what the object's expression has a method for", {
+    fx <- lens_analysis_fixture()
+    menus <- function(g) {
+        ch <- .LensChain$new(.local_runner(g), root = "snapshot:test")
+        d <- ch$library()
+        priv <- get("private", ch$.__enclos_env__)
+        c(stats::setNames(strsplit(d$methods, ", "), d$id),
+            lapply(priv$subs, function(sb) priv$offered(sb$methods)))
+    }
+    mem <- menus(fx$mem)
+    expect_true(all(c("library", "log", "pearson", "quantile") %in% mem$normalize))
+    expect_setequal(mem$markers, c("scran", "gini"))
+    disk <- menus(fx$g)
+    expect_setequal(disk$normalize, c("library", "log"))
+    expect_setequal(disk$threshold, "binarize")
+    # gini is defined for any class only: it may read the store into memory
+    expect_identical(disk$markers, "scran")
+    expect_setequal(disk$pca, c("auto", "random", "irlba", "exact"))
+    expect_setequal(disk$cluster, c("leiden_igraph", "louvain_community"))
+
+    # A method the object has none for blocks the card
+    ch <- .LensChain$new(.local_runner(fx$g), root = "snapshot:test")
+    ch$add("process")
+    ch$add_step("process", "normalize", params = list(method = "quantile"))
+    expect_match(ch$cards()$message, "method 'quantile' has no implementation .* on disk")
 })
 
 test_that("a change reruns the cards that read what it changed", {
@@ -73,7 +169,7 @@ test_that("a change reruns the cards that read what it changed", {
     ch <- lens_chain_preprocess(r$ch)
     ch$move("umap", 5L)
     suppressMessages(ch$run())
-    leiden <- ch$result("leiden")
+    leiden <- ch$result("cluster")
 
     # Nothing below reads the UMAP: the network and clusters are put on the new object
     r$clear()
@@ -81,8 +177,8 @@ test_that("a change reruns the cards that read what it changed", {
     expect_identical(ch$cards()$status, c(rep("done", 4L), "stale", rep("done", 3L)))
     suppressMessages(ch$run())
     expect_identical(r$ran(), "umap")
-    expect_identical(r$rebased(), c("nn_network", "leiden"))
-    expect_identical(ch$result("leiden"), leiden)
+    expect_identical(r$rebased(), c("nn_network", "cluster"))
+    expect_identical(ch$result("cluster"), leiden)
     g <- ch$gobject()
     u <- GiottoClass::getDimReduction(g, reduction_method = "umap", name = "umap",
         output = "matrix")
@@ -92,9 +188,12 @@ test_that("a change reruns the cards that read what it changed", {
     expect_identical(as.character(cm$leiden_clus), as.character(leiden$meta$leiden_clus))
 
     r$clear()
-    ch$set("leiden", resolution = 0.5)
+    ch$set("cluster", resolution = 0.5)
     suppressMessages(ch$run())
-    expect_identical(r$ran(), c("leiden", "markers"))
+    expect_identical(r$ran(), c("cluster", "markers"))
+    # It ran from a change: the viewer colours by its column, once
+    expect_identical(r$ch$take_color(), "leiden_clus")
+    expect_null(r$ch$take_color())
 
     r$clear()
     ch$set("markers", top = 3)
@@ -105,7 +204,7 @@ test_that("a change reruns the cards that read what it changed", {
     r$clear()
     ch$set("pca", ncp = 12)
     suppressMessages(ch$run())
-    expect_identical(r$ran(), c("pca", "umap", "nn_network", "leiden", "markers"))
+    expect_identical(r$ran(), c("pca", "umap", "nn_network", "cluster", "markers"))
 
     # A filter changes the cells every card below works on
     r$clear()
@@ -115,7 +214,7 @@ test_that("a change reruns the cards that read what it changed", {
 })
 
 test_that("a card that does not declare its reads reruns on any change above", {
-    tag <- .card("tag", "Tag", quote(g <- GiottoClass::addCellMetadata(g,
+    tag <- .card("tag", "Tag", kind = "process", quote(g <- GiottoClass::addCellMetadata(g,
         new_metadata = data.frame(cell_ID = GiottoClass::spatIDs(g), tag = "x"),
         by_column = TRUE, column_cell_ID = "cell_ID")))
     r <- lens_chain_local(list(tag))
@@ -129,11 +228,11 @@ test_that("a card that does not declare its reads reruns on any change above", {
     suppressMessages(ch$run())
     # The markers below it read the cells it might have changed
     expect_identical(r$ran(), c("umap", "tag", "markers"))
-    expect_identical(r$rebased(), c("nn_network", "leiden"))
+    expect_identical(r$rebased(), c("nn_network", "cluster"))
 })
 
 test_that("a card that writes what it does not list is treated as undeclared", {
-    extra <- .card("extra", "Extra PCA", reads = function(p) list(),
+    extra <- .card("extra", "Extra PCA", kind = "reduce", reads = function(p) list(),
         quote(g <- Giotto::runPCA(g, expression_values = "normalized", feats_to_use = NULL,
             ncp = 5, name = "extra")))
     r <- lens_chain_local(list(extra))
@@ -150,35 +249,38 @@ test_that("a card that writes what it does not list is treated as undeclared", {
     ch$set("umap", min_dist = 0.2)
     suppressMessages(ch$run())
     expect_identical(r$ran(), c("umap", "extra"))
-    expect_identical(r$rebased(), c("nn_network", "leiden"))
+    expect_identical(r$rebased(), c("nn_network", "cluster"))
 })
 
 test_that("a card reading what nothing above makes is blocked until moved", {
     r <- lens_chain_local()
     ch <- r$ch
-    ch$add("leiden")
+    ch$add("cluster")
     ch$add("pca")
     ch$add("nn_network")
     d <- ch$cards()
     expect_identical(d$status, rep("blocked", 3L))
     expect_match(d$message[[1L]], "needs a nearest network above it")
     # An object card that cannot run blocks the cards below
-    expect_match(d$message[[2L]], "'leiden' above cannot run")
-    expect_match(d$message[[3L]], "'leiden' above cannot run")
-    expect_true(is.na(ch$keys()[["leiden"]]))
-    ch$move("leiden", 3L)
-    expect_identical(ch$cards()$id, c("pca", "nn_network", "leiden"))
+    expect_match(d$message[[2L]], "'cluster' above cannot run")
+    expect_match(d$message[[3L]], "'cluster' above cannot run")
+    expect_true(is.na(ch$keys()[["cluster"]]))
+    ch$move("cluster", 3L)
+    expect_identical(ch$cards()$id, c("pca", "nn_network", "cluster"))
     # PCA of the highly variable features needs them marked above it
     expect_match(ch$cards()$message[[1L]], "needs feature metadata column 'hvf' above it")
-    ch$add("normalize", at = 1L)
+    ch$add("process", at = 1L)
+    expect_match(ch$cards()$message[[1L]], "add a step")
+    ch$add_step("process", "normalize")
+    ch$add_step("process", "normalize", params = list(method = "log"))
     ch$add("hvf", at = 2L)
     expect_identical(ch$cards()$status, rep("stale", 5L))
 
-    ch$set("leiden", network = "nope")
+    ch$set("cluster", network = "nope")
     expect_match(ch$cards()$message[[5L]], "no nearest network 'nope' above it")
-    ch$set("leiden", network = NULL)
+    ch$set("cluster", network = NULL)
     expect_identical(ch$cards()$status[[5L]], "stale")
-    expect_error(ch$set("leiden", resolution = -1), "leiden\\$resolution")
+    expect_error(ch$set("cluster", resolution = -1), "cluster\\$resolution")
     expect_error(ch$add("nope"), "no card 'nope'")
 })
 
@@ -196,13 +298,18 @@ test_that("the chain puts back what the worker no longer holds", {
 
 test_that("cards run as jobs in the viewer's daemon", {
     skip_on_cran()
+    # The fixture's expression is on disk: a list of params needs it
+    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+        "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
     on.exit(suppressMessages(v$close()), add = TRUE)
     priv <- get("private", v$.__enclos_env__)
     ch <- .LensChain$new(.job_runner(priv$analysis_host()),
         root = paste0("snapshot:", priv$snapshot))
-    for (k in c("normalize", "pca", "umap", "nn_network", "leiden")) ch$add(k)
+    for (k in c("process", "pca", "umap", "nn_network", "cluster")) ch$add(k)
+    ch$add_step("process", "normalize")
+    ch$add_step("process", "normalize", params = list(method = "log"))
     ch$set("pca", feats_to_use = "all", ncp = 10)
     ch$add_preset("interactions")
     ch$set("proximity", number_of_simulations = 50, cell_types = "leiden_clus")
@@ -217,6 +324,148 @@ test_that("cards run as jobs in the viewer's daemon", {
     ch$set("umap", min_dist = 0.2)
     ch$run()
     how <- vapply(cch$runs[-seq_len(n)], function(x) paste0(x$id, ":", x$how), "")
-    expect_identical(how, c("umap:ran", "nn_network:rebased", "leiden:rebased",
+    expect_identical(how, c("umap:ran", "nn_network:rebased", "cluster:rebased",
         "spatial_network:rebased"))
+})
+
+test_that("the Cards view takes cards dragged in from the library and runs them", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    priv <- get("private", v$.__enclos_env__)
+    expect_true(browser_wait(br, "!!document.querySelector('.r-status.connected')"))
+    br$js("document.querySelector('[data-panel=tools] [data-act=analysis]').click()")
+    expect_true(browser_wait(br,
+        "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=cards]')", 30))
+    br$js("document.querySelector('[data-panel=analysis] [data-mode=cards]').click()")
+    expect_true(pump_until(function() !is.null(priv$lens_chain) && priv$lens_chain$ready(), 60))
+    expect_true(browser_wait(br, "window.__giottolens.chain()?.ready === true", 30))
+    br$js("document.querySelector('[data-panel=analysis] .ch-libbtn').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=cards] .ch-lib-item')"))
+
+    # A drag from `src` onto `gap` (selectors): whether the gap took it
+    drag <- function(src, gap) br$js(sprintf("(() => {
+        const dt = new DataTransfer();
+        const src = document.querySelector(%s);
+        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const gap = document.querySelector(%s);
+          const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true });
+          gap.dispatchEvent(over);
+          const res = { took: over.defaultPrevented, invalid: gap.classList.contains('ch-invalid') };
+          if (res.took) gap.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true,
+            cancelable: true }));
+          else src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+          r(res);
+        })));
+      })()", encodeString(src, quote = "'"), encodeString(gap, quote = "'")))
+    n_cards <- function() length(br$js("window.__giottolens.chain().cards"))
+
+    # Nothing above makes a nearest network: the gap refuses Leiden
+    res <- drag("[data-panel=cards] .ch-lib-item[data-card=cluster]", ".ch-gap[data-at='0']")
+    expect_false(res$took)
+    expect_true(res$invalid)
+    expect_identical(n_cards(), 0L)
+
+    res <- drag("[data-panel=cards] .ch-lib-item:not([data-card])", ".ch-gap[data-at='0']")
+    expect_true(res$took)
+    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 2", 30))
+    res <- drag("[data-panel=cards] .ch-lib-item[data-card=filter]", ".ch-gap[data-at='0']")
+    expect_true(res$took)
+    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 3", 30))
+    ch <- v$chain(open = FALSE)
+    expect_identical(ch$cards()$id, c("filter", "spatial_network", "proximity"))
+    ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
+    ch$set("proximity", number_of_simulations = 50)
+    expect_true(browser_wait(br, "!!document.querySelector('.ch-card.ch-result[data-card=proximity] .ch-chip-result')"))
+    expect_true(browser_wait(br, "!!document.querySelector('.ch-card[data-card=filter] .ch-chip-cells')"))
+
+    # The proximity card needs the spatial network above it
+    res <- drag(".ch-card[data-card=proximity] .ch-hd", ".ch-gap[data-at='0']")
+    expect_false(res$took)
+
+    br$js("document.querySelector('[data-panel=analysis] .ch-bar .an-run').click()")
+    expect_true(pump_until(function() !ch$busy() && all(ch$cards()$status == "done"), 120))
+    expect_true(browser_wait(br,
+        "document.querySelectorAll('.ch-card.an-done').length === 3", 30))
+    # The cards' cell metadata are columns of the viewer
+    # The filter's pass column, named for the card, and its "colour by"
+    expect_true("filter_pass" %in% priv$owned$chain)
+    expect_true(browser_wait(br, "window.__giottolens.state.metaInfo?.has('filter_pass')", 30))
+    expect_true(browser_wait(br,
+        "!document.querySelector('.ch-card[data-card=filter] .ch-color')?.disabled", 30))
+    br$js("document.querySelector('.ch-card[data-card=filter] .ch-color').click()")
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().colorBy === 'filter_pass'"))
+    expect_true(browser_wait(br, "!!document.querySelector('.ch-card[data-card=proximity] .an-table')"))
+})
+
+test_that("steps are dragged into a Process card and run on disk-backed expression", {
+    skip_on_cran()
+    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+        "needs Giotto with processData(ANY, list)")
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    expect_true(browser_wait(br, "!!document.querySelector('.r-status.connected')"))
+    ch <- v$chain()
+    expect_true(pump_until(function() ch$ready(), 60))
+    expect_true(browser_wait(br, "window.__giottolens.chain()?.ready === true", 30))
+    br$js("document.querySelector('[data-panel=analysis] .ch-libbtn').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=cards] .ch-lib-item[data-step=normalize]')"))
+    drag <- function(src, gap) br$js(sprintf("(() => {
+        const dt = new DataTransfer();
+        const src = document.querySelector(%s);
+        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const gap = document.querySelector(%s);
+          const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true });
+          gap.dispatchEvent(over);
+          const took = over.defaultPrevented;
+          if (took) gap.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true,
+            cancelable: true }));
+          else src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+          r(took);
+        })));
+      })()", encodeString(src, quote = "'"), encodeString(gap, quote = "'")))
+
+    expect_true(drag("[data-panel=cards] .ch-lib-item[data-card=process]", ".ch-gap[data-at='0']"))
+    expect_true(browser_wait(br, "!!document.querySelector('.ch-card[data-card=process] .ch-subempty')", 30))
+    expect_match(ch$cards()$message, "add a step")
+    # A step goes inside the card, not between cards
+    norm <- "[data-panel=cards] .ch-lib-item[data-step=normalize]"
+    expect_false(drag(norm, ".ch-gap[data-at='1']"))
+    expect_true(drag(norm, ".ch-subgap[data-card=process]"))
+    expect_true(browser_wait(br, "!!document.querySelector('.ch-step[data-step=normalize]')", 30))
+    expect_true(drag(norm, ".ch-subgap[data-card=process][data-at='1']"))
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card[data-card=process] .ch-step').length === 2", 30))
+    # Its method from the step's menu, which lists the methods on disk only
+    expect_setequal(unlist(br$js("[...document.querySelectorAll('.ch-step[data-step=normalize_2] select[data-param=method] option')].map(o => o.value)")),
+        c("library", "log"))
+    br$js("(() => { const s = document.querySelector('.ch-step[data-step=normalize_2] select[data-param=method]');
+        s.value = 'log'; s.dispatchEvent(new Event('change')); })()")
+    expect_true(pump_until(function() grepl(paste0("param = list(Giotto::normParam(\"library\", ",
+        "scalefactor = 6000), Giotto::normParam(\"log\""), gsub("\\s+", " ", ch$code()),
+        fixed = TRUE), 10))
+    expect_true(browser_wait(br, "document.querySelector('.ch-step[data-step=normalize_2] .ch-method')?.textContent === 'log'", 10))
+    # Moved by dragging: log first
+    expect_true(drag(".ch-step[data-step=normalize_2] .ch-step-hd", ".ch-subgap[data-card=process][data-at='0']"))
+    expect_true(pump_until(function() grepl("list(Giotto::normParam(\"log\"",
+        gsub("\\s+", " ", ch$code()), fixed = TRUE), 10))
+    ch$move_step("process", "normalize", 1L)
+    # The scale step needs a method for disk-backed expression it may not have
+    expect_true(br$js("(() => { const s = document.querySelector('[data-panel=cards] .ch-lib-item[data-step=scale]'); return !!s && (s.classList.contains('ch-none') === !window.__giottolens.chain().steps.find(x => x.id === 'scale').methods.length); })()"))
+
+    br$js("document.querySelector('[data-panel=analysis] .ch-bar .an-run').click()")
+    expect_true(pump_until(function() !ch$busy() && identical(ch$cards()$status, "done"), 120))
+    expect_match(ch$cards()$message, "writes normalized from raw, 2 steps")
+    g <- ch$gobject()
+    expect_s4_class(GiottoClass::getExpression(g, values = "normalized", output = "exprObj")[],
+        "parquetExprStore")
 })
