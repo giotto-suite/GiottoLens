@@ -57,3 +57,25 @@ test_that("the Analysis panel opens in the left tray and drives the steps from t
     expect_equal(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 460, tolerance = 3)
     expect_length(br$errors(), 0L)
 })
+
+test_that("the Preprocessing tab's Run button starts the analysis from the page", {
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    a <- suppressMessages(v$analysis(params = lens_analysis_params))
+    expect_true(browser_wait(br, paste0("[...document.querySelectorAll('[data-panel=analysis] .an-runbar')]",
+        ".some(b => b.textContent.includes('has not started'))"), 30))
+    expect_true(browser_wait(br,
+        "document.querySelector('[data-panel=analysis] .an-overall')?.textContent === 'not started'"))
+    br$js("document.querySelector('[data-panel=analysis] .an-runbar .an-run').click()")
+    # R reads the page's message on its event loop, which the click does not run
+    expect_true(pump_until(function() isTRUE(get("private", a$.__enclos_env__)$started), 30))
+    a$wait(300)
+    st <- vapply(a$status, `[[`, "", "status")
+    expect_true(all(st[names(st) != "auto_type"] == "done"))
+    expect_true(browser_wait(br, "!document.querySelector('[data-panel=analysis] .an-runbar')", 30))
+    expect_length(br$errors(), 0L)
+})

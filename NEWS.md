@@ -1,5 +1,47 @@
 # GiottoLens (development version)
 
+* Start a new project: the start page's "Start a new project…" makes a GiottoDisk project in
+  a new or empty folder picked in a dialog and opens its page, where "Add dataset…" takes a
+  Xenium output folder, fills a form from Giotto's reader (file paths with their status, the
+  run's details, images, aligned images, feature types, QV threshold, what to load, the
+  snapshot name), and imports it into the project with `createGiottoXeniumObject(backend = )`
+  as a job, then opens the snapshot. A project takes one dataset for now. The form shows the
+  R code of the import. `viewer$detect_dataset()` and `viewer$import_dataset()` do the same
+  from R. Preference `import_dir` sets where the new-project dialog starts and where
+  `import_dataset()` puts a project when none is given. See adr/0034.
+  "Run Preprocessing" (on by default; `import_dataset(analyze = TRUE)`) starts the Analysis
+  panel's Preprocessing when the imported snapshot opens.
+  Every path in the form (the dataset folder and its files) is picked in a dialog R opens:
+  RStudio's, else the operating system's (osascript on macOS, PowerShell on Windows, zenity
+  or kdialog on Linux). The page sends R only paths picked there or found in the dataset
+  folder. In an R session without a screen, import with `viewer$import_dataset()`.
+* "Add dataset…" also takes a MERSCOPE region folder (the one holding
+  `detected_transcripts.*`), imported with `createGiottoMerscopeObject(backend = )`: the
+  transcripts, cell boundaries (a parquet file, or a folder of per-FOV HDF5 files), cell by
+  gene matrix, cell metadata, mosaic images, score threshold and negative control keywords,
+  with the run's details from `experiment.json`. Choosing the experiment folder asks for a
+  region folder. `import_dataset(platform = "merscope")` does the same from R.
+* An import shows a checklist of what it loads (create the project, transcripts, each
+  polygon set, expression, gene panel, cell metadata, each image, save the snapshot), each
+  step with a timer, a tick when done or a cross when it fails, and a bar with tiles done
+  of total while tiles are written. The reader's messages are under "Messages". Steps come
+  from GiottoDisk's `giottodisk_step` conditions (`?GiottoDisk::importSteps`) and tile
+  counts from tilework's progressr updates; with a GiottoDisk that reports no steps, the
+  steps are ticked when the import ends.
+* The start page's Browse opens the operating system's folder dialog where RStudio's is
+  missing, as in Positron. A dialog opens in the folder last picked from, else the home
+  folder, instead of the system's last folder, which made it slow to appear.
+* A points or polygons store whose tile plan holds a tile without records (no file, as in
+  MERSCOPE transcripts) opens; before, the viewer stopped with "[.tile_file] no tile parquet
+  found".
+* Jobs (analysis, pulls, imports) load packages from the session's library paths
+  (`.libPaths()`), not only R's default ones.
+* The QC filter of Preprocessing keeps cells with at least 10 features by default
+  (`min_det_feats_per_cell`), instead of 100.
+* The Analysis panel's Preprocessing tab shows "has not started" with a Run button until the
+  analysis starts; "whole tissue" and "analyze selection" start it too, and its header reads
+  "not started" instead of "queued". An analysis made while no page is connected opens its
+  panel when one connects.
 * The left rail's modules button closes its list when clicked again.
 * The tray's selection button shows how many selection rules are on, as the jobs button shows
   running jobs; its tooltip gives the cells they select.

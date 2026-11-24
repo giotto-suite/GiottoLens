@@ -61,6 +61,24 @@ test_that(".tile_file finds the legacy nested layout and errors when missing", {
     expect_error(.tile_file(st, 3L), "no tile parquet")
 })
 
+test_that("plan tiles without records are left out of a store's tiles", {
+    root <- tempfile("store")
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+    dir.create(file.path(root, "source_id=u2", "tile_index=002"), recursive = TRUE)
+    file.create(file.path(root, "source_id=u2", "tile_index=002", "part-0.parquet"))
+    tiles <- methods::setClass("fakeTiles", representation(bounds = "matrix", metadata = "data.frame"),
+        where = environment())
+    fake <- methods::setClass("fakeTiledStore", representation(path = "character", uid = "character",
+        tiles = "fakeTiles"), where = environment())
+    st <- fake(path = root, uid = "u2", tiles = tiles(
+        bounds = rbind(c(0, 10, 0, 10), c(10, 20, 0, 10)),
+        metadata = data.frame(tile = 1:2, n_records = c(0, 5))))
+    out <- .store_tiles(st)
+    expect_identical(out$index, 2L)
+    expect_identical(out$xmin, 10)
+    expect_identical(out$file, "source_id=u2/tile_index=002/part-0.parquet")
+})
+
 test_that("cells from spatial locations are chunked and carry a mark", {
     # Spread without the RNG: a low-discrepancy sequence
     n  <- 50000L

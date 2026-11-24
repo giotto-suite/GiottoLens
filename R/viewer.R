@@ -563,6 +563,68 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(self)
         },
 
+        #' @description Detect a platform's output folder, as the start page's
+        #'   import form does: Giotto's reader finds the files, and each field
+        #'   holds an argument of the platform's `createGiotto*Object()` as the
+        #'   reader would use it. Nothing is written.
+        #' @param dir The platform's output folder
+        #' @param platform `"xenium"` or `"merscope"`
+        #' @returns A list: `dir`, `info` (what the run's files say), `notes`
+        #'   (the reader's messages and warnings), `fields` (`key` the
+        #'   argument, `value`, `default`, `type`), `project` and `snapshot`
+        #'   (the defaults `import_dataset()` takes), `code` (the R code of the
+        #'   import), and `problem` when the import would stop as detected
+        detect_dataset = function(dir, platform = "xenium") {
+            .import_detect(platform, dir, private$import_base(), "LensViewer$detect_dataset")
+        },
+
+        #' @description Import a platform's output folder into a new GiottoDisk
+        #'   project: `GiottoDisk::sourceCreate()`, the platform's
+        #'   `createGiotto*Object(backend = src)` and `GiottoDisk::snapshotSave()`,
+        #'   run as a job in a background R process of its own. A failed or
+        #'   cancelled import deletes what it wrote.
+        #' @param dir The platform's output folder
+        #' @param project The project to import into: a new folder, an empty
+        #'   one, or a GiottoDisk project without snapshots. `NULL`: preference
+        #'   `import_dir` (else the folder of the project open) and the dataset's
+        #'   name; with neither, an error asks for one.
+        #' @param snapshot Name of the snapshot saved
+        #' @param platform `"xenium"` or `"merscope"`
+        #' @param ... Arguments of the platform's `createGiotto*Object()`, such
+        #'   as `qv_threshold` or `load_images`; the others take its defaults
+        #' @param description Description of the snapshot, or `NULL`
+        #' @param open Whether to show the snapshot when the import ends
+        #' @param analyze Whether to start Preprocessing (`analysis()$run()`)
+        #'   when the snapshot is shown; needs `open`
+        #' @param discard As in `set_object()`, for `open`
+        #' @param wait Whether to wait for the import. `FALSE` returns the job
+        #'   id at once (`jobs()`, `cancel_job()`).
+        #' @returns With `wait`, a list of `path`, `name` and `code` (the R
+        #'   code of the import), invisibly; else the job id, invisibly
+        import_dataset = function(dir, project = NULL, snapshot = "imported", platform = "xenium",
+                                  ..., description = NULL, open = TRUE, analyze = FALSE,
+                                  discard = FALSE, wait = TRUE) {
+            site <- "LensViewer$import_dataset"
+            spec <- .import_spec(platform, site)
+            dir <- .import_dir_check(dir, site)
+            if (is.null(project)) project <- .import_default_project(dir, private$import_base())
+            if (isTRUE(open) && isTRUE(wait)) private$check_work(site, discard)
+            out <- NULL
+            id <- private$start_import(spec, dir, list(...), project, snapshot, description,
+                analyze = isTRUE(open) && isTRUE(analyze), site = site, done = function(r) {
+                    out <<- r
+                    if (!wait && isTRUE(open) && r$state == "done")
+                        tryCatch(self$open_project(r$result$path, r$result$name, discard = discard),
+                            error = function(e) message(conditionMessage(e)))
+                })
+            if (!isTRUE(wait)) return(invisible(id))
+            while (is.null(out)) later::run_now(0.05)
+            if (out$state != "done")
+                stop("[", site, "] import ", out$state, ": ", out$message, call. = FALSE)
+            if (isTRUE(open)) self$open_project(out$result$path, out$result$name, discard = discard)
+            invisible(c(out$result, list(code = out$code)))
+        },
+
         #' @description Save the work done in the viewer on the object shown:
         #'   rules, annotations, saved selections, pushed panels and metadata, column
         #'   types, added images, an image registration, comparisons and the
@@ -1980,7 +2042,10 @@ LensViewer <- R6::R6Class("LensViewer",
             cancel = function(id, why) private$cancel(id, why),
             progress_file = function(id) private$running_jobs[[as.character(id)]]$file %||% NA_character_,
             columns = function(df) private$own_columns("analysis", df),
-            color_item = function(key, done) private$color_item(key, done)),
+            color_item = function(key, done) private$color_item(key, done),
+            # The connections of pages that show the current load
+            current_tabs = function() Filter(function(ws) private$conn_current(ws),
+                as.list(private$conns))),
         close_analysis = function() {
             a <- private$lens_analysis
             private$lens_analysis <- NULL
@@ -2363,7 +2428,9 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(object$x)) object <- private$handover(object)
             # Their results would land on the next object; the daemon keeps
             # the old object until a job asks for another
-            for (id in names(private$running_jobs)) private$cancel(id, "the object shown changed")
+            for (id in names(private$running_jobs))
+                if (!is.null(private$running_jobs[[id]]$load))
+                    private$cancel(id, "the object shown changed")
             catalog <- if (!is.null(object$x)) .lens_catalog(object$x, object$spat_unit)
             imgs <- .image_entries(object$images, object$image_files)
             cells_file <- sprintf("cells-%d.parquet", private$load_seq + 1L)
@@ -2470,6 +2537,11 @@ LensViewer <- R6::R6Class("LensViewer",
                 feat_type = keys$feat_type)
             object$snapshot <- tag
             private$load(object)
+            nxt <- private$analyze_next
+            private$analyze_next <- NULL
+            if (!is.null(nxt) && identical(nxt$path, src@path) && identical(nxt$name, name))
+                later::later(function() tryCatch(self$analysis()$run(), error = function(e)
+                    message("[LensViewer] Preprocessing did not start: ", conditionMessage(e))))
         },
 
         # Stops when the object shown has Lens work and `discard` is FALSE:
@@ -2516,7 +2588,29 @@ LensViewer <- R6::R6Class("LensViewer",
                             exists = file.exists(file.path(recent$path[[i]], "giottodir.json")))),
                         browse  = .can_browse()))
                 },
-                browse = list(data = list(path = .browse_folder())),
+                browse = {
+                    purpose <- str1(dat$purpose) %||% "project"
+                    if (identical(purpose, "project")) list(data = list(path = .browse_folder()))
+                    else list(data = private$import_pick(purpose, str1(dat$from)))
+                },
+                # A new, empty GiottoDisk project in a folder picked in a dialog
+                new_project = list(data = private$new_project()),
+                # Importing a dataset into a new project (adr/0034)
+                import_detect = list(data = .import_detect(str1(dat$platform) %||% "",
+                    private$import_picked(str1(dat$dir), "the dataset folder"),
+                    private$import_base(), "LensViewer")),
+                import_code = {
+                    run <- private$import_request(dat)
+                    list(data = list(code = .import_code(run$spec, run$dir, run$args, run$project,
+                        run$snapshot, run$description)))
+                },
+                import_run = {
+                    run <- private$import_request(dat)
+                    private$start_import(run$spec, run$dir, run$args, run$project, run$snapshot,
+                        run$description, ref = str1(dat$ref), analyze = run$analyze, site = "LensViewer",
+                        form = run$form, done = function(r) reply(.job_answer(r, function(x) c(x, list(code = r$code)))))
+                    NULL
+                },
                 snapshots = {
                     src <- .project_source(str1(dat$path), "LensViewer")
                     current <- !is.null(private$project) &&
@@ -2524,7 +2618,8 @@ LensViewer <- R6::R6Class("LensViewer",
                     list(data = list(path = src@path,
                         current = if (current) private$snapshot,
                         snapshots = .project_snapshots(src),
-                        saves = .project_saves(src, if (current) private$saved_tag)))
+                        saves = .project_saves(src, if (current) private$saved_tag),
+                        browse = .can_browse()))
                 },
                 # A save of a project, or the work a viewer that ended left
                 # there (adr/0026); refused as `open` is
@@ -2946,6 +3041,10 @@ LensViewer <- R6::R6Class("LensViewer",
 
         # Jobs (R/jobs.R, adr/0025)
         job_profile  = NULL,     # the jobs' mirai compute profile, from the first job
+        import_job   = NULL,     # id of the import running (adr/0034)
+        picked       = character(), # paths picked in the import form's dialogs
+        analyze_next = NULL,     # list(path, name): the imported snapshot whose
+                                 # opening starts Preprocessing
         running_jobs = list(),   # by id: an environment per job
         job_seq      = 0L,
 
@@ -2956,19 +3055,144 @@ LensViewer <- R6::R6Class("LensViewer",
         # (`state`: done, error or cancelled). Every tab hears of it as a
         # `job` message carrying `ref`, the page's name for it, and with
         # `progress = TRUE` how far it is (.lens_progress()). Returns its id.
+        # ── Imports (R/import.R, adr/0034) ──
+        # The folder a new project goes in by default
+        import_base = function() .import_base(if (!is.null(private$project))
+            dirname(normalizePath(private$project@path))),
+
+        # A dialog of the import form (`browse`): `purpose` dataset, file or
+        # folder; it starts in `from` when that was picked. The path picked
+        # joins `picked`.
+        import_pick = function(purpose, from = NULL) {
+            d <- switch(purpose %||% "",
+                dataset = c("folder", "Choose a dataset folder"),
+                file    = c("file", "Choose a file"),
+                folder  = c("folder", "Choose a folder"),
+                stop("[LensViewer] unknown dialog", call. = FALSE))
+            start <- if (!is.null(from) && nzchar(from)) normalizePath(from, mustWork = FALSE)
+            if (!isTRUE(start %in% private$picked)) start <- NULL
+            path <- .browse(d[[1L]], d[[2L]], start)
+            if (is.null(path)) return(list(path = NULL))
+            private$picked <- union(private$picked, path)
+            list(path = path, info = .import_path_info(path))
+        },
+
+        # The start page's new project: a new or empty folder picked in a
+        # dialog (starting in preference `import_dir`), made a GiottoDisk
+        # project and added to the recent ones. `path` NULL when cancelled.
+        new_project = function() {
+            site <- "LensViewer"
+            start <- .import_base(NULL)
+            path <- .browse("folder", "Choose or make an empty folder for the new project",
+                if (!is.null(start)) path.expand(start))
+            if (is.null(path)) return(list(path = NULL))
+            path <- .import_project_check(path, site, empty = TRUE)
+            if (!requireNamespace("GiottoDisk", quietly = TRUE))
+                stop("[", site, "] a new project needs GiottoDisk", call. = FALSE)
+            dir.create(path, showWarnings = FALSE, recursive = TRUE)
+            src <- suppressMessages(GiottoDisk::sourceCreate(path))
+            private$picked <- union(private$picked, src@path)
+            .add_recent(src@path)
+            private$add_log("new_project", list(path = src@path))
+            list(path = src@path)
+        },
+
+        # `path` as picked in a dialog; stops for any other
+        import_picked = function(path, what) {
+            p <- if (is.character(path) && length(path) == 1L && !is.na(path) && nzchar(path))
+                normalizePath(path.expand(path), mustWork = FALSE)
+            if (is.null(p) || !p %in% private$picked)
+                stop("[LensViewer] choose ", what, " with its Choose button", call. = FALSE)
+            p
+        },
+
+        # An import_code / import_run ask: the form detected again, the reader's
+        # arguments from the page's values, the project and snapshot. The
+        # values' paths are the form's or picked; the project is a GiottoDisk
+        # project (giottodir.json), without snapshots (.import_project_check()).
+        import_request = function(dat) {
+            str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
+            dir <- private$import_picked(str1(dat$dir), "the dataset folder")
+            form <- .import_detect(str1(dat$platform) %||% "", dir, private$import_base(), "LensViewer")
+            if (!is.null(dat$values) && !is.list(dat$values))
+                stop("[LensViewer] `values` must be a list by field", call. = FALSE)
+            other <- setdiff(.import_value_paths(form, dat$values),
+                c(.import_form_paths(form), private$picked))
+            if (length(other))
+                stop("[LensViewer] ", other[[1L]], ": choose files with their Choose buttons",
+                    call. = FALSE)
+            args <- tryCatch(.import_form_args(form, dat$values, "LensViewer"), error = function(e)
+                stop("[LensViewer] ", conditionMessage(e), call. = FALSE))
+            project <- str1(dat$project) %||% ""
+            if (nzchar(project)) {
+                project <- normalizePath(path.expand(project), mustWork = FALSE)
+                if (!file.exists(file.path(project, "giottodir.json")))
+                    stop("[LensViewer] not a GiottoDisk project: ", project, call. = FALSE)
+            }
+            desc <- str1(dat$description)
+            list(spec = .import_spec(form$platform, "LensViewer"), dir = form$dir, args = args, form = form,
+                project = project, snapshot = str1(dat$snapshot) %||% form$snapshot,
+                description = if (nzchar(desc %||% "")) desc, analyze = isTRUE(dat$analyze))
+        },
+
+        # Start an import job; `done(r)` gets start_job()'s end, with `code`.
+        # `analyze`: opening the imported snapshot starts Preprocessing.
+        # `form`: the form detected for `dir`, for the checklist of steps
+        # (detected here when NULL).
+        start_import = function(spec, dir, args, project, snapshot, description, ref = NULL,
+                                done = NULL, analyze = FALSE, site, form = NULL) {
+            if (!is.null(private$import_job))
+                stop("[", site, "] an import is running; wait for it or cancel it", call. = FALSE)
+            args <- .import_args_check(spec, args, site)
+            project <- .import_project_check(project, site)
+            .import_snapshot_check(snapshot, site)
+            if (!is.null(description) && (!is.character(description) || length(description) != 1L))
+                stop("[", site, "] `description` must be one string", call. = FALSE)
+            before <- .import_project_state(project)
+            code <- .import_code(spec, dir, args, project, snapshot, description)
+            full <- c(stats::setNames(list(dir), spec$dir_arg), args)
+            steps <- tryCatch(spec$steps(form %||% .import_detect(spec$platform, dir, NULL, site),
+                args), error = function(e) list())
+            id <- private$start_job(paste("import", basename(dir)), .jw_import, list(
+                fun = spec$fun, args = full, project = project, snapshot = snapshot,
+                description = description, threads = .lens_pref("threads"),
+                method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
+                steps = steps),
+                ref = ref, progress = TRUE, own = TRUE, on_end = function(r) {
+                    private$import_job <- NULL
+                    if (r$state == "done") {
+                        if (isTRUE(analyze)) private$analyze_next <- r$result
+                        .add_recent(r$result$path)
+                        private$add_log("import", list(dir = dir, path = r$result$path))
+                        message("[LensViewer] imported ", dir, " into ", r$result$path)
+                    } else .import_cleanup(project, before)
+                    r$code <- code
+                    if (!is.null(done)) done(r)
+                })
+            private$import_job <- id
+            id
+        },
+
+        # `own`: `fun(...)` in a daemon of its own, started for the job and
+        # stopped when it ends, with no object; not cancelled when the object
+        # shown changes (an import, adr/0034)
         start_job = function(label, fun, args = list(), apply = identity, ref = NULL,
-                             on_end = NULL, progress = FALSE) {
-            private$need_object("LensViewer")
-            if (is.null(private$project))
-                stop("[LensViewer] jobs need an object shown from a snapshot", call. = FALSE)
-            if (is.null(private$job_profile))
-                private$job_profile <- .job_daemon(paste0("giottolens-", self$port, "-", .rand_id(6L)))
+                             on_end = NULL, progress = FALSE, own = FALSE) {
+            if (!own) {
+                private$need_object("LensViewer")
+                if (is.null(private$project))
+                    stop("[LensViewer] jobs need an object shown from a snapshot", call. = FALSE)
+                if (is.null(private$job_profile))
+                    private$job_profile <- .job_daemon(paste0("giottolens-", self$port, "-", .rand_id(6L)))
+            }
             id <- private$job_seq <- private$job_seq + 1L
             job <- new.env(parent = emptyenv())
             job$id <- id
             job$label <- label
             job$ref <- ref
-            job$load <- private$load_seq
+            job$load <- if (!own) private$load_seq
+            job$profile <- if (own) .job_daemon(paste0("giottolens-", self$port, "-job", id, "-",
+                .rand_id(6L)))
             job$started <- Sys.time()
             job$cancelled <- FALSE
             job$file <- if (isTRUE(progress)) {
@@ -2977,21 +3201,27 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             # .args, not `...`: kept out of the daemon's global environment,
             # which keeps the object between jobs
-            job$m <- mirai::mirai(.jw_run(fun, args, path, name, progress), .args = list(
-                fun = .job_fun(fun), args = args, path = private$project@path,
-                name = private$snapshot_name(), progress = job$file), .compute = private$job_profile)
+            job$m <- if (own) {
+                mirai::mirai(.jw_call(fun, args, progress), .args = list(fun = .job_fun(fun),
+                    args = args, progress = job$file), .compute = job$profile)
+            } else {
+                mirai::mirai(.jw_run(fun, args, path, name, progress), .args = list(
+                    fun = .job_fun(fun), args = args, path = private$project@path,
+                    name = private$snapshot_name(), progress = job$file), .compute = private$job_profile)
+            }
             private$running_jobs[[as.character(id)]] <- job
             private$job_message(job, "running")
             if (!is.null(job$file)) private$poll_progress(job)
             end <- function(state, result = NULL, msg = NULL) {
                 private$running_jobs[[as.character(id)]] <- NULL
-                if (!is.null(job$file)) unlink(paste0(job$file, c("", ".tmp")))
+                if (!is.null(job$file)) unlink(paste0(job$file, c("", ".tmp", ".steps", ".steps.tmp")))
+                .job_stop_daemon(job$profile)
                 private$job_message(job, state, msg)
                 if (!is.null(on_end)) on_end(list(state = state, result = result, message = msg))
             }
             promises::then(job$m,
                 onFulfilled = function(value) {
-                    if (!identical(private$load_seq, job$load))
+                    if (!is.null(job$load) && !identical(private$load_seq, job$load))
                         return(end("cancelled", msg = "the object shown changed"))
                     res <- tryCatch(list(ok = apply(value)), error = function(e) e)
                     if (inherits(res, "error")) end("error", msg = conditionMessage(res))
@@ -3025,8 +3255,11 @@ LensViewer <- R6::R6Class("LensViewer",
             later::later(function() {
                 if (is.null(private$running_jobs[[as.character(job$id)]])) return()
                 p <- .read_progress(job$file)
-                if (!is.null(p) && !identical(p, job$progress)) {
-                    job$progress <- p
+                s <- .read_steps(paste0(job$file, ".steps"))
+                if ((!is.null(p) && !identical(p, job$progress)) ||
+                        (!is.null(s) && !identical(s, job$steps))) {
+                    if (!is.null(p)) job$progress <- p
+                    if (!is.null(s)) job$steps <- s
                     private$job_message(job, "running")
                 }
                 private$poll_progress(job)
@@ -3047,13 +3280,16 @@ LensViewer <- R6::R6Class("LensViewer",
         job_json = function(job, state, msg = NULL) {
             .encode_ws_message("job", Filter(Negate(is.null), list(id = job$id, label = job$label,
                 ref = job$ref, state = state, message = msg, progress = job$progress,
-                started = as.numeric(job$started))))
+                steps = job$steps$steps, log = job$steps$log,
+                started = as.numeric(job$started), now = as.numeric(Sys.time()))))
         },
         stop_jobs = function() {
             for (id in names(private$running_jobs)) private$cancel(id, "the viewer was closed")
+            for (job in private$running_jobs) .job_stop_daemon(job$profile)
             .job_stop_daemon(private$job_profile)
             private$job_profile <- NULL
             private$running_jobs <- list()
+            private$import_job <- NULL
         },
 
         snapshot_name = function() {

@@ -121,6 +121,7 @@ test_that("Lens work is not dropped by opening without discard", {
 
 test_that("the page asks R over the socket and gets answers back", {
     skip_if_not_installed("websocket")
+    local_mocked_bindings(.dialog_tool = function() NULL)
     bx <- lens_bins_fixture()
     proj <- bx$g@source@path
     v <- launch_lens(project = proj, open = FALSE)
@@ -145,6 +146,30 @@ test_that("the page asks R over the socket and gets answers back", {
     expect_identical(ws_answer(a, "5")$data$snapshot, info$tag[info$name == "fixture"])
     expect_true(length(ws_msgs(a, "reload")) > 0L)
     a$ws$close()
+})
+
+test_that("a dialog answers an absolute path, starts in a folder that exists, and a cancel picks nothing", {
+    d <- tempfile()
+    dir.create(d)
+    if (exists("dir", envir = .dialog_last)) rm("dir", envir = .dialog_last)
+    got <- NULL
+    withr::local_options(GiottoLens.dialog = function(kind, caption, path) {
+        got <<- list(kind, caption, path)
+        paste0(d, "/")
+    })
+    expect_true(.can_browse())
+    expect_identical(.browse("file", "Pick", d), normalizePath(d))
+    expect_identical(got, list("file", "Pick", d))
+    # a start folder that does not exist: the folder last picked from, else home
+    .browse("folder", "Pick", file.path(d, "no"))
+    expect_identical(got, list("folder", "Pick", dirname(normalizePath(d))))
+    rm("dir", envir = .dialog_last)
+    .browse("folder", "Pick", file.path(d, "no"))
+    expect_identical(got, list("folder", "Pick", path.expand("~")))
+    withr::local_options(GiottoLens.dialog = function(...) NULL)
+    expect_null(.browse("folder", "Pick"))
+    withr::local_options(GiottoLens.dialog = function(...) "")
+    expect_null(.browse("folder", "Pick"))
 })
 
 test_that("object_info() reads the snapshot's sidecars: save tags and contents", {

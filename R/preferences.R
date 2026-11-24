@@ -33,7 +33,8 @@
     color_by = list(type = "text", default = ""),
     threads = list(type = "number", default = 4L, min = 1, max = 256, integer = TRUE),
     history = list(type = "number", default = 10L, min = 1, max = 1000, integer = TRUE),
-    network_dir = list(type = "text", default = "")
+    network_dir = list(type = "text", default = ""),
+    import_dir = list(type = "text", default = "")
 )
 
 # The preferences file: option GiottoLens.preferences_file, else
@@ -164,6 +165,10 @@
 #'   [LensViewer] `$analysis()` `threads`, of option
 #'   `GiottoLens.analysis_history` and of `network_dir` (empty: the user
 #'   cache).
+#' * `import_dir`: the folder the start page's new-project dialog starts in,
+#'   and the one a project from [LensViewer] `$import_dataset()` goes in when
+#'   it is given none (empty: the folder of the project open; with no project
+#'   open, the import asks for a folder).
 #'
 #' @param ... `name = value` pairs to set; `name = NULL` takes the built-in
 #'   default again.

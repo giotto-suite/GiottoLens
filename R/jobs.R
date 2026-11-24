@@ -46,6 +46,14 @@
     do.call(fun, c(list(.jw_object(path, name)), args))
 }
 
+# One job in a daemon of its own (an import, adr/0034): `fun(...)`, with no
+# object
+.jw_call <- function(fun, args, progress) {
+    assign(".lens_progress_file", progress, envir = globalenv())
+    on.exit(assign(".lens_progress_file", NULL, envir = globalenv()), add = TRUE)
+    do.call(fun, args)
+}
+
 # For a job's `fun`: report how far it is, at most every 0.25 s (and always at
 # the end). The viewer reads it and tells the page.
 .lens_progress <- function(done, total, what = "") {
@@ -61,19 +69,105 @@
     invisible()
 }
 
+# For a job's `fun`: a checklist of steps, written beside the progress file
+# as JSON for the viewer to send to the page. `steps`: list of list(id,
+# label), all pending. Returns functions: set(id, label, state) with state
+# "running", "done" or "error" (an unknown id is added before the last step),
+# count(done, total) for the running step, log(text), and finish(ok), which
+# marks what is still running as an error when `ok` is FALSE and drops the
+# steps that never started, or marks them done when no step ever reported.
+.lens_step_tracker <- function(steps) {
+    s <- new.env(parent = emptyenv())
+    s$steps <- lapply(steps, function(x) list(id = x$id, label = x$label, state = "pending"))
+    s$log <- character()
+    s$reported <- FALSE
+    s$t <- -Inf
+    now <- function() as.numeric(Sys.time())
+    write <- function(force = TRUE) {
+        f <- get0(".lens_progress_file", envir = globalenv(), inherits = FALSE)
+        if (is.null(f)) return(invisible())
+        t <- proc.time()[["elapsed"]]
+        if (!force && t - s$t < 0.25) return(invisible())
+        s$t <- t
+        f <- paste0(f, ".steps")
+        tmp <- paste0(f, ".tmp")
+        writeLines(jsonlite::toJSON(list(steps = s$steps, log = utils::tail(s$log, 200L)),
+            auto_unbox = TRUE, null = "null", digits = NA), tmp)
+        file.rename(tmp, f)
+        invisible()
+    }
+    which_id <- function(id) which(vapply(s$steps, `[[`, "", "id") == id)
+    set <- function(id, label = id, state) {
+        i <- which_id(id)
+        if (!length(i)) {
+            i <- max(length(s$steps), 1L)
+            s$steps <- append(s$steps, list(list(id = id, label = label, state = "pending")),
+                after = i - 1L)
+        }
+        st <- s$steps[[i]]
+        st$state <- state
+        if (state == "running") st$started <- now() else st$ended <- now()
+        s$steps[[i]] <- st
+        write()
+    }
+    list(
+        set = set,
+        step = function(id, label, state) {
+            s$reported <- TRUE
+            set(id, label, switch(state, start = "running", done = "done", "error"))
+        },
+        count = function(done, total) {
+            i <- which(vapply(s$steps, `[[`, "", "state") == "running")
+            if (!length(i)) return(invisible())
+            i <- i[[length(i)]]
+            first <- is.null(s$steps[[i]]$total)
+            s$steps[[i]]$done <- as.numeric(done)
+            s$steps[[i]]$total <- as.numeric(total)
+            write(force = first || done >= total)
+        },
+        log = function(text) {
+            s$log <- c(s$log, text)
+            write(force = FALSE)
+        },
+        finish = function(ok) {
+            states <- vapply(s$steps, `[[`, "", "state")
+            if (!ok) {
+                for (i in which(states == "running")) {
+                    s$steps[[i]]$state <- "error"
+                    s$steps[[i]]$ended <- now()
+                }
+            } else if (s$reported) {
+                s$steps <- s$steps[states != "pending"]
+            } else {
+                for (i in which(states == "pending")) s$steps[[i]]$state <- "done"
+            }
+            write()
+        },
+        steps = function() s$steps
+    )
+}
+
+# A steps file as list(steps, log), or NULL
+.read_steps <- function(file) {
+    if (is.null(file) || !file.exists(file)) return(NULL)
+    tryCatch(jsonlite::fromJSON(file, simplifyVector = FALSE), error = function(e) NULL)
+}
+
 # ── Main side ───────────────────────────────────────────────────────────────
 
-# Start the daemon for compute profile `profile` and set it up
+# Start the daemon for compute profile `profile` and set it up: the session's
+# library paths, its packages and the job helpers
 .job_daemon <- function(profile) {
     mirai::daemons(1L, dispatcher = TRUE, cleanup = FALSE, .compute = profile)
-    helpers <- lapply(list(.jw_object = .jw_object, .jw_run = .jw_run,
-        .lens_progress = .lens_progress, `%||%` = function(x, y) if (is.null(x)) y else x),
-        .job_fun)
+    helpers <- lapply(list(.jw_object = .jw_object, .jw_run = .jw_run, .jw_call = .jw_call,
+        .lens_progress = .lens_progress, .lens_step_tracker = .lens_step_tracker,
+        `%||%` = function(x, y) if (is.null(x)) y else x), .job_fun)
     mirai::everywhere({
+        .libPaths(lib)
         for (p in pkgs) requireNamespace(p, quietly = TRUE)
         options(giotto.use_conda = FALSE, giotto.check_core = FALSE)
         for (n in names(helpers)) assign(n, helpers[[n]], envir = globalenv())
-    }, .args = list(pkgs = .job_packages, helpers = helpers), .compute = profile)
+    }, .args = list(lib = .libPaths(), pkgs = .job_packages, helpers = helpers), .compute = profile)
     invisible(profile)
 }
 

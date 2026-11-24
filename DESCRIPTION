@@ -33,6 +33,7 @@ Suggests:
     GiottoClass (>= 0.8.0),
     GiottoDisk (>= 0.0.0.8),
     png,
+    progressr,
     qs2,
     rstudioapi,
     sf,

@@ -283,7 +283,7 @@
             .num("expression_threshold", "expression threshold", 1, c(0, 10), step = 0.5),
             .num("feat_det_in_min_cells", "feature in min cells", 100, c(0, 500),
                 integer = TRUE),
-            .num("min_det_feats_per_cell", "min features per cell", 100, c(0, 300),
+            .num("min_det_feats_per_cell", "min features per cell", 10, c(0, 300),
                 integer = TRUE)
         ),
         normalize = list(

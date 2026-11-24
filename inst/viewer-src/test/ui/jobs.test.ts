@@ -20,6 +20,16 @@ describe('jobs the page keeps', () => {
     expect(finishedJobs().map(j => j.id)).toEqual([7, 6, 5, 4, 3]);
   });
 
+  it("keep a job's steps and how far R's clock is ahead of the page's", () => {
+    const now = Date.now() / 1000 + 30;
+    noteJob({ id: 2, label: 'import', state: 'running', now,
+      steps: [{ id: 'transcripts', label: 'Transcripts', state: 'running', started: now - 5 }] });
+    const j = runningJobs()[0];
+    expect(j.steps).toHaveLength(1);
+    expect(Math.round(j.skew! / 1000)).toBe(30);
+    expect(j).not.toHaveProperty('now');
+  });
+
   it('show elapsed time in seconds, then minutes', () => {
     expect(elapsed(4_400)).toBe('4s');
     expect(elapsed(125_000)).toBe('2m 05s');

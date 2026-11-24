@@ -37,8 +37,12 @@ R/
   export.R     export_manifest(): manifest.json + cells.parquet from tile stores or spatial locations
   marks.R      cell marks for cells without polygons: user mark, bin grid fit, neighbour spacing
   projects.R   opening projects: path check, snapshot list, default keys, recent projects,
-               the IDE folder dialog (adr/0019); what a snapshot is and holds from its
-               sidecars (.object_info())
+               folder and file dialogs: RStudio's, else the OS's (.browse(); option
+               GiottoLens.dialog in tests) (adr/0019, adr/0034); what a snapshot is and
+               holds from its sidecars (.object_info())
+  import.R     adding a dataset to a project (adr/0034): platforms (Xenium, MERSCOPE), the
+               form from Giotto's reader (.import_detect()), its values to reader arguments
+               (.import_form_args()), project checks, the R code, the job (.jw_import())
   metadata.R   prep_meta(), .write_metadata()
   bundle.R     saves (adr/0026): the working bundle's layout, listing saves (.lens_saves()),
                finding one by name (.find_save()), copying one (.copy_bundle())
@@ -79,6 +83,7 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
+              import.ts + import-model.ts (the start page's import form),
               jobs.ts (the tools bar's jobs button and popover; the page's list of jobs),
               info.ts (the tools bar's info button: the snapshot shown, from its sidecars),
               preferences.ts (the tools bar's Preferences dialog)
@@ -325,6 +330,21 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - A button released outside the page (outside an IDE viewer pane) never reaches it;
   `ui/release.js` sends the missed `pointerup`/`mouseup`. Tools listen for `mouseup` on `window`.
 
+### Imports (adr/0034)
+
+- The form comes from Giotto's reader (`importXenium(dir)`: `@paths`, `@micron`,
+  `create_gobject` formals); GiottoLens finds no files of its own beyond the focus image
+  names and aligned images. A field's `default` is the reader's; `.import_form_args()` passes
+  only arguments that differ, keeping the keywords the reader resolves (`"cell"`,
+  `"nucleus"`, `"focus"`). A new platform is an entry in `.import_platforms()` with its
+  `form` and `args`; the page draws any form.
+- Import is the one page action that creates a project: new or empty folder, parent there,
+  not cloud-synced (`.import_project_check()`). It runs as a job with `own = TRUE`: a daemon
+  of its own, no object, stopped when it ends, not cancelled by `load()`. One import at a
+  time (`private$import_job`). A failed or cancelled import removes what it wrote
+  (`.import_cleanup()`). The page opens the result with `open`; with `analyze`,
+  `private$analyze_next` makes `open_snapshot()` of that snapshot start Preprocessing.
+
 ### Jobs (adr/0025)
 
 - Work R does for the page that takes more than a moment runs as a job: private
@@ -344,7 +364,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 
 - `viewer$analysis()` makes the `LensAnalysis` of the object shown (`private$lens_analysis`),
   or the page does with `analysis_open` when the Analysis panel opens. Nothing runs until a
-  step is run or a parameter set (`started`). `clear_object()` closes it; `lens_work()` counts
+  step is run, a parameter set or a region button pressed (`started`, sent in
+  `analysis_status`; the Preprocessing tab shows a Run button until then). `announce(open =
+  TRUE)` opens the panel on pages showing the current load (`host$current_tabs()`); with none
+  (a page still reloading after a load), on the next `ready` (`open_on_ready`). `clear_object()` closes it; `lens_work()` counts
   it once a step has run.
 - Steps run as jobs: `.AnalysisWorker` gives the poll loop (`tick()`) `call()`/`read()` over
   `start_job()`. Daemon-side functions (`.aw_*`) take the held object first and keep the
@@ -413,7 +436,13 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `answer()` / `ask()`). The start page's ops: `projects`, `browse`, `snapshots`, `open`
   (adr/0019), and `open_save` (adr/0026); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
-  (`.lens_object_ops`). The cell table's: `cell_ids` (also refused to a page on an
+  (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,
+  made a GiottoDisk project). The project page's import form: `browse` (purpose `dataset`,
+  `file` or `folder`; the path picked joins private `picked`), `import_detect`, `import_code`,
+  `import_run` (answered when its job ends; adr/0034). Its paths are picked or in the detected
+  form (private `import_picked()`, `import_request()`); it imports into a project without
+  snapshots. An import's `job` messages carry `steps` and `log` (`.lens_step_tracker()` in
+  jobs.R, the plan from `.import_<platform>_steps()`), and `now` (R's clock) for timers. The cell table's: `cell_ids` (also refused to a page on an
   earlier load). The saved selections' `selection` (save, remove, rename, restore; compare, answered
   when its job ends, has no page control at present) is too. An ask is never queued while disconnected.
 - A tab sends `ready` once its handlers are registered; R then sends the saved config
@@ -601,7 +630,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `register_image()`, `clear_registration()`,
 `registered_image()`, `add_registered_image()`, `show_genes()`, `push_metadata()`, `catalog()`, `pull()`,
 `push_panel()`, `remove_panel()`, `jobs()`, `cancel_job()`, `save()`, `saves()`, `open_save()`,
-`delete_save()`, `save_selection()`, `selections()`,
+`delete_save()`, `detect_dataset()`, `import_dataset()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,
 `analysis()`, `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,

@@ -139,12 +139,16 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
 }
 
 # The tiles of a points or polygons store as the viewer reads them: index,
-# bounds, row count and parquet file (relative to the store directory). An
-# untiled parquetGeomStore is one tile: its one file, over its extent.
+# bounds, row count and parquet file (relative to the store directory). Plan
+# tiles without records have no file and are left out. An untiled
+# parquetGeomStore is one tile: its one file, over its extent.
 .store_tiles <- function(store) {
     if (methods::.hasSlot(store, "tiles")) {
         b    <- store@tiles@bounds    # [xmin, xmax, ymin, ymax] per row
         meta <- store@tiles@metadata  # columns: tile, n_records
+        keep <- is.na(meta$n_records) | meta$n_records > 0
+        b    <- b[keep, , drop = FALSE]
+        meta <- meta[keep, , drop = FALSE]
         return(data.frame(index = meta$tile, xmin = b[, 1], xmax = b[, 2],
             ymin = b[, 3], ymax = b[, 4], n = meta$n_records,
             file = vapply(meta$tile, function(i) .tile_file(store, i), ""),

@@ -192,16 +192,115 @@
     invisible(path)
 }
 
-# ── Folder dialog ────────────────────────────────────────────────────────────
-# The IDE's, through rstudioapi: RStudio has one, Positron not yet. Elsewhere
-# the page offers recent projects and a path box only.
+# ── Folder and file dialogs ──────────────────────────────────────────────────
+# A dialog on the screen of the person running R: RStudio's, through
+# rstudioapi; else the operating system's: osascript on macOS, PowerShell on
+# Windows, zenity or kdialog on Linux. Option GiottoLens.dialog, a
+# function(kind, caption, path) returning a path or NULL, takes their place.
+# None in an R session without a screen (R over SSH): the page then offers
+# recent projects and a path box only, and no import.
 
-.can_browse <- function() {
-    interactive() && requireNamespace("rstudioapi", quietly = TRUE) &&
-        rstudioapi::isAvailable() && rstudioapi::hasFun("selectDirectory")
+.dialog_tool <- function() {
+    if (is.function(getOption("GiottoLens.dialog"))) return("option")
+    if (!interactive()) return(NULL)
+    if (requireNamespace("rstudioapi", quietly = TRUE) && rstudioapi::isAvailable() &&
+            rstudioapi::hasFun("selectDirectory") && rstudioapi::hasFun("selectFile"))
+        return("rstudio")
+    sys <- Sys.info()[["sysname"]]
+    if (identical(sys, "Darwin"))
+        return(if (nzchar(Sys.which("osascript")) && !nzchar(Sys.getenv("SSH_CONNECTION"))) "osascript")
+    if (identical(sys, "Windows")) return(if (nzchar(Sys.which("powershell"))) "powershell")
+    if (!nzchar(Sys.getenv("DISPLAY")) && !nzchar(Sys.getenv("WAYLAND_DISPLAY"))) return(NULL)
+    if (nzchar(Sys.which("zenity"))) return("zenity")
+    if (nzchar(Sys.which("kdialog"))) return("kdialog")
+    NULL
 }
 
-.browse_folder <- function() {
-    if (!.can_browse()) stop("no folder dialog in this R session", call. = FALSE)
-    rstudioapi::selectDirectory(caption = "Open a GiottoDisk project")
+.can_browse <- function() !is.null(.dialog_tool())
+
+# The folder a dialog last picked from in this session (the folder holding
+# what was picked)
+.dialog_last <- new.env(parent = emptyenv())
+
+# A path picked in a dialog: `kind` "folder" or "file", starting in folder
+# `path` when it exists, else in the folder last picked from, else the home
+# folder. NULL when the dialog is cancelled.
+.browse <- function(kind = c("folder", "file"), caption, path = NULL) {
+    kind <- match.arg(kind)
+    tool <- .dialog_tool()
+    if (is.null(tool)) stop("no folder dialog in this R session", call. = FALSE)
+    for (p in c(path, .dialog_last$dir, path.expand("~"))) if (dir.exists(p)) break
+    path <- p
+    out <- switch(tool,
+        option = getOption("GiottoLens.dialog")(kind, caption, path),
+        rstudio = {
+            fun <- if (kind == "folder") rstudioapi::selectDirectory else rstudioapi::selectFile
+            if (is.null(path)) fun(caption = caption) else fun(caption = caption, path = path)
+        },
+        .dialog_run(tool, kind, caption, path))
+    if (!is.character(out) || length(out) != 1L || is.na(out) || !nzchar(trimws(out))) return(NULL)
+    out <- trimws(out)
+    if (nchar(out) > 1L) out <- sub("[/\\\\]+$", "", out)
+    out <- normalizePath(out, mustWork = FALSE)
+    .dialog_last$dir <- dirname(out)
+    out
+}
+
+.browse_folder <- function(caption = "Open a GiottoDisk project") .browse("folder", caption)
+
+# The operating system's dialog, run as a command; its output is the path
+.dialog_run <- function(tool, kind, caption, path) {
+    folder <- kind == "folder"
+    cmd <- switch(tool,
+        osascript = {
+            js <- paste(
+                "function run(argv) {",
+                "ObjC.import('AppKit');",
+                "var folder = argv[1] === 'folder';",
+                "var app = $.NSApplication.sharedApplication;",
+                "app.setActivationPolicy(1);",
+                "var p = $.NSOpenPanel.openPanel;",
+                "p.message = argv[0];",
+                "p.canChooseDirectories = folder;",
+                "p.canChooseFiles = !folder;",
+                "p.canCreateDirectories = true;",
+                "p.allowsMultipleSelection = false;",
+                "if (argv[2]) p.directoryURL = $.NSURL.fileURLWithPathIsDirectory(argv[2], true);",
+                "app.activateIgnoringOtherApps(true);",
+                "if (p.runModal != 1) return '';",
+                "return ObjC.unwrap(p.URL.path);",
+                "}")
+            list("osascript", shQuote(c("-l", "JavaScript", "-e", js, caption, kind, path %||% "")))
+        },
+        powershell = {
+            q <- function(s) paste0("'", gsub("'", "''", s), "'")
+            ps <- c("Add-Type -AssemblyName System.Windows.Forms",
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
+                if (folder) c("$d = New-Object System.Windows.Forms.FolderBrowserDialog",
+                    paste0("$d.Description = ", q(caption)),
+                    if (!is.null(path)) paste0("$d.SelectedPath = ", q(path)),
+                    "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }")
+                else c("$d = New-Object System.Windows.Forms.OpenFileDialog",
+                    paste0("$d.Title = ", q(caption)),
+                    if (!is.null(path)) paste0("$d.InitialDirectory = ", q(path)),
+                    "if ($d.ShowDialog() -eq 'OK') { $d.FileName }"))
+            enc <- jsonlite::base64_enc(iconv(paste(ps, collapse = "; "), to = "UTF-16LE",
+                toRaw = TRUE)[[1L]])
+            list("powershell", c("-NoProfile", "-STA", "-EncodedCommand", gsub("\\s", "", enc)))
+        },
+        zenity = list("zenity", c("--file-selection", if (folder) "--directory",
+            paste0("--title=", shQuote(caption)),
+            if (!is.null(path)) paste0("--filename=", shQuote(paste0(path, "/"))))),
+        kdialog = list("kdialog", c(if (folder) "--getexistingdirectory" else "--getopenfilename",
+            shQuote(path %||% path.expand("~")), "--title", shQuote(caption))))
+    out <- suppressWarnings(system2(cmd[[1L]], cmd[[2L]], stdout = TRUE, stderr = TRUE))
+    status <- attr(out, "status") %||% 0L
+    if (status != 0L) {
+        msg <- paste(out, collapse = " ")
+        if (tool == "osascript" && !grepl("-128", msg, fixed = TRUE))
+            stop("the folder dialog failed: ", msg, call. = FALSE)
+        return(NULL)
+    }
+    out <- out[nzchar(trimws(out))]
+    if (length(out)) out[[length(out)]]
 }
