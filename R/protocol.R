@@ -13,7 +13,7 @@
     "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
     "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
     "chain_open", "chain_add", "chain_move", "chain_remove", "chain_set", "chain_run",
-    "chain_cancel", "chain_step_add", "chain_step_move", "chain_step_remove", "chain_step_set",
+    "chain_cancel", "chain_step_add", "chain_step_move", "chain_step_remove", "chain_step_set", "chain_bind",
     "preferences_set", "choose_image")
 .lens_callback_types <- c("cell_selection", "annotations_update")
 
@@ -25,7 +25,7 @@
     "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
     "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
     "chain_open", "chain_add", "chain_move", "chain_remove", "chain_set", "chain_run",
-    "chain_cancel", "chain_step_add", "chain_step_move", "chain_step_remove", "chain_step_set",
+    "chain_cancel", "chain_step_add", "chain_step_move", "chain_step_remove", "chain_step_set", "chain_bind",
     "choose_image")
 
 # `ask` ops about the object a page shows, refused to a page that has not

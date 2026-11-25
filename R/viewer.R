@@ -2064,6 +2064,8 @@ LensViewer <- R6::R6Class("LensViewer",
                 chain_step_remove = ch$remove_step(one(dat$id), one(dat$step)),
                 chain_step_set = do.call(ch$set_step, c(list(one(dat$id), one(dat$step)),
                     stats::setNames(list(dat$value), one(dat$param)))),
+                chain_bind = ch$bind(one(dat$id), one(dat$param),
+                    if (!is.null(dat$var) && nzchar(dat$var)) one(dat$var)),
                 chain_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
                 chain_cancel = ch$cancel())
         }, error = function(e) {
@@ -3554,7 +3556,7 @@ LensViewer <- R6::R6Class("LensViewer",
                             priv$analysis_message(ws, parsed$type, dat),
                         chain_open = , chain_add = , chain_move = , chain_remove = , chain_set = ,
                         chain_step_add = , chain_step_move = , chain_step_remove = ,
-                        chain_step_set = , chain_run = , chain_cancel =
+                        chain_step_set = , chain_bind = , chain_run = , chain_cancel =
                             priv$chain_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear)

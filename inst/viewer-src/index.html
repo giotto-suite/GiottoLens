@@ -244,7 +244,16 @@
     .ch-dragging .ch-subgap.ch-invalid { opacity: 0.25; border-style: dotted; }
     .ch-dragging .ch-subgap.ch-over { background: var(--accent-bg); border-color: var(--accent); }
     .ch-chip-step { color: #67e8f9; border-color: #155e75; }
+    .ch-chip-var { color: #fcd34d; border-color: #b45309; }
+    :root[data-theme="light"] .ch-chip-var { color: #92400e; border-color: #f59e0b; }
     :root[data-theme="light"] .ch-chip-step { color: #155e75; border-color: #67e8f9; }
+    .ch-vars { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+    .ch-var { font-family: monospace; font-size: 10px; padding: 1px 6px; border-radius: 8px;
+      border: 1px solid #b45309; color: #fcd34d; }
+    :root[data-theme="light"] .ch-var { color: #92400e; border-color: #f59e0b; }
+    .ch-bind { flex: 0 0 auto; width: auto; max-width: 90px; margin-left: 4px; font-size: 10px; }
+    .ch-boundval { flex: 1; font-family: monospace; font-size: 10px; color: #fcd34d; }
+    :root[data-theme="light"] .ch-boundval { color: #92400e; }
     .ch-method { flex-shrink: 0; font-size: 10px; color: var(--accent-fg); white-space: nowrap; }
     .ch-offer { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 5px 24px; }
     .ch-color { display: inline-flex; align-items: center; gap: 3px; }
@@ -266,6 +275,60 @@
     .ch-lib-brief { color: var(--fg-3); font-size: 10px; margin-top: 1px; }
     .ch-lib-add { display: inline-flex; padding: 1px 3px; }
     .ch-lib-add svg { width: 10px; height: 10px; }
+    .ch-lib-h { display: flex; align-items: center; gap: 4px; }
+    svg.ch-kind { width: 12px; height: 12px; flex-shrink: 0; color: var(--fg-3); }
+    .ch-hd svg.ch-kind { color: var(--fg-2); }
+    /* Layouts (store cardsLayout): in full, a line per card, a glyph per card */
+    .ch-layouts { display: inline-flex; margin-left: auto; }
+    .ch-layouts .an-btn { display: inline-flex; padding: 2px 4px; border-radius: 0; }
+    .ch-layouts .an-btn + .an-btn { border-left: none; }
+    .ch-layouts .an-btn:first-child { border-radius: 3px 0 0 3px; }
+    .ch-layouts .an-btn:last-child { border-radius: 0 3px 3px 0; }
+    .ch-layouts .an-btn.active { background: var(--accent-bg); color: var(--accent-fg); }
+    .ch-layouts svg { width: 11px; height: 11px; }
+    .ch-line-hd { display: flex; align-items: center; gap: 5px; padding: 3px 5px; min-width: 0; cursor: pointer; user-select: none; }
+    .ch-line-hd:hover .ch-line-label { color: var(--fg-0); }
+    .ch-line-label { font-weight: 600; color: var(--fg-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 0; max-width: 60%; }
+    .ch-line .ch-method { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+    .ch-line-fill { flex: 1; }
+    .ch-line .ch-remove { visibility: hidden; }
+    .ch-line-hd:hover .ch-remove { visibility: visible; }
+    .ch-line.an-error, .ch-glyph.an-error { color: inherit; font-family: inherit; margin-top: 0; white-space: normal; }
+    .ch-line.ch-open { margin: 2px 0; }
+    .ch-line > .an-progress { padding: 0 5px 3px; }
+    .ch-compact .ch-object::before { top: 7px; }
+    .ch-compact .ch-result::before { top: 10px; }
+    .ch-wire { font-family: monospace; }
+    /* The narrow tray (#drawer.narrow): glyphs on the spine */
+    #drawer.narrow { width: 48px; }
+    #drawer.narrow .drawer-head { display: none; }
+    #drawer.narrow .an-root { padding: 0; overflow-x: hidden; }
+    #drawer.snapping { box-shadow: inset -2px 0 0 var(--accent); }
+    .ch-symbols { display: flex; flex-direction: column; align-items: center; padding: 6px 0; }
+    .ch-sym-tools { display: flex; flex-direction: column; align-items: center; gap: 3px;
+      padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--bg-2); }
+    .ch-sym-tools .an-btn { display: inline-flex; padding: 3px; }
+    .ch-sym-tools .an-btn svg { width: 12px; height: 12px; }
+    .ch-sym-wait { color: var(--fg-3); text-align: center; }
+    .ch-sym-list { display: flex; flex-direction: column; align-items: center; padding: 0; }
+    .ch-sym-list::before { left: 50%; margin-left: -1px; }
+    .ch-glyph { position: relative; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+      box-sizing: border-box; border: 2px solid var(--fg-4); border-radius: 50%; background: var(--bg-1); cursor: pointer; }
+    .ch-glyph::before { display: none; }
+    .ch-glyph:hover { background: var(--bg-2); }
+    .ch-glyph svg.ch-kind { width: 13px; height: 13px; color: var(--fg-1); }
+    .ch-glyph.ch-result { width: 22px; height: 22px; margin-left: 0; border-style: dashed; border-radius: 6px; }
+    .ch-glyph.an-done { border-color: #10b981; }
+    .ch-glyph.an-error { border-color: #ef4444; }
+    .ch-glyph.an-running { border-color: #f59e0b; animation: ch-pulse 0.9s ease-in-out infinite alternate; }
+    .ch-glyph.an-blocked { opacity: 0.5; border-style: dotted; }
+    .ch-glyph.ch-source { box-shadow: 0 0 0 2px var(--accent); }
+    @keyframes ch-pulse { to { box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35); } }
+    .ch-glyph-wires { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; }
+    .ch-wire-dot { width: 5px; height: 5px; border-radius: 50%; background: #f59e0b; }
+    .ch-sym-list .ch-gap { width: 26px; height: 6px; }
+    .ch-dragging .ch-sym-list .ch-gap { height: 14px; }
+    .ch-sym-list .ch-empty { width: 28px; height: 60px; padding: 0; }
     .an-tabs { display: flex; gap: 2px; margin-bottom: 6px; border-bottom: 1px solid var(--bg-2); }
     .an-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 8px 4px;
       background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-2); font-size: 11px; cursor: pointer; }

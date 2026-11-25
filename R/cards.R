@@ -10,7 +10,8 @@
 # `.card()` builds one:
 #   id, label     : id (letters, digits, "_") and name
 #   kind          : the Giotto verb family: "filter", "process", "reduce",
-#                   "network", "cluster" or "analyze". Where the card is listed,
+#                   "network", "cluster" or "analyze", or "decide" for a card
+#                   that sets variables. Where the card is listed,
 #                   and what it does in the viewer (`.kind_effects()`): a
 #                   filter's pass column, a cluster column coloured by.
 #   methods       : optional `.methods()`: the methods the verb works by (Giotto
@@ -52,6 +53,19 @@
 #   changes_cells : TRUE when the card can drop cells (a filter)
 #   check         : optional function(p) returning why the card cannot run
 #                   with these values (a reason, shown as blocked), or NULL
+#   variables     : optional function(p) of the variables the card sets (list
+#                   of `.variable()`), which the parameters of the cards below
+#                   it can be bound to (`$bind()`)
+#   local         : TRUE when the card has nothing for the worker to run (its
+#                   variables are known from its parameters): it is done as
+#                   soon as it can be planned
+#   derived       : names `prepare` adds to `p` that the chunk fills in
+#
+# Variables. A parameter bound to a variable takes the variable's value: the
+# code run is filled with the value and keyed by it (a card that sets the
+# same value again leaves the cards bound to it done), and the code shown
+# names the variable, which the card that sets it assigns. A variable is set
+# for the cards below the one that sets it, until another sets it again.
 #
 # A steps parameter (`.steps_param()`) holds an ordered list of sub-cards, each
 # a Giotto param family (`.subcard()`: Normalize, Scale, ...) with its own
@@ -74,11 +88,12 @@
 # Reports and chunks run in the jobs' daemon (adr/0025) as plain code: they
 # call packages with `::` only.
 
-.card_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze")
+.card_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze", "decide")
 
 .card <- function(id, label, chunk, kind, fun = "", brief = "",
                   params = list(), methods = NULL, writes = NULL, reads = NULL,
-                  prepare = NULL, report = NULL, changes_cells = FALSE, check = NULL) {
+                  prepare = NULL, report = NULL, changes_cells = FALSE, check = NULL,
+                  variables = NULL, local = FALSE, derived = character()) {
     if (!grepl("^[A-Za-z][A-Za-z0-9_]*$", id))
         stop("[.card] card id '", id, "' is not a name", call. = FALSE)
     if (!kind %in% .card_kinds)
@@ -89,7 +104,7 @@
     ids <- vapply(params, `[[`, "", "id")
     if (anyDuplicated(ids)) stop("[.card] ", id, ": duplicated parameter ids", call. = FALSE)
     used <- unique(unlist(lapply(.chunk_fills(chunk), .fill_vars)))
-    bad <- setdiff(used, c(ids, if (!is.null(methods)) c("method_args", "method_call")))
+    bad <- setdiff(used, c(ids, derived, if (!is.null(methods)) c("method_args", "method_call")))
     if (length(bad)) stop("[.card] ", id, ": .() uses ", paste(bad, collapse = ", "),
         ", not parameters", call. = FALSE)
     object <- .assigns_g(chunk)
@@ -97,8 +112,19 @@
     list(id = id, label = label, kind = kind, fun = fun, brief = brief, params = params,
         methods = methods, chunk = chunk, object = object, writes = writes, reads = reads,
         prepare = prepare, report = report, changes_cells = isTRUE(changes_cells),
-        check = check)
+        check = check, variables = variables, local = isTRUE(local))
 }
+
+# A variable a card sets: its name, `type` (the parameter type it fits:
+# "range", "number" or "text") and R value
+.variable <- function(name, type, value) .item("variable", name, type = type, value = value)
+
+# The variable types a parameter of type `type` can be bound to
+.bindable <- function(type) switch(type %||% "", range = "range", number = "number",
+    text = "text", character())
+
+# A variable's value as shown: R code, e.g. 1:12
+.value_text <- function(v) paste(deparse(v, width.cutoff = 60L), collapse = "")
 
 # ── Methods: how a verb works ───────────────────────────────────────────────
 #
@@ -396,10 +422,15 @@
 # A parameter for the page, as the steps' are (LensAnalysis step_schema());
 # an item parameter is a menu of the items of its kind in `avail`, after
 # "auto", which names the one it takes
-.card_param_schema <- function(par, value, avail, disk, subs = list(), offered = NULL) {
+.card_param_schema <- function(par, value, avail, disk, subs = list(), offered = NULL,
+                               bound = NULL) {
+    types <- .bindable(par$type)
+    vars <- if (length(types)) unique(vapply(Filter(function(it)
+        identical(it$kind, "variable") && it$type %in% types, avail), `[[`, "", "name"))
     base <- list(id = par$id, label = par$label, help = par$help %||% "",
         help_src = par$help_src, advanced = isTRUE(par$advanced),
-        show_if = if (length(par$show_if)) lapply(par$show_if, as.list))
+        show_if = if (length(par$show_if)) lapply(par$show_if, as.list),
+        vars = as.list(vars), bound = bound)
     if (identical(par$type, "steps")) return(c(base, list(type = "steps",
         accepts = as.list(par$accepts),
         value = unname(lapply(value %||% list(), function(st) {
@@ -902,9 +933,46 @@
                 } else tryCatch(.param_key(par, v, private$info$disk), error = function(e)
                     stop("[LensChain] ", id, "$", pid, ": ", conditionMessage(e), call. = FALSE))
                 private$chain[[id]]$values[[pid]] <- key
+                private$chain[[id]]$bind[[pid]] <- NULL
             }
             private$notify()
             invisible(self)
+        },
+
+        # Bind parameter `param` of card `id` to variable `var`, set by a card
+        # above it; NULL unbinds it (it takes its own value again)
+        bind = function(id, param, var = NULL) {
+            private$index(id)
+            card <- private$lib[[private$chain[[id]]$card]]
+            par <- Find(function(q) identical(q$id, param), card$params)
+            if (is.null(par)) stop("[LensChain] card '", id, "' has no parameter '", param, "'",
+                call. = FALSE)
+            if (!is.null(var)) {
+                if (!length(.bindable(par$type)))
+                    stop("[LensChain] ", id, "$", param, " cannot take a variable", call. = FALSE)
+                if (!is.character(var) || length(var) != 1L || !nzchar(var))
+                    stop("[LensChain] `var` must be one variable name", call. = FALSE)
+            }
+            private$chain[[id]]$bind[[param]] <- var
+            private$notify()
+            invisible(self)
+        },
+
+        # The variables set in the chain: name, type, value (as code), the card
+        # that sets it and the cards bound to it
+        variables = function() {
+            pl <- private$plan()
+            rows <- list()
+            for (id in names(pl)) for (v in pl[[id]]$sets %||% list()) {
+                users <- names(Filter(function(e) any(vapply(e$bound %||% list(), function(b)
+                    identical(b$by, id) && identical(b$var, v$name), NA)), pl))
+                rows[[length(rows) + 1L]] <- data.frame(name = v$name, type = v$type,
+                    value = .value_text(v$value), by = id,
+                    used_by = paste(users, collapse = ", "))
+            }
+            if (!length(rows)) return(data.frame(name = character(), type = character(),
+                value = character(), by = character(), used_by = character()))
+            do.call(rbind, rows)
         },
 
         # The chain: per card its id, card, label, object, declared (its key
@@ -1033,12 +1101,15 @@
                     params = lapply(card$params, function(par) .card_param_schema(par,
                         private$chain[[id]]$values[[par$id]], e$avail, disk, private$subs,
                         offered = if (identical(par$type, "steps")) sub_offered
-                            else if (!is.null(card$methods)) private$offered(card$methods))),
+                            else if (!is.null(card$methods)) private$offered(card$methods),
+                        bound = private$chain[[id]]$bind[[par$id]])),
                     tables = unname(tabs))
             }))
             gaps <- c(lapply(pl, function(e) item_list(e$avail)), list(item_list(private$avail_end)))
+            vars <- self$variables()
             list(ready = TRUE, cards = cards, gaps = unname(gaps), busy = self$busy(),
-                disk = disk, library = lib(disk), presets = presets, steps = steps)
+                disk = disk, library = lib(disk), presets = presets, steps = steps,
+                variables = unname(lapply(seq_len(nrow(vars)), function(i) as.list(vars[i, ]))))
         },
 
         # Columns cards of a colouring kind made by running since the last call
@@ -1094,7 +1165,7 @@
                 lab <- private$lib[[e$card]]$label
                 out <- c(out, "", if (!is.null(e$blocked))
                     paste0("# ", lab, ": blocked (", paste(e$blocked, collapse = "; "), ")")
-                    else c(paste0("# ", lab), .chunk_text(e$code)))
+                    else c(paste0("# ", lab), .chunk_text(e$show %||% e$code)))
             }
             paste(out, collapse = "\n")
         },
@@ -1223,9 +1294,12 @@
                 declared <- is.function(card$reads) && !length(private$undeclared[[inst$id]])
                 e <- list(card = inst$card, object = card$object, declared = declared,
                     parent = parent, avail = avail)
-                why <- if (!is.null(blocked_above)) paste0("'", blocked_above, "' above cannot run")
+                # A card that runs nothing reads no object: what is above does not block it
+                why <- if (!is.null(blocked_above) && !card$local)
+                    paste0("'", blocked_above, "' above cannot run")
                 p <- list()
                 reads <- list()
+                bound <- list()
                 for (par in card$params) {
                     key <- inst$values[[par$id]]
                     if (identical(par$type, "item")) {
@@ -1239,6 +1313,18 @@
                         for (st in key %||% list()) why <- c(why, private$method_problem(
                             private$subs[[st$sub]]$methods, st$values))
                         p[par$id] <- list(.steps_call(key %||% list(), private$subs))
+                    } else if (!is.null(var <- inst$bind[[par$id]])) {
+                        it <- .find_item(avail, "variable", var)
+                        bad <- if (is.null(it)) sprintf("no variable '%s' above it", var)
+                            else if (!it$type %in% .bindable(par$type))
+                                sprintf("variable '%s' is a %s, not a %s", var, it$type, par$type)
+                            else tryCatch({ .param_key(par, it$value, private$info$disk); NULL },
+                                error = function(err) sprintf("variable '%s' does not fit %s: %s",
+                                    var, par$label, conditionMessage(err)))
+                        if (!is.null(bad)) { why <- c(why, bad); next }
+                        reads[[length(reads) + 1L]] <- it
+                        bound[[par$id]] <- list(var = var, by = it$by)
+                        p[par$id] <- list(it$value)
                     } else p[par$id] <- list(.param_r(par, key))
                 }
                 why <- c(why, private$method_problem(card$methods, inst$values))
@@ -1254,11 +1340,27 @@
                 }
                 # The cards that wrote what it reads (the object shown: none)
                 e$from <- unique(unlist(lapply(reads, `[[`, "by")))
+                e$bound <- bound
                 if (is.null(why)) {
                     e$p <- p
                     e$code <- .fill_chunk(card$chunk, p)
+                    # The code shown names the variables the card is bound to
+                    e$show <- e$code
+                    if (length(bound)) {
+                        ps <- p
+                        for (pid in names(bound)) ps[[pid]] <- as.name(bound[[pid]]$var)
+                        if (!is.null(card$methods))
+                            ps <- .method_fill(card$methods, card$params, ps, inst$values)
+                        e$show <- .fill_chunk(card$chunk, ps)
+                    }
+                    if (is.function(card$variables)) {
+                        e$sets <- card$variables(p)
+                        avail <- c(avail, lapply(e$sets, function(v)
+                            c(v, list(src = paste("value", .value_text(v$value)), by = inst$id))))
+                    }
                     # Parameters that do not apply (another method's) stay out of the key
-                    shown <- Filter(function(q) .param_shown(q, inst$values), card$params)
+                    shown <- Filter(function(q) .param_shown(q, inst$values) &&
+                        is.null(bound[[q$id]]), card$params)
                     own <- c(inst$card, deparse(e$code), jsonlite::toJSON(
                         inst$values[intersect(names(inst$values),
                             vapply(shown, `[[`, "", "id"))], auto_unbox = TRUE))
@@ -1300,6 +1402,9 @@
                 return(list(status = "error", message = err$message))
             r <- private$results[[id]]
             if (identical(r$key, e$key)) return(list(status = "done", message = r$res$summary %||% ""))
+            card <- private$lib[[e$card]]
+            if (card$local) return(list(status = "done", message = paste(vapply(e$sets %||% list(),
+                function(v) paste(v$name, "=", .value_text(v$value)), ""), collapse = "; ")))
             list(status = "stale")
         },
 
@@ -1320,6 +1425,7 @@
                     if (e$object) return(NULL)
                     next
                 }
+                if (private$lib[[e$card]]$local) next
                 done <- identical(private$results[[id]]$key, e$key)
                 if (done && (!e$object || identical(private$held[[id]], e$okey))) next
                 e$id <- id

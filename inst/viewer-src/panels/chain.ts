@@ -17,19 +17,35 @@
 // param families (Normalize, Scale, Threshold) with their own method menus,
 // listed in the library under "process steps" and dragged into its gaps only.
 //
+// A decide card (Set value) sets variables. A parameter whose type a variable
+// above it fits has a menu beside it: its own value, or a variable's, shown
+// in place of its control. The variables strip at the top lists them.
+//
+// Three layouts of the same chain (store `cardsLayout`): `cards`, each card in
+// full; `compact`, a line each (kind glyph, label, method, the variables it
+// takes), opened in place; `symbols`, a glyph each on the spine in a narrow
+// tray (panels/drawer.ts), coloured by status, which a click opens as a line.
+// Order, status and what a card takes read the same in all three, and all
+// three take dragged cards.
+//
 // R sends the whole chain as `chain_state` after every change; the page
-// sends chain_add / chain_move / chain_remove / chain_set / chain_step_add /
+// sends chain_add / chain_move / chain_remove / chain_set / chain_bind / chain_step_add /
 // chain_step_move / chain_step_remove / chain_step_set / chain_run /
 // chain_cancel and draws what R sends back.
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
+import type { CardsLayout } from '../core/store.ts';
 import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
 import { onMessage, sendToR, isConnected } from '../core/comms.js';
 
 interface Item { kind: string; name: string; by: string }
 interface Need { kind: string; name?: string | null }
-interface Param { id: string; label: string; type: string; value: string; [k: string]: unknown }
+interface Param {
+  id: string; label: string; type: string; value: string;
+  vars?: string[]; bound?: string | null; [k: string]: unknown;
+}
+interface Variable { name: string; type: string; value: string; by: string; used_by: string }
 interface LibCard {
   id: string; label: string; kind: string; fun: string; brief: string;
   object: boolean; declared: boolean; changes_cells: boolean; requires: Need[];
@@ -48,7 +64,7 @@ interface Card {
 }
 interface ChainState {
   ready: boolean; cards: Card[]; gaps: Item[][]; busy: boolean; disk?: boolean;
-  library: LibCard[]; presets: Preset[]; steps: LibStep[];
+  library: LibCard[]; presets: Preset[]; steps: LibStep[]; variables?: Variable[];
 }
 type Drag = { kind: 'card'; card: string } | { kind: 'preset'; id: string } | { kind: 'move'; id: string }
   | { kind: 'step'; sub: string } | { kind: 'stepmove'; card: string; step: string };
@@ -61,8 +77,17 @@ export interface ChainHelpers {
   refresh(): void;
 }
 
-const KINDS: [string, string][] = [['filter', 'filter'], ['process', 'process'],
+const KINDS: [string, string][] = [['decide', 'decide'], ['filter', 'filter'], ['process', 'process'],
   ['reduce', 'reduce'], ['network', 'network'], ['cluster', 'cluster'], ['analyze', 'analyze']];
+const KIND_ICON: Record<string, string> = {
+  decide: 'variable', filter: 'funnel', process: 'sliders-horizontal', reduce: 'chart-scatter',
+  network: 'waypoints', cluster: 'shapes', analyze: 'microscope',
+};
+const LAYOUTS: [CardsLayout, string, string][] = [
+  ['cards', 'rows-3', 'the cards in full'],
+  ['compact', 'list', 'a line per card'],
+  ['symbols', 'panel-left-close', 'a glyph per card, in a narrow tray'],
+];
 const KIND_LABEL: Record<string, string> = {
   expression: 'expression values', pca: 'a PCA', umap: 'a UMAP', nn_network: 'a nearest network',
   spatial_network: 'a spatial network', spatial_locs: 'spatial locations',
@@ -81,11 +106,13 @@ let anchor: HTMLElement | null = null;   // the view, which the library sits bes
 let lib: HTMLElement | null = null;
 let libOpen = false;
 let libFilter = '';
+let reveal: string | null = null;        // the card to scroll to once drawn
 let refresh = () => {};
 
 const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
 const icon = (name: string) => { const i = el('i'); i.setAttribute('data-lucide', name); return i; };
+const kindIcon = (kind: string) => { const i = icon(KIND_ICON[kind] ?? 'square'); i.classList.add('ch-kind'); return i; };
 
 export function initChain(opts: { refresh: () => void; place: () => void }): void {
   refresh = opts.refresh;
@@ -97,6 +124,7 @@ export function initChain(opts: { refresh: () => void; place: () => void }): voi
     renderLibrary();
   });
   store.subscribe(s => s.drawerWidth, placeLibrary);
+  store.subscribe(s => s.cardsLayout, () => { refresh(); requestAnimationFrame(placeLibrary); });
   store.subscribe(s => s.drawer, () => { if (!store.getState().drawer) closeLibrary(); });
   window.addEventListener('resize', placeLibrary);
 }
@@ -200,6 +228,49 @@ function subGap(c: Card, sp: Param & { accepts: string[] }, at: number, empty: b
     }
   });
   return g;
+}
+
+// Beside each parameter a variable above the card fits: a menu of its own
+// value or a variable's; bound, the parameter's control shows the variable
+function bindControls(c: Card, block: HTMLElement): void {
+  for (const p of c.params) {
+    if (!p.vars?.length && !p.bound) continue;
+    const ctl = block.querySelector<HTMLElement>(`[data-param="${CSS.escape(p.id)}"]`);
+    const row = ctl?.closest<HTMLElement>('.an-row');
+    if (!row) continue;
+    const sel = el('select', 'an-sel ch-bind') as HTMLSelectElement;
+    sel.dataset.bind = p.id;
+    sel.title = 'take this value from a variable set above';
+    sel.append(Object.assign(el('option', '', 'value'), { value: '' }));
+    for (const v of new Set([...(p.vars ?? []), ...(p.bound ? [p.bound] : [])]))
+      sel.append(Object.assign(el('option', '', `= ${v}`), { value: v }));
+    sel.value = p.bound ?? '';
+    sel.disabled = !isConnected();
+    sel.addEventListener('click', e => e.stopPropagation());
+    sel.addEventListener('change', () => sendToR('chain_bind', { id: c.id, param: p.id, var: sel.value || null }));
+    if (p.bound) {
+      const v = chain?.variables?.find(x => x.name === p.bound);
+      for (const n of row.querySelectorAll<HTMLElement>('input, select:not(.ch-bind), .an-numwrap'))
+        if (n.parentElement === row || n.closest('.an-numwrap')?.parentElement === row) n.style.display = 'none';
+      row.append(el('span', 'ch-boundval', v ? `${v.name} = ${v.value}` : `${p.bound} (not set above)`));
+      row.classList.add('ch-bound');
+    }
+    row.append(sel);
+  }
+}
+
+// The variables the chain sets: name = value, where, and which cards use it
+function variablesStrip(): HTMLElement | null {
+  const vs = chain?.variables ?? [];
+  if (!vs.length) return null;
+  const box = el('div', 'ch-vars');
+  for (const v of vs) {
+    const chipEl = el('span', 'ch-var', `${v.name} = ${v.value}`);
+    chipEl.dataset.var = v.name;
+    chipEl.title = `set by ${v.by}` + (v.used_by ? `; used by ${v.used_by}` : '; not used yet');
+    box.append(chipEl);
+  }
+  return box;
 }
 
 // Whether a parameter applies given its step's values (its `show_if`)
@@ -307,74 +378,162 @@ function chip(text: string, cls: string, title: string, ic?: string): HTMLElemen
   return s;
 }
 
-function cardEl(c: Card, h: ChainHelpers): HTMLElement {
-  const box = el('div', `ch-card an-step an-${c.status} ${c.object ? 'ch-object' : 'ch-result'}`);
-  box.dataset.card = c.id;
-  if (!expanded.has(c.id)) box.classList.add('an-collapsed');
-  if (hover && chain?.cards.find(x => x.id === hover)?.reads_from.includes(c.id)) box.classList.add('ch-source');
-
-  const hd = el('div', 'an-step-hd ch-hd');
-  hd.draggable = true;
-  hd.title = 'drag to move; click to show its settings';
-  hd.addEventListener('dragstart', e => startDrag(e, { kind: 'move', id: c.id }));
-  hd.addEventListener('dragend', endDrag);
-  const chev = icon('chevron-down'); chev.className = 'an-chev';
-  hd.append(chev, el('span', 'an-step-label', c.label));
-  if (c.method) hd.append(el('span', 'ch-method', c.method));
-  hd.append(el('span', 'an-fun', c.fun));
-  if (!c.object) hd.append(chip('result', 'ch-chip-result',
-    'a result card: it reads the object and passes it on unchanged', 'corner-down-right'));
-  if (c.changes_cells) hd.append(chip('cells', 'ch-chip-cells', 'can drop cells: every card below reruns when it does'));
-  if (!c.declared) hd.append(chip('reads all', 'ch-chip-undeclared',
-    'does not declare what it reads: it reruns on any change above it'));
-  hd.append(el('span', 'an-badge', statusText(c)));
+function runButton(c: Card): HTMLButtonElement {
   const run = el('button', 'an-btn an-run ch-run') as HTMLButtonElement;
   run.title = 'run this card and the stale cards above it';
   run.append(icon('play'));
   run.disabled = !isConnected() || chain?.busy || c.status === 'done' || c.status === 'blocked';
   run.addEventListener('click', e => { e.stopPropagation(); sendToR('chain_run', { through: c.id }); });
+  return run;
+}
+function removeButton(c: Card): HTMLButtonElement {
   const rm = el('button', 'an-btn ch-remove') as HTMLButtonElement;
   rm.title = 'remove this card';
   rm.append(icon('x'));
   rm.disabled = !isConnected();
   rm.addEventListener('click', e => { e.stopPropagation(); sendToR('chain_remove', { id: c.id }); });
-  hd.append(run, rm);
+  return rm;
+}
+
+// What every layout's card element shares: its id, dragging it to move it, and
+// marking the cards it reads from while the pointer is over it
+function cardBox(c: Card, cls: string, handle: HTMLElement): HTMLElement {
+  const box = el('div', `ch-card ${cls} an-${c.status} ${c.object ? 'ch-object' : 'ch-result'}`);
+  box.dataset.card = c.id;
+  if (hover && chain?.cards.find(x => x.id === hover)?.reads_from.includes(c.id)) box.classList.add('ch-source');
+  handle.draggable = true;
+  handle.addEventListener('dragstart', e => startDrag(e, { kind: 'move', id: c.id }));
+  handle.addEventListener('dragend', endDrag);
+  box.addEventListener('mouseenter', () => { hover = c.id; markSources(); });
+  box.addEventListener('mouseleave', () => { if (hover === c.id) { hover = null; markSources(); } });
+  return box;
+}
+
+// The variables a card takes, by the parameter that takes each
+const takes = (c: Card) => c.params.filter(p => p.bound);
+function takesText(c: Card, p: Param): string {
+  const v = chain?.variables?.find(x => x.name === p.bound);
+  return `${p.label} takes ${p.bound}` + (v ? ` = ${v.value}` : ' (not set above)');
+}
+// A Process card's steps, in order
+const stepLabels = (c: Card) =>
+  ((c.params.find(p => p.type === 'steps')?.value ?? []) as unknown as StepInst[]).map(st => st.label);
+
+function cardEl(c: Card, h: ChainHelpers): HTMLElement {
+  const hd = el('div', 'an-step-hd ch-hd');
+  const box = cardBox(c, 'an-step', hd);
+  if (!expanded.has(c.id)) box.classList.add('an-collapsed');
+  hd.title = 'drag to move; click to show its settings';
+  const chev = icon('chevron-down'); chev.className = 'an-chev';
+  hd.append(chev, kindIcon(c.kind), el('span', 'an-step-label', c.label));
+  if (c.method) hd.append(el('span', 'ch-method', c.method));
+  hd.append(el('span', 'an-fun', c.fun));
+  if (c.kind === 'decide') hd.append(chip('variable', 'ch-chip-var',
+    'sets a variable the cards below can take values from', 'variable'));
+  else if (!c.object) hd.append(chip('result', 'ch-chip-result',
+    'a result card: it reads the object and passes it on unchanged', 'corner-down-right'));
+  if (c.changes_cells) hd.append(chip('cells', 'ch-chip-cells', 'can drop cells: every card below reruns when it does'));
+  if (!c.declared) hd.append(chip('reads all', 'ch-chip-undeclared',
+    'does not declare what it reads: it reruns on any change above it'));
+  hd.append(el('span', 'an-badge', statusText(c)), runButton(c), removeButton(c));
   hd.addEventListener('click', () => {
     if (expanded.has(c.id)) expanded.delete(c.id); else expanded.add(c.id);
     box.classList.toggle('an-collapsed');
   });
-  box.addEventListener('mouseenter', () => { hover = c.id; markSources(); });
-  box.addEventListener('mouseleave', () => { if (hover === c.id) { hover = null; markSources(); } });
-  box.append(hd);
+  box.append(hd, ...cardDetail(c, h));
+  return box;
+}
 
+// Below a card's header: its message, "colour by", its steps, progress, and
+// (shown when opened) its parameters and result tables
+function cardDetail(c: Card, h: ChainHelpers): HTMLElement[] {
+  const out: HTMLElement[] = [];
   const sub = c.status === 'error' || c.status === 'blocked' ? c.message
     : c.status === 'running' ? '' : c.message;
-  if (sub) box.append(el('div', c.status === 'error' ? 'an-error ch-sub' : 'an-summary ch-sub', sub));
+  if (sub) out.push(el('div', c.status === 'error' ? 'an-error ch-sub' : 'an-summary ch-sub', sub));
   if (c.offer && c.status === 'done') {
     const row = el('div', 'ch-offer');
     for (const col of c.columns) row.append(colorButton(col));
-    box.append(row);
+    out.push(row);
   }
   const sp = c.params.find(p => p.type === 'steps') as (Param & { accepts: string[] }) | undefined;
-  if (sp) box.append(stepsBlock(c, sp, h));
-  if (c.status === 'running') {
-    const bar = el('div', 'an-progress an-indet');
-    const pb = el('div', 'an-pbar');
-    pb.append(el('div', 'an-pfill'));
-    bar.append(pb);
-    box.append(bar);
-  }
-
+  if (sp) out.push(stepsBlock(c, sp, h));
+  if (c.status === 'running') out.push(progressBar());
   const body = el('div', 'an-step-body');
   const send = (id: string, param: string, value: string) => {
     const p = c.params.find(q => q.id === param);
     if (p) p.value = value;
     sendToR('chain_set', { id, param, value });
   };
-  body.append(h.paramsBlock({ id: c.id, params: c.params.filter(p => p.type !== 'steps') }, send,
-    `chain/${c.id}`, h.refresh));
+  const block = h.paramsBlock({ id: c.id, params: c.params.filter(p => p.type !== 'steps') }, send,
+    `chain/${c.id}`, h.refresh);
+  bindControls(c, block);
+  body.append(block);
   for (const t of c.tables) body.append(h.tableBlock(`chain/${c.id}`, t));
-  box.append(body);
+  out.push(body);
+  return out;
+}
+
+function progressBar(): HTMLElement {
+  const bar = el('div', 'an-progress an-indet');
+  const pb = el('div', 'an-pbar');
+  pb.append(el('div', 'an-pfill'));
+  bar.append(pb);
+  return bar;
+}
+
+// Compact: one line (kind glyph, label, method or steps, the variables it
+// takes, run), opened in place to the card in full
+function lineEl(c: Card, h: ChainHelpers): HTMLElement {
+  const open = expanded.has(c.id);
+  const hd = el('div', 'ch-line-hd');
+  const box = cardBox(c, 'an-step ch-line' + (open ? ' ch-open' : ''), hd);
+  const msg = c.status === 'error' || c.status === 'blocked' ? `\n${c.message}` : '';
+  hd.title = `${c.label}: ${statusText(c)}${msg}\ndrag to move; click to ${open ? 'close' : 'open'}`;
+  hd.append(kindIcon(c.kind), el('span', 'ch-line-label', c.label));
+  const how = c.method ?? stepLabels(c).join(' \u00b7 ');
+  if (how) hd.append(el('span', 'ch-method', how));
+  hd.append(el('span', 'ch-line-fill'));
+  for (const p of takes(c)) hd.append(chip(p.bound!, 'ch-chip-var ch-wire', takesText(c, p)));
+  hd.append(runButton(c), removeButton(c));
+  hd.addEventListener('click', () => {
+    if (open) expanded.delete(c.id); else { expanded.add(c.id); reveal = c.id; }
+    refresh();
+  });
+  box.append(hd);
+  if (open) box.append(...cardDetail(c, h));
+  else if (c.status === 'running') box.append(progressBar());
+  return box;
+}
+
+// Symbols: the card's kind glyph, its border the status; a dot per variable
+// it takes. A click opens it as a line.
+function glyphEl(c: Card): HTMLElement {
+  const g = el('div');
+  const box = cardBox(c, 'ch-glyph', g);
+  box.append(kindIcon(c.kind));
+  const t = takes(c);
+  if (t.length) {
+    const dots = el('span', 'ch-glyph-wires');
+    for (const p of t) dots.append(el('span', 'ch-wire-dot'));
+    box.append(dots);
+  }
+  const values = c.params.filter(p => p.type !== 'steps' && !p.bound && p.default !== undefined &&
+      JSON.stringify(p.value) !== JSON.stringify(p.default))
+    .map(p => `${p.label}: ${typeof p.value === 'string' ? p.value : JSON.stringify(p.value)}`);
+  const steps = stepLabels(c);
+  box.title = [
+    c.label + (c.method ? ` \u00b7 ${c.method}` : ''),
+    statusText(c) + (c.status === 'error' || c.status === 'blocked' ? `: ${c.message}` : ''),
+    ...(steps.length ? [`steps: ${steps.join(', ')}`] : []),
+    ...t.map(p => takesText(c, p)),
+    ...values,
+  ].join('\n');
+  box.addEventListener('click', () => {
+    expanded.add(c.id);
+    reveal = c.id;
+    actions.setCardsLayout('compact');
+  });
   return box;
 }
 
@@ -385,50 +544,117 @@ function markSources(): void {
     b.classList.toggle('ch-source', from.has(b.dataset.card ?? ''));
 }
 
-// The Cards view, for the Analysis panel
-export function chainView(h: ChainHelpers): HTMLElement {
-  const root = el('div', 'ch-root');
-  anchor = root;
-  if (!opened && isConnected()) { opened = true; sendToR('chain_open', {}); }
-  const bar = el('div', 'an-settings ch-bar');
+function runAllButton(text: boolean): HTMLButtonElement {
   const all = el('button', 'an-btn an-run') as HTMLButtonElement;
   all.title = 'run every stale card';
-  all.append(icon('play'), document.createTextNode('run all'));
+  all.append(icon('play'));
+  if (text) all.append(document.createTextNode('run all'));
   all.disabled = !isConnected() || !chain?.ready || !!chain?.busy ||
     !chain?.cards.some(c => c.status === 'stale' || c.status === 'error');
   all.addEventListener('click', () => sendToR('chain_run', {}));
+  return all;
+}
+function stopButton(): HTMLButtonElement {
   const stop = el('button', 'an-btn') as HTMLButtonElement;
   stop.title = 'stop the running card and the cards waiting to run';
   stop.append(icon('square'));
   stop.disabled = !chain?.busy;
   stop.addEventListener('click', () => sendToR('chain_cancel', {}));
-  const libBtn = el('button', 'an-btn ch-libbtn' + (libOpen ? ' active' : '')) as HTMLButtonElement;
-  libBtn.title = libOpen ? 'hide the card library' : 'show the card library: drag cards into the chain';
-  libBtn.append(document.createTextNode('cards'), icon(libOpen ? 'chevrons-left' : 'chevrons-right'));
-  libBtn.addEventListener('click', () => { libOpen ? closeLibrary() : openLibrary(); refresh(); });
-  bar.append(el('span', 'an-region', chain?.busy ? 'running…' : 'changes wait for Run'), all, stop, libBtn);
-  root.append(bar);
+  return stop;
+}
+function libButton(text: boolean): HTMLButtonElement {
+  const b = el('button', 'an-btn ch-libbtn' + (libOpen ? ' active' : '')) as HTMLButtonElement;
+  b.title = libOpen ? 'hide the card library' : 'show the card library: drag cards into the chain';
+  if (text) b.append(document.createTextNode('cards'));
+  b.append(icon(libOpen ? 'chevrons-left' : 'chevrons-right'));
+  b.addEventListener('click', () => { libOpen ? closeLibrary() : openLibrary(); refresh(); });
+  return b;
+}
+function layoutSwitch(): HTMLElement {
+  const box = el('span', 'ch-layouts');
+  const now = store.getState().cardsLayout;
+  for (const [l, ic, title] of LAYOUTS) {
+    const b = el('button', 'an-btn' + (l === now ? ' active' : '')) as HTMLButtonElement;
+    b.dataset.layout = l;
+    b.title = title;
+    b.append(icon(ic));
+    b.addEventListener('click', () => actions.setCardsLayout(l));
+    box.append(b);
+  }
+  return box;
+}
 
+// The spine: a gap before each card and after the last, which take dragged cards
+function spine(cls: string, card: (c: Card) => HTMLElement, emptyText: string): HTMLElement {
+  const list = el('div', `ch-list ${cls}`);
+  listEl = list;
+  if (!chain?.cards.length) {
+    const empty = gap(0, true);
+    empty.classList.add('ch-empty');
+    empty.textContent = emptyText;
+    empty.title = 'drag cards or a preset here from the card library';
+    list.append(empty);
+  } else {
+    chain.cards.forEach((c, i) => list.append(gap(i, false), card(c)));
+    list.append(gap(chain.cards.length, true));
+  }
+  if (dragging) markGaps();
+  if (reveal) {
+    const id = reveal;
+    reveal = null;
+    requestAnimationFrame(() =>
+      list.querySelector(`[data-card="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }));
+  }
+  return list;
+}
+
+const openChain = () => { if (!opened && isConnected()) { opened = true; sendToR('chain_open', {}); } };
+
+// The Cards view, for the Analysis panel: in symbols, all the panel shows
+export function chainView(h: ChainHelpers): HTMLElement {
+  const layout = store.getState().cardsLayout;
+  if (layout === 'symbols') return symbolView();
+  const root = el('div', 'ch-root');
+  anchor = root;
+  openChain();
+  const bar = el('div', 'an-settings ch-bar');
+  bar.append(el('span', 'an-region', chain?.busy ? 'running\u2026' : 'changes wait for Run'),
+    runAllButton(true), stopButton(), libButton(true), layoutSwitch());
+  root.append(bar);
   if (!chain?.ready) {
-    root.append(el('div', 'panel-note', chain ? 'setting up the worker…' : 'waiting for R…'));
+    root.append(el('div', 'panel-note', chain ? 'setting up the worker\u2026' : 'waiting for R\u2026'));
     listEl = null;
     return root;
   }
-  const list = el('div', 'ch-list');
-  listEl = list;
-  if (!chain.cards.length) {
-    const empty = gap(0, true);
-    empty.classList.add('ch-empty');
-    empty.textContent = 'drag cards or a preset here from the card library';
-    list.append(empty);
-  } else {
-    chain.cards.forEach((c, i) => {
-      list.append(gap(i, false), cardEl(c, h));
-    });
-    list.append(gap(chain.cards.length, true));
+  const strip = variablesStrip();
+  if (strip) root.append(strip);
+  root.append(layout === 'compact'
+    ? spine('ch-compact', c => lineEl(c, h), 'drag cards or a preset here from the card library')
+    : spine('', c => cardEl(c, h), 'drag cards or a preset here from the card library'));
+  return root;
+}
+
+// The narrow tray: back to lines, run, stop, the library, then the glyphs
+function symbolView(): HTMLElement {
+  const root = el('div', 'ch-root ch-symbols');
+  anchor = root;
+  openChain();
+  const tools = el('div', 'ch-sym-tools');
+  const wide = el('button', 'an-btn') as HTMLButtonElement;
+  wide.title = 'show the cards as lines';
+  wide.dataset.layout = 'compact';
+  wide.append(icon('panel-left-open'));
+  wide.addEventListener('click', () => actions.setCardsLayout('compact'));
+  tools.append(wide, runAllButton(false), stopButton(), libButton(false));
+  root.append(tools);
+  if (!chain?.ready) {
+    const wait = el('div', 'ch-sym-wait', '\u2026');
+    wait.title = chain ? 'setting up the worker' : 'waiting for R';
+    root.append(wait);
+    listEl = null;
+    return root;
   }
-  root.append(list);
-  if (dragging) markGaps();
+  root.append(spine('ch-sym-list', glyphEl, ''));
   return root;
 }
 
@@ -489,7 +715,9 @@ function fillLibrary(box: HTMLElement): void {
   for (const [g, title] of KINDS) {
     const cards = chain.library.filter(c => c.kind === g && match(c.label, c.brief, c.fun));
     if (!cards.length) continue;
-    box.append(el('div', 'an-cat-h ch-lib-h', title));
+    const h = el('div', 'an-cat-h ch-lib-h');
+    h.append(kindIcon(g), document.createTextNode(title));
+    box.append(h);
     for (const c of cards) {
       const chips = [
         ...(c.object ? [] : [chip('result', 'ch-chip-result', 'a result card: passes the object on unchanged', 'corner-down-right')]),

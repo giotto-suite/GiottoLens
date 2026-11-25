@@ -469,3 +469,134 @@ test_that("steps are dragged into a Process card and run on disk-backed expressi
     expect_s4_class(GiottoClass::getExpression(g, values = "normalized", output = "exprObj")[],
         "parquetExprStore")
 })
+
+test_that("a variable set above takes the place of bound parameters, keyed by its value", {
+    r <- lens_chain_local()
+    ch <- lens_chain_preprocess(r$ch)
+    ch$add("set_value", at = 5L, params = list(name = "pcs", value_range = "1:8"))
+    expect_identical(ch$cards()$status[ch$cards()$id == "set_value"], "done")
+    ch$bind("umap", "dimensions_to_use", "pcs")
+    ch$bind("nn_network", "dimensions_to_use", "pcs")
+    v <- ch$variables()
+    expect_identical(v$name, "pcs")
+    expect_identical(v$value, "1:8")
+    expect_identical(v$used_by, "nn_network, umap")
+    code <- gsub("\\s+", " ", ch$code())
+    expect_match(code, "pcs <- 1:8", fixed = TRUE)
+    expect_match(code, "createNearestNetwork(g, type = \"sNN\", dim_reduction_to_use = \"pca\", dim_reduction_name = \"pca\", dimensions_to_use = pcs,", fixed = TRUE)
+    expect_match(code, "dimensions_to_use = pcs, n_neighbors", fixed = TRUE)
+    suppressMessages(ch$run())
+    expect_true(all(ch$cards()$status == "done"))
+    g <- ch$gobject()
+    expect_identical(ncol(GiottoClass::getDimReduction(g, reduction_method = "umap",
+        name = "umap", output = "matrix")), 2L)
+
+    # A new value: the cards bound to it and those reading what they made rerun
+    r$clear()
+    ch$set("set_value", value_range = "1:6")
+    suppressMessages(ch$run())
+    expect_identical(r$ran(), c("nn_network", "cluster", "markers", "umap"))
+    # The same value again: what was run for it is reused
+    r$clear()
+    ch$set("set_value", value_range = "1:8")
+    suppressMessages(ch$run())
+    expect_length(r$ran(), 0L)
+    expect_true(all(ch$cards()$status == "done"))
+
+    # Set below them, the variable is not theirs; a card above that cannot run
+    # does not block it, as it reads no object
+    ch$move("set_value", 9L)
+    expect_identical(ch$cards()$status[[9L]], "done")
+    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "no variable 'pcs' above it")
+    ch$move("set_value", 5L)
+    # A variable of another type
+    ch$add("set_value", at = 6L, params = list(name = "k", type = "number", value_number = 15))
+    expect_error(ch$bind("nn_network", "name", "k"), NA)
+    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "is a number, not a text")
+    ch$bind("nn_network", "name", NULL)
+    ch$bind("nn_network", "k", "k")
+    expect_match(gsub("\\s+", " ", ch$code()), "k <- 15", fixed = TRUE)
+    # A value that does not fit the parameter blocks the card
+    ch$set("set_value_2", value_number = 1)
+    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "does not fit k: must be at least 2")
+    ch$set("set_value_2", value_number = 15)
+    expect_match(gsub("\\s+", " ", ch$code()), "k = k,", fixed = TRUE)
+    # Typing a value unbinds the parameter
+    ch$set("nn_network", k = 20)
+    expect_match(gsub("\\s+", " ", ch$code()), "k = 20L,", fixed = TRUE)
+    expect_error(ch$bind("nn_network", "pca", "pcs"), "cannot take a variable")
+    ch$set("set_value", name = "g")
+    expect_match(ch$cards()$message[[5L]], "giotto object")
+})
+
+test_that("a parameter is bound to a variable from its menu on the page", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$chain()
+    expect_true(pump_until(function() ch$ready(), 60))
+    ch$add("pca", params = list(feats_to_use = "all"))
+    ch$add("set_value", params = list(name = "pcs", value_range = "2:9"))
+    ch$add("umap")
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 3", 30))
+    expect_true(browser_wait(br, "document.querySelector('.ch-var[data-var=pcs]')?.textContent === 'pcs = 2:9'", 30))
+    sel <- ".ch-card[data-card=umap] select[data-bind=dimensions_to_use]"
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s')", sel), 30))
+    expect_identical(unlist(br$js(sprintf("[...document.querySelectorAll('%s option')].map(o => o.value)", sel))),
+        c("", "pcs"))
+    br$js(sprintf("(() => { const s = document.querySelector('%s'); s.value = 'pcs';
+        s.dispatchEvent(new Event('change')); })()", sel))
+    expect_true(pump_until(function() grepl("dimensions_to_use = pcs", ch$code(), fixed = TRUE), 10))
+    expect_true(browser_wait(br,
+        "document.querySelector('.ch-card[data-card=umap] .ch-boundval')?.textContent === 'pcs = 2:9'", 30))
+    expect_identical(ch$variables()$used_by, "umap")
+})
+
+test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dragged to", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$chain()
+    expect_true(pump_until(function() ch$ready(), 60))
+    ch$add("pca", params = list(feats_to_use = "all"))
+    ch$add("set_value", params = list(name = "pcs", value_range = "2:9"))
+    ch$add("umap")
+    ch$bind("umap", "dimensions_to_use", "pcs")
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 3", 30))
+
+    # A line per card; the variable a card takes is a badge on its line
+    br$js("document.querySelector('.ch-layouts [data-layout=compact]').click()")
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-line').length === 3", 30))
+    expect_identical(br$js("document.querySelector('.ch-line[data-card=umap] .ch-wire')?.textContent"), "pcs")
+    expect_false(br$js("!!document.querySelector('.ch-line[data-card=umap] .an-step-body')"))
+
+    # The tray's edge dragged past its narrowest: a glyph per card in a strip
+    r <- br$js("(() => { const r = document.querySelector('#drawer .drawer-sash').getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+    input <- br$session$Input
+    input$dispatchMouseEvent(type = "mousePressed", x = r[[1]], y = r[[2]], button = "left", clickCount = 1)
+    input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 150, y = r[[2]], button = "left", buttons = 1)
+    input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 300, y = r[[2]], button = "left", buttons = 1)
+    input$dispatchMouseEvent(type = "mouseReleased", x = r[[1]] - 300, y = r[[2]], button = "left", clickCount = 1)
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-glyph').length === 3", 30))
+    expect_identical(br$js("window.__giottolens.store.getState().cardsLayout"), "symbols")
+    expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 48L)
+    expect_null(br$js("window.__giottolens.store.getState().drawerWidth"))
+    expect_identical(br$js("document.querySelectorAll('.ch-glyph[data-card=umap] .ch-wire-dot').length"), 1L)
+    expect_match(br$js("document.querySelector('.ch-glyph[data-card=umap]').title"), "takes pcs = 2:9")
+
+    # A glyph opens its card as a line, in the tray's own width again
+    br$js("document.querySelector('.ch-glyph[data-card=umap]').click()")
+    expect_true(browser_wait(br,
+        "!!document.querySelector('.ch-line.ch-open[data-card=umap] .an-step-body') && !document.getElementById('drawer').classList.contains('narrow')", 30))
+    expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 360L)
+    expect_length(br$errors(), 0L)
+})

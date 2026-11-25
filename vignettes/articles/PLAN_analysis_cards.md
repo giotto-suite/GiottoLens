@@ -1,0 +1,99 @@
+# Plan: analysis cards — spine, wired values, compact tray
+
+Branch `exp/analysis-cards` (worktree `GiottoLens-cards`), experimental. Status as of 2026-11-24.
+
+## Where it stands
+
+Built (R engine `R/cards.R`, library `R/cards-library.R`, page `inst/viewer-src/panels/chain.ts`,
+tests `tests/testthat/test-cards.R`):
+
+- **Chain engine** (`9f5527d`): a card is a quoted chunk with parameters; filled code is what runs
+  and what `$code()` exports. Object cards (assign `g`) form the object flow; result cards pass the
+  object on. Keys follow what a card reads (declared `reads`/`writes`); a card whose reads did not
+  change is put on the new object (`.cw_put()`) instead of rerun. Runs as viewer jobs or in-process.
+- **Cards view + kinds + methods** (`9ec38b7`): Analysis panel tab "cards (experimental)", library
+  flyout, drag into gaps (refused where what the card reads is not made above it). Each card has a
+  **kind** (Giotto verb family: filter, process, reduce, network, cluster, analyze, decide) that
+  sets its viewer behaviour (filter pass column + "colour by"; cluster column coloured on run), and
+  where the verb works several ways a **method** menu built from dispatch (`.cw_dispatch()`:
+  offered when the generic has a method for that param class on the object's expression class,
+  not the catch-all; on disk not an `ANY`-class method either). Fields come from the param class
+  (`.class_fields()`). Process card holds steps (Normalize / Scale / Threshold), each with methods.
+- **Variables — uncommitted**: variable items, `$bind(id, param, var)`, value-based keys, code that
+  names the variable, the variables strip, and a `Set value` card (kind decide). The engine part
+  carries over; the `Set value` card and the bind menus are replaced below.
+
+Upstream that this relies on: Giotto#1364 (`processData(ANY, list)`, merged); GiottoDisk#181
+(`zscoreScaleParam` / `defaultScaleParam` on disk, centred values read only as a bounded slice,
+open). The system library was rebuilt from GiottoClass `gsource`, Giotto `gsource` (4.3.7),
+GiottoDisk `dev`.
+
+## Decisions
+
+- **One spine per workflow.** Object cards snap into a single ordered spine; the order is the
+  object flow. No `g` wires, no merging.
+- **Tree of chains later, by parent selection per workflow** ("starts from: snapshot / workflow A
+  after Clusters"), not by branching wires: each workflow stays one spine with its own auxiliary
+  nodes, a shareable, modular unit. Its root key becomes the parent card's object key.
+- **Wires are for auxiliary items only**: value nodes, decision tests, and outputs of spine cards,
+  wired into parameter ports of spine cards. Replaces the `Set value` card and the
+  "set above it" scoping of variables.
+- **Wire rules**: a wire goes only to a port of a matching type; a decision node's inputs must come
+  from cards above every card its output feeds (it can then run first); refused while dragging,
+  with the reason.
+- **Overrides keep the wire.** A port is *used* (lit wire: the card takes the source's value, waits
+  for it, keys and code follow it) or *overridden* (faded wire: own value; the source does not
+  count). Typing in a wired field overrides; "use wire" or clicking the port goes back; dragging
+  the wire off removes it. An override that differs shows the source's value beside its own, and
+  exported code keeps the literal with a comment (`dimensions_to_use = 1:10,  # pcs = 1:12
+  overridden`). Decisions read as suggestions each card follows or overrides.
+- **Three tray states, one model**: *expanded* (full-screen draw space over the dock), *compact*
+  (one line per card), *symbolic* (a strip of kind glyphs). Order, status and wiring read the
+  same in all three.
+- **Own drawing layer, no graph library.** The spine is our snapped DOM list; only auxiliary nodes
+  float. Needed: node drag, pan/zoom, SVG curves from node outputs to parameter rows, recomputed on
+  layout. Measured for reference (min+gzip): Drawflow 9 KB, Rete core+area+connection 10 KB plus a
+  renderer, litegraph 121 KB; viewer main bundle 587 KB. Rete wants to own every node, which does
+  not fit a mixed layout.
+
+## Phases
+
+1. **Compact and symbolic tray states.**
+   - Compact: per spine card one line — kind icon, label, method, status dot; wired inputs as
+     small badges (`pcs`) in the source's colour, lit or faded by used/overridden; clicking opens
+     the card's form inline.
+   - Symbolic: vertical strip of kind glyphs on the spine line, coloured by status; wired inputs as
+     dots beside a glyph; hover shows name, method, values.
+   - Chosen by tray width or a toggle (saved with the config); the current full card list stays as
+     the detailed state until phase 2 replaces it.
+   - **Done (uncommitted)**: store `cardsLayout` (`cards` / `compact` / `symbols`, saved with
+     the config), a three-way switch in the Cards bar. Compact lines carry the variables a card
+     takes as badges (all lit until phase 3 brings overrides) and open in place. Symbols put
+     the Analysis panel in a 48 px strip (`ctx.setNarrow()` in `panels/drawer.ts`): back to
+     lines, run all, stop, library, then glyphs whose border is the status, with a dot per
+     variable taken and the details in the hover title. Clicking a glyph opens that card as a
+     line. Dragging the tray's edge more than 80 px below its narrowest asks the panel for its
+     narrow form (`handle.narrow()`); dragging a strip right by 80 px gives the lines back.
+     The dragged width stays the wide form's. Kind glyphs also head the library groups and
+     the full cards. Test: "the cards show as lines, or as glyphs…" in `test-cards.R`.
+2. **Expanded draw space.** An expand arrow on the Analysis tray opens a space over the dock (as
+   a module maximizes a view); the spine laid out in it; pan and zoom; the card library flyout
+   drags into it. Node positions saved with the config / Lens save; R never sees them.
+3. **Value nodes, wires, used/overridden.** Engine: a wire is an edge
+   `(node output) -> (card, param)` with an `override` flag; a value node's type is taken from
+   the first port it is wired to. Page: ports on parameter rows (and gathered on a collapsed
+   card's header), wire drag with type checking, lit/faded wires, "hide overridden wires" toggle.
+   R API: `add_node()`, `connect()`, `override()`. Removes `Set value`, `$bind()` and the bind
+   menus; the variables strip becomes the list of value nodes.
+4. **Decision nodes.** A node with inputs (wired from spine cards' outputs) and a computed output;
+   bound cards wait until it has a value. First: elbow pick for PCs (click the PCA elbow chart,
+   or an automatic method). Then resolution sweep, number of HVFs.
+5. **Card outputs as wire sources**: e.g. a result card's marker list into enrichment's gene sets.
+6. **Tree of chains**: per-workflow parent selection; several workflows in one viewer.
+
+## Still open from earlier work
+
+- Clicking a gene in a result table to colour cells by it; per-card progress; cancel-on-change for a
+  running card; chain not yet in Lens saves or unsaved-work checks; Bluster clustering (input
+  depends on method); UMAP has no param class; PC ranges in cards have no upper bound against the
+  PCA's components.

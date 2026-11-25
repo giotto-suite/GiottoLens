@@ -765,6 +765,14 @@ export function createAnalysisPanel(body, ctx) {
     // redraws when it ends
     if (chainDragging()) return;
     if (takeShowWanted()) mode = 'cards';
+    // The cards as glyphs fill a narrow tray: no header or tabs
+    const narrow = mode === 'cards' && store.getState().cardsLayout === 'symbols';
+    ctx?.setNarrow?.(narrow);
+    if (narrow) {
+      root.replaceChildren(chainView({ paramsBlock, tableBlock, refresh }));
+      createIcons({ icons, root });
+      return;
+    }
     // Keep the focused label box while typing
     const focused = document.activeElement;
     if ((focused?.classList?.contains('an-linput') || focused?.classList?.contains('an-num') ||
@@ -834,7 +842,16 @@ export function createAnalysisPanel(body, ctx) {
   };
   mounted.add(render);
   render();
-  return { destroy() { mounted.delete(render); closeLibrary(); root.remove(); }, show: render };
+  return {
+    destroy() { mounted.delete(render); closeLibrary(); root.remove(); },
+    show: render,
+    // The drawer's edge dragged past its narrowest, or a strip dragged out
+    narrow(on) {
+      if (mode !== 'cards') return false;
+      actions.setCardsLayout(on ? 'symbols' : 'compact');
+      return true;
+    },
+  };
 }
 
 // Applied once the column has arrived with the metadata; with `focus`, only
