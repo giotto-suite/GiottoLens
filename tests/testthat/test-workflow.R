@@ -815,11 +815,11 @@ test_that("steps read saved selections: subset, compare, keyed by their rules", 
     r <- lens_workflow_local(selections = function() sels)
     ch <- lens_workflow_preprocess(r$ch)
     # A selection is picked from the saved ones; none picked, the step waits
-    ch$add("compare_selections")
-    expect_match(ch$steps()$message[ch$steps()$id == "compare_selections"], "pick a saved selection")
+    id <- ch$add("markers", params = list(compare = "selections"))
+    expect_match(ch$steps()$message[ch$steps()$id == id], "pick a saved selection")
     sp <- Filter(function(q) q$id == "a", ch$state()$steps[[length(ch$steps()$id)]]$params)[[1L]]
     expect_identical(vapply(sp$choices, `[[`, "", "value"), c("", "left", "right"))
-    ch$set("compare_selections", a = "left", b = "right")
+    ch$set(id, a = "left", b = "right")
     # The code shown reads the cells from the viewer; the code run gets them as a variable
     code <- gsub("\\s+", " ", ch$code())
     expect_match(code, 'viewer$selections("left")', fixed = TRUE)
@@ -828,11 +828,15 @@ test_that("steps read saved selections: subset, compare, keyed by their rules", 
     # The Inputs head lists them, from the viewer
     expect_true(all(c("left", "right") %in% ch$inputs()$name[ch$inputs()$kind == "selection"]))
     suppressMessages(ch$run())
-    expect_identical(ch$steps()$status[ch$steps()$id == "compare_selections"], "done")
-    expect_match(ch$steps()$message[ch$steps()$id == "compare_selections"], "left vs right")
+    expect_identical(ch$steps()$status[ch$steps()$id == id], "done")
+    expect_match(ch$steps()$message[ch$steps()$id == id], "left vs right")
     # One against the rest
-    ch$set("compare_selections", b = NULL)
+    ch$set(id, b = NULL)
     expect_match(gsub("\\s+", " ", ch$code()), 'group_2 = "rest"', fixed = TRUE)
+    # Back to each group vs the rest: the selections are no longer read
+    ch$set(id, compare = "each")
+    expect_false("left" %in% ch$inputs()$name)
+    ch$remove(id)
     # A subset to a selection drops the other cells for the steps below
     ch$add("subset", at = 1L, params = list(selection = "left"))
     expect_match(gsub("\\s+", " ", ch$code()), 'cell_ids = intersect(viewer$selections("left"),', fixed = TRUE)
@@ -851,15 +855,16 @@ test_that("steps read saved selections: subset, compare, keyed by their rules", 
 test_that("markers between two groups of a column, or one and the rest", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
-    ch$add("markers_between", params = list(cluster_column = "leiden_clus"))
-    expect_match(ch$steps()$message[ch$steps()$id == "markers_between"], "name the groups of group 1")
-    ch$set("markers_between", group_1 = "1")
+    id <- ch$add("markers", params = list(compare = "groups", cluster_column = "leiden_clus"))
+    msg <- function() ch$steps()$message[ch$steps()$id == id]
+    expect_match(msg(), "name the groups of group 1")
+    ch$set(id, group_1 = "1")
     expect_match(gsub("\\s+", " ", ch$code()), 'group_2 = setdiff(unique(stats::na.omit(GiottoClass::pDataDT(g)[["leiden_clus"]])), "1")', fixed = TRUE)
     suppressMessages(ch$run())
-    expect_identical(ch$steps()$status[ch$steps()$id == "markers_between"], "done")
-    expect_match(ch$steps()$message[ch$steps()$id == "markers_between"], "1 vs rest")
-    ch$set("markers_between", group_2 = "1")
-    expect_match(ch$steps()$message[ch$steps()$id == "markers_between"], "in group 1 and group 2: 1")
+    expect_identical(ch$steps()$status[ch$steps()$id == id], "done")
+    expect_match(msg(), "1 vs rest")
+    ch$set(id, group_2 = "1")
+    expect_match(msg(), "in group 1 and group 2: 1")
 })
 
 test_that("spatial genes by Moran's I, Geary's C or binSpect over a spatial network", {

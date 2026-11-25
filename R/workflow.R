@@ -1488,6 +1488,12 @@
                 selected <- list()   # by symbol: the saved selection the worker is given
                 for (par in step$params) {
                     key <- inst$values[[par$id]]
+                    # An item or selection another parameter hides is neither read nor needed
+                    if (par$type %in% c("item", "selection") && !.param_shown(par, inst$values)) {
+                        p[par$id] <- list(NULL)
+                        if (identical(par$type, "selection")) p[[paste0(par$id, "_name")]] <- ""
+                        next
+                    }
                     if (identical(par$type, "selection")) {
                         named <- nzchar(key %||% "")
                         s <- if (named) sels[[key]]

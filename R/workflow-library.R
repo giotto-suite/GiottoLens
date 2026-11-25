@@ -235,38 +235,6 @@
         list(meta = meta, summary = sprintf("%d clusters", length(lv)))
     })
 
-.steplib_markers <- function() {
-    par <- .preprocess_params()$markers
-    only <- function(ids) .pick_params(par, ids)
-    .step("markers", "Markers", kind = "analyze", fun = "findMarkers_one_vs_all",
-    brief = "The genes that tell each group of cells from the others.",
-    methods = .methods(verb = c("analyzeData", "GiottoClass"), list(
-        .method("scran", "scran", "scranMarkersParam", fields = only(c("pval", "logFC"))),
-        .method("gini", "Gini", "giniMarkersParam",
-            fields = only(c("min_expression", "min_detection"))))),
-    params = c(list(
-        .item_param("expression_values", "expression values", "expression",
-            c("scaled", "normalized")),
-        .item_param("cluster_column", "groups", "cell_group")),
-        only(c("top", "min_feats"))),
-    reads = function(p) list(),
-    chunk = quote(
-        markers <- Giotto::findMarkers_one_vs_all(g,
-            expression_values = .(expression_values$name),
-            cluster_column = .(cluster_column$name), method = .(method), ..(method_args),
-            min_feats = .(min_feats), verbose = FALSE)),
-    report = function(g, vars, p, before) {
-        m <- as.data.frame(vars$markers)
-        rank_col <- if (p$method == "gini") "comb_rank" else "Top"
-        score_col <- if (p$method == "gini") "comb_score" else "logFC"
-        m <- m[order(m$cluster, m[[rank_col]]), ]
-        m <- do.call(rbind, lapply(split(m, m$cluster), utils::head, p$top))
-        list(markers = data.frame(cluster = as.character(m$cluster),
-                feat = as.character(m$feats), score = m[[score_col]]),
-            summary = sprintf("%d markers in %d groups", nrow(m), length(unique(m$cluster))))
-    })
-}
-
 .steplib_spatial_network <- function() .step("spatial_network", "Spatial network",
     kind = "network", fun = "createSpatialNetwork",
     brief = "Links each cell to its spatial neighbors.",
@@ -627,87 +595,106 @@
     m
 }
 
-# The methods findMarkers() compares two groups of cells by
-.pair_markers_methods <- function() .methods(verb = c("analyzeData", "GiottoClass"), list(
-    .method("scran", "scran", "scranMarkersParam"),
-    .method("gini", "Gini", "giniMarkersParam", fields = .pick_params(
-        .preprocess_params()$markers, c("min_expression", "min_detection")))))
-
-.steplib_compare_selections <- function() .step("compare_selections", "Compare selections",
-    kind = "analyze", fun = "findMarkers", derived = c("a_name", "b_name", "labels", "b_label"),
-    brief = "The genes that differ between the cells of two saved selections, or one and the rest.",
-    methods = .pair_markers_methods(),
-    params = list(
-        .selection_param("a", "selection"),
-        .selection_param("b", "against", optional = TRUE),
+# Markers: each group of a column against the rest (one table per group), or
+# one set of cells against another, the second else the rest: groups of a
+# column, or saved selections. One step, as all three are findMarkers()
+# family calls by the same methods.
+.steplib_markers <- function() {
+    par <- .preprocess_params()$markers
+    only <- function(ids) .pick_params(par, ids)
+    when <- function(pars, modes) lapply(pars, utils::modifyList,
+        list(show_if = list(compare = modes)))
+    .step("markers", "Markers", kind = "analyze", fun = "findMarkers_one_vs_all",
+    derived = "call",
+    brief = "The genes that tell groups of cells apart: each group from the rest, or one set from another.",
+    methods = .methods(verb = c("analyzeData", "GiottoClass"), list(
+        .method("scran", "scran", "scranMarkersParam",
+            fields = when(only(c("pval", "logFC")), "each")),
+        .method("gini", "Gini", "giniMarkersParam",
+            fields = only(c("min_expression", "min_detection"))))),
+    params = c(list(
+        .param("compare", "compare", list(
+            .ch("each", "each group vs rest", value = "each"),
+            .ch("groups", "group vs group", value = "groups"),
+            .ch("selections", "selection vs selection", value = "selections")), "each"),
         .item_param("expression_values", "expression values", "expression",
-            c("normalized", "scaled"))),
+            c("scaled", "normalized"))),
+        when(list(.item_param("cluster_column", "groups", "cell_group")), c("each", "groups")),
+        when(list(
+            .text_param("group_1", "group 1", placeholder = "group names, comma-separated"),
+            .text_param("group_2", "group 2", placeholder = "empty: all other groups")),
+            "groups"),
+        when(list(
+            .selection_param("a", "selection"),
+            .selection_param("b", "against", optional = TRUE)), "selections"),
+        when(only(c("top", "min_feats")), "each")),
     reads = function(p) list(),
-    # The cells of `a` and of `b` (else every other cell), those in both left out
+    # The call for the comparison picked; a pair's second side, when empty, is
+    # every other group of the column, or every other cell
     prepare = function(p) {
-        ids <- quote(GiottoClass::spatIDs(g))
-        p$b_label <- if (nzchar(p$b_name)) p$b_name else "rest"
-        p$labels <- if (nzchar(p$b_name))
-            bquote(ifelse(.(ids) %in% setdiff(.(p$a), .(p$b)), .(p$a_name),
-                ifelse(.(ids) %in% setdiff(.(p$b), .(p$a)), .(p$b_name), NA)))
-            else bquote(ifelse(.(ids) %in% .(p$a), .(p$a_name), "rest"))
-        p
-    },
-    check = function(p) if (identical(p$a_name, p$b_name)) "compare two different selections",
-    chunk = quote(
-        markers <- Giotto::findMarkers(
-            GiottoClass::addCellMetadata(g, new_metadata = data.frame(
+        vals <- p$expression_values$name
+        if (p$compare == "each") {
+            p$call <- bquote(Giotto::findMarkers_one_vs_all(g, expression_values = .(vals),
+                cluster_column = .(p$cluster_column$name), method = .(p$method),
+                ..(p$method_args), min_feats = .(p$min_feats), verbose = FALSE), splice = TRUE)
+            return(p)
+        }
+        if (p$compare == "groups") {
+            p$g1 <- .text_list(p$group_1)
+            g2 <- .text_list(p$group_2)
+            p$g1_label <- paste(p$g1, collapse = ", ")
+            p$g2_label <- if (length(g2)) paste(g2, collapse = ", ") else "rest"
+            col <- p$cluster_column$name
+            p$g2 <- if (length(g2)) g2 else bquote(setdiff(
+                unique(stats::na.omit(GiottoClass::pDataDT(g)[[.(col)]])), .(p$g1)))
+            gg <- quote(g)
+        } else {
+            # The cells of `a` and of `b` (else every other cell), those in both left out
+            ids <- quote(GiottoClass::spatIDs(g))
+            p$g1 <- p$g1_label <- p$a_name
+            p$g2 <- p$g2_label <- if (nzchar(p$b_name)) p$b_name else "rest"
+            labels <- if (nzchar(p$b_name))
+                bquote(ifelse(.(ids) %in% setdiff(.(p$a), .(p$b)), .(p$a_name),
+                    ifelse(.(ids) %in% setdiff(.(p$b), .(p$a)), .(p$b_name), NA)))
+                else bquote(ifelse(.(ids) %in% .(p$a), .(p$a_name), "rest"))
+            col <- "lens_compare"
+            gg <- bquote(GiottoClass::addCellMetadata(g, new_metadata = data.frame(
                 cell_ID = GiottoClass::spatIDs(g), lens_compare = .(labels)),
-                by_column = TRUE, column_cell_ID = "cell_ID"),
-            expression_values = .(expression_values$name), cluster_column = "lens_compare",
-            method = .(method), ..(method_args), group_1 = .(a_name), group_2 = .(b_label),
-            group_1_name = .(a_name), group_2_name = .(b_label))),
-    report = function(g, vars, p, before) {
-        m <- vars$markers
-        if (!is.data.frame(m)) m <- m[[1L]]
-        m <- .markers_table(m)
-        list(markers = m, summary = sprintf("%d genes, %s vs %s (%s)", nrow(m), p$a_name,
-            p$b_label, p$method))
-    })
-
-.steplib_markers_between <- function() .step("markers_between", "Markers between groups",
-    kind = "analyze", fun = "findMarkers", derived = c("g1", "g2", "g2_label"),
-    brief = "The genes that differ between two groups of a cell column, or one and the rest.",
-    methods = .pair_markers_methods(),
-    params = list(
-        .item_param("expression_values", "expression values", "expression",
-            c("normalized", "scaled")),
-        .item_param("cluster_column", "groups", "cell_group"),
-        .text_param("group_1", "group 1", placeholder = "group names, comma-separated"),
-        .text_param("group_2", "group 2", placeholder = "empty: all other groups")),
-    reads = function(p) list(),
-    prepare = function(p) {
-        split <- function(x) { x <- trimws(strsplit(x %||% "", ",", fixed = TRUE)[[1L]]); x[nzchar(x)] }
-        p$g1 <- split(p$group_1)
-        g2 <- split(p$group_2)
-        p$g2_label <- if (length(g2)) paste(g2, collapse = ", ") else "rest"
-        # The rest: every other group of the column, when it runs
-        p$g2 <- if (length(g2)) g2 else bquote(setdiff(
-            unique(stats::na.omit(GiottoClass::pDataDT(g)[[.(p$cluster_column$name)]])), .(p$g1)))
+                by_column = TRUE, column_cell_ID = "cell_ID"))
+        }
+        p$call <- bquote(Giotto::findMarkers(.(gg), expression_values = .(vals),
+            cluster_column = .(col), method = .(p$method), ..(p$method_args),
+            group_1 = .(p$g1), group_2 = .(p$g2), group_1_name = .(p$g1_label),
+            group_2_name = .(p$g2_label)), splice = TRUE)
         p
     },
-    check = function(p) {
-        if (!length(p$g1)) return("name the groups of group 1")
-        both <- intersect(p$g1, if (is.character(p$g2)) p$g2)
-        if (length(both)) paste("in group 1 and group 2:", paste(both, collapse = ", "))
-    },
-    chunk = quote(
-        markers <- Giotto::findMarkers(g, expression_values = .(expression_values$name),
-            cluster_column = .(cluster_column$name), method = .(method), ..(method_args),
-            group_1 = .(g1), group_2 = .(g2), group_1_name = .(paste(g1, collapse = ", ")),
-            group_2_name = .(g2_label))),
+    check = function(p) switch(p$compare,
+        groups = {
+            both <- intersect(p$g1, if (is.character(p$g2)) p$g2)
+            if (!length(p$g1)) "name the groups of group 1"
+            else if (length(both)) paste("in group 1 and group 2:", paste(both, collapse = ", "))
+        },
+        selections = if (identical(p$a_name, p$b_name)) "compare two different selections"),
+    chunk = quote(markers <- .(call)),
     report = function(g, vars, p, before) {
+        if (p$compare == "each") {
+            m <- as.data.frame(vars$markers)
+            rank_col <- if (p$method == "gini") "comb_rank" else "Top"
+            score_col <- if (p$method == "gini") "comb_score" else "logFC"
+            m <- m[order(m$cluster, m[[rank_col]]), ]
+            m <- do.call(rbind, lapply(split(m, m$cluster), utils::head, p$top))
+            return(list(markers = data.frame(cluster = as.character(m$cluster),
+                    feat = as.character(m$feats), score = m[[score_col]]),
+                summary = sprintf("%d markers in %d groups", nrow(m),
+                    length(unique(m$cluster)))))
+        }
         m <- vars$markers
         if (!is.data.frame(m)) m <- m[[1L]]
         m <- .markers_table(m)
-        list(markers = m, summary = sprintf("%d genes, %s vs %s (%s)", nrow(m),
-            paste(p$g1, collapse = ", "), p$g2_label, p$method))
+        list(markers = m, summary = sprintf("%d genes, %s vs %s (%s)", nrow(m), p$g1_label,
+            p$g2_label, p$method))
     })
+}
 
 # ── Templates ─────────────────────────────────────────────────────────────────
 #
