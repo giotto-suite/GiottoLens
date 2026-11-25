@@ -116,6 +116,10 @@
     })
 }
 
+# Features above which a new PCA card takes the HVFs (the HVF card's
+# n_top_feats default)
+.pca_hvf_above <- 2000L
+
 .cardlib_pca <- function() .card("pca", "PCA", kind = "reduce", fun = "runPCA",
     brief = "Principal components of the expression of each cell.",
     methods = .methods(verb = c("reduceData", "GiottoClass"), list(
@@ -125,6 +129,9 @@
         c("scaled", "normalized"))),
         .drop_params(.preprocess_params()$pca, c("expression_values", "rev", "method"))),
     reads = function(p) if (identical(p$feats_to_use, "hvf")) list(.item("feat_meta", "hvf")),
+    # A targeted panel is read whole: HVFs pay only above what the HVF card keeps
+    defaults = function(info) if (isTRUE(info$n_feats <= .pca_hvf_above))
+        list(feats_to_use = "all"),
     chunk = quote(
         g <- Giotto::runPCA(g, expression_values = .(expression_values$name),
             feats_to_use = .(feats_to_use), center = .(center), scale_unit = .(scale_unit),

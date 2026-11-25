@@ -93,7 +93,7 @@
 .card <- function(id, label, chunk, kind, fun = "", brief = "",
                   params = list(), methods = NULL, writes = NULL, reads = NULL,
                   prepare = NULL, report = NULL, changes_cells = FALSE, check = NULL,
-                  variables = NULL, local = FALSE, derived = character()) {
+                  variables = NULL, local = FALSE, derived = character(), defaults = NULL) {
     if (!grepl("^[A-Za-z][A-Za-z0-9_]*$", id))
         stop("[.card] card id '", id, "' is not a name", call. = FALSE)
     if (!kind %in% .card_kinds)
@@ -112,7 +112,7 @@
     list(id = id, label = label, kind = kind, fun = fun, brief = brief, params = params,
         methods = methods, chunk = chunk, object = object, writes = writes, reads = reads,
         prepare = prepare, report = report, changes_cells = isTRUE(changes_cells),
-        check = check, variables = variables, local = isTRUE(local))
+        check = check, variables = variables, local = isTRUE(local), defaults = defaults)
 }
 
 # A variable a card sets: its name, `type` (the parameter type it fits:
@@ -402,21 +402,48 @@
     card
 }
 
+# A card's default values: its parameters', and those its `defaults(info)`
+# gives for the object (`info`: what the worker found, `.cw_init()`)
+.card_defaults <- function(card, disk, info = NULL) {
+    vals <- .default_values(list(x = card), disk)$x
+    if (is.function(card$defaults) && !is.null(info)) {
+        d <- card$defaults(info)
+        vals[names(d)] <- d
+    }
+    vals
+}
+
+# A card's parameters with their default values, as its reads() and writes()
+# take them; an item parameter as any item of its kind
+.card_default_p <- function(card, disk, info = NULL) {
+    vals <- .card_defaults(card, disk, info)
+    p <- list()
+    for (par in card$params) {
+        if (identical(par$type, "item")) p[par$id] <- list(list(kind = par$kind, name = ""))
+        else if (!identical(par$type, "steps")) p[par$id] <- list(.param_r(par, vals[[par$id]]))
+    }
+    p
+}
+
 # What a card needs above it with its default values: list(kind, name), name
 # NULL for any of the kind
-.card_requires <- function(card, disk) {
-    vals <- .default_values(list(x = card), disk)$x
-    p <- list()
-    out <- list()
-    for (par in card$params) {
-        if (identical(par$type, "item")) {
-            out[[length(out) + 1L]] <- list(kind = par$kind, name = NULL)
-            p[par$id] <- list(list(kind = par$kind, name = ""))
-        } else if (!identical(par$type, "steps")) p[par$id] <- list(.param_r(par, vals[[par$id]]))
+.card_requires <- function(card, disk, info = NULL) {
+    out <- lapply(Filter(function(par) identical(par$type, "item"), card$params),
+        function(par) list(kind = par$kind, name = NULL))
+    if (is.function(card$reads)) {
+        p <- .card_default_p(card, disk, info)
+        for (r in tryCatch(card$reads(p), error = function(e) list()))
+            out[[length(out) + 1L]] <- list(kind = r$kind, name = r$name)
     }
-    if (is.function(card$reads)) for (r in tryCatch(card$reads(p), error = function(e) list()))
-        out[[length(out) + 1L]] <- list(kind = r$kind, name = r$name)
     out
+}
+
+# The kinds of item a card makes with its default values: the page names the
+# card a need comes from by them
+.card_makes <- function(card, disk) {
+    if (!is.function(card$writes)) return(list())
+    w <- tryCatch(card$writes(.card_default_p(card, disk)), error = function(e) list())
+    as.list(unique(vapply(w, `[[`, "", "kind")))
 }
 
 # A parameter for the page, as the steps' are (LensAnalysis step_schema());
@@ -596,6 +623,8 @@
         feat_type = feat_type, output = "exprObj")[]
     disk <- inherits(raw, "parquetExprStore")
     list(items = w$items(w$base, spat_unit, feat_type), disk = disk,
+        n_feats = tryCatch(nrow(GiottoClass::fDataDT(w$base, spat_unit = spat_unit,
+            feat_type = feat_type)), error = function(e) NA_integer_),
         dispatch = w$dispatch(checks, class(raw)[[1L]], disk))
 }
 
@@ -1002,6 +1031,16 @@
                 by = vapply(av, function(it) it$by %||% "", ""))
         },
 
+        # The workflow's inputs: what its cards read from the object, and
+        # (`filled` FALSE) what they need that no card above them makes and the
+        # object does not have; `used_by` the cards, comma-separated
+        inputs = function() {
+            inp <- private$inputs_of(private$plan())
+            data.frame(kind = vapply(inp, `[[`, "", "kind"), name = vapply(inp, `[[`, "", "name"),
+                filled = vapply(inp, `[[`, NA, "filled"),
+                used_by = vapply(inp, function(x) paste(x$used_by, collapse = ", "), ""))
+        },
+
         # The keys of the cards (NA when blocked)
         keys = function() vapply(private$plan(), function(e) e$key %||% NA_character_, ""),
 
@@ -1057,7 +1096,8 @@
             lib <- function(disk) unname(lapply(private$lib, function(cd) list(id = cd$id,
                 label = cd$label, kind = cd$kind, fun = cd$fun, brief = cd$brief,
                 object = cd$object, declared = is.function(cd$reads),
-                changes_cells = cd$changes_cells, requires = .card_requires(cd, disk),
+                changes_cells = cd$changes_cells, requires = .card_requires(cd, disk, private$info),
+                makes = .card_makes(cd, disk),
                 methods = if (!is.null(cd$methods) && !is.null(private$info))
                     private$offered_labels(cd$methods))))
             presets <- unname(lapply(.card_presets(), function(ps) list(id = ps$id,
@@ -1098,6 +1138,8 @@
                     message = st$message %||% "", elapsed = st$elapsed,
                     secs = if (identical(st$status, "done")) r$secs,
                     reads_from = as.list(e$from),
+                    needs = lapply(e$needs, function(n) list(kind = n$kind, name = n$name,
+                        below = n$below)),
                     params = lapply(card$params, function(par) .card_param_schema(par,
                         private$chain[[id]]$values[[par$id]], e$avail, disk, private$subs,
                         offered = if (identical(par$type, "steps")) sub_offered
@@ -1108,6 +1150,8 @@
             gaps <- c(lapply(pl, function(e) item_list(e$avail)), list(item_list(private$avail_end)))
             vars <- self$variables()
             list(ready = TRUE, cards = cards, gaps = unname(gaps), busy = self$busy(),
+                inputs = lapply(private$inputs_of(pl), function(x)
+                    c(x[c("kind", "name", "filled")], list(used_by = as.list(x$used_by)))),
                 disk = disk, library = lib(disk), presets = presets, steps = steps,
                 variables = unname(lapply(seq_len(nrow(vars)), function(i) as.list(vars[i, ]))))
         },
@@ -1256,7 +1300,7 @@
 
         # Default values of `x` (a card or sub-card), its method the first offered
         defaults = function(x) {
-            vals <- .default_values(list(x = x), private$info$disk)$x
+            vals <- .card_defaults(x, private$info$disk, private$info)
             if (!is.null(x$methods)) {
                 off <- private$offered(x$methods)
                 if (length(off) && !vals$method %in% off) vals$method <- off[[1L]]
@@ -1288,6 +1332,8 @@
             parent <- root
             cells <- root
             blocked_above <- NULL
+            blocked_kinds <- character()   # what blocked cards above make: not a need of their own
+            makes <- function(card) unlist(.card_makes(card, private$info$disk))
             out <- list()
             for (inst in private$chain) {
                 card <- private$lib[[inst$card]]
@@ -1295,8 +1341,11 @@
                 e <- list(card = inst$card, object = card$object, declared = declared,
                     parent = parent, avail = avail)
                 # A card that runs nothing reads no object: what is above does not block it
-                why <- if (!is.null(blocked_above) && !card$local)
+                above <- if (!is.null(blocked_above) && !card$local)
                     paste0("'", blocked_above, "' above cannot run")
+                why <- NULL
+                # What it reads that nothing above it makes and the object does not have
+                needs <- list()
                 p <- list()
                 reads <- list()
                 bound <- list()
@@ -1304,10 +1353,15 @@
                     key <- inst$values[[par$id]]
                     if (identical(par$type, "item")) {
                         it <- .pick_item(avail, par, key)
-                        if (is.null(it)) why <- c(why, if (nzchar(key %||% ""))
-                            sprintf("no %s '%s' above it", .kind_label(par$kind), key)
-                            else sprintf("needs a %s above it", .kind_label(par$kind)))
-                        else reads[[length(reads) + 1L]] <- it
+                        if (is.null(it) && par$kind %in% blocked_kinds) next
+                        if (is.null(it)) {
+                            named <- nzchar(key %||% "")
+                            needs[[length(needs) + 1L]] <- list(kind = par$kind,
+                                name = if (named) key)
+                            why <- c(why, if (named)
+                                sprintf("no %s '%s' above it", .kind_label(par$kind), key)
+                                else sprintf("needs a %s above it", .kind_label(par$kind)))
+                        } else reads[[length(reads) + 1L]] <- it
                         p[par$id] <- list(it[setdiff(names(it), c("src", "by"))])
                     } else if (identical(par$type, "steps")) {
                         for (st in key %||% list()) why <- c(why, private$method_problem(
@@ -1334,10 +1388,16 @@
                 if (is.null(why) && is.function(card$check)) why <- card$check(p)
                 if (is.null(why) && is.function(card$reads)) for (r in card$reads(p)) {
                     it <- .find_item(avail, r$kind, r$name)
-                    if (is.null(it)) why <- c(why, sprintf("needs %s '%s' above it",
-                        .kind_label(r$kind), r$name))
-                    else reads[[length(reads) + 1L]] <- it
+                    if (is.null(it) && r$kind %in% blocked_kinds) next
+                    if (is.null(it)) {
+                        needs[[length(needs) + 1L]] <- list(kind = r$kind, name = r$name)
+                        why <- c(why, sprintf("needs %s '%s' above it", .kind_label(r$kind), r$name))
+                    } else reads[[length(reads) + 1L]] <- it
                 }
+                why <- c(above, why)
+                e$needs <- needs
+                e$inputs <- Filter(function(it) is.null(it$by) && !identical(it$kind, "variable"),
+                    reads)
                 # The cards that wrote what it reads (the object shown: none)
                 e$from <- unique(unlist(lapply(reads, `[[`, "by")))
                 e$bound <- bound
@@ -1385,12 +1445,45 @@
                     }
                 } else {
                     e$blocked <- why
-                    if (card$object) blocked_above <- blocked_above %||% inst$id
+                    if (card$object) {
+                        blocked_above <- blocked_above %||% inst$id
+                        blocked_kinds <- union(blocked_kinds, makes(card))
+                    }
                 }
                 out[[inst$id]] <- e
             }
             private$avail_end <- avail
+            # A need a card below makes is the card's place, not an input
+            ids <- names(out)
+            for (i in seq_along(out)) for (j in seq_along(out[[i]]$needs)) {
+                n <- out[[i]]$needs[[j]]
+                for (k in seq_along(out)[-seq_len(i)]) if (if (!is.null(out[[k]]$writes))
+                    any(vapply(out[[k]]$writes, function(w) identical(w$kind, n$kind) &&
+                        (is.null(n$name) || identical(w$name, n$name)), NA))
+                    else n$kind %in% makes(private$lib[[out[[k]]$card]])) {
+                    out[[i]]$needs[[j]]$below <- ids[[k]]
+                    break
+                }
+            }
             out
+        },
+
+        # What the chain reads from the object, and what its cards need that
+        # nothing above them makes and the object does not have (`filled`
+        # FALSE): the workflow's inputs, in the order cards first read them
+        inputs_of = function(pl) {
+            out <- list()
+            add <- function(kind, name, filled, id) {
+                k <- paste(kind, name %||% "", filled)
+                if (is.null(out[[k]])) out[[k]] <<- list(kind = kind, name = name %||% "",
+                    filled = filled, used_by = character())
+                out[[k]]$used_by <<- union(out[[k]]$used_by, id)
+            }
+            for (id in names(pl)) {
+                for (it in pl[[id]]$inputs) add(it$kind, it$name, TRUE, id)
+                for (n in pl[[id]]$needs) if (is.null(n$below)) add(n$kind, n$name, FALSE, id)
+            }
+            unname(out)
         },
 
         status_of = function(id, pl) {

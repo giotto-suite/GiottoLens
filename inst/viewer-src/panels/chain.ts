@@ -3,9 +3,17 @@
 // makes the object the cards below read) with result cards branching off it
 // (they read the object and pass it on unchanged). The card library is a
 // flyout beside the left tray; its cards and presets are dragged into the
-// gaps of the chain, and cards in the chain are dragged to move them. A gap
-// takes a card only where what the card reads is made above it (`gaps`, the
-// items the object has there, against the card's `requires`).
+// gaps of the chain, and cards in the chain are dragged to move them. Every
+// gap takes a card: those where what it reads is made above it (`gaps`, the
+// items the object has there, against the card's `requires`) light up, and
+// over the others faded outlines show the cards it would need above it. A card
+// placed where it lacks something waits (R: blocked) and offers to add the
+// card that makes it above, or to move under the card below that does.
+//
+// The Inputs card heads the spine: what the workflow reads from the object,
+// and what its cards need that nothing makes and the object does not have.
+// R works it out from the cards (`inputs`); later a workflow continued from
+// another fills it from that one's outputs.
 //
 // A card has a kind, the Giotto verb family it belongs to (filter, process,
 // reduce, network, cluster, analyze), which groups the library and decides
@@ -26,7 +34,9 @@
 // takes), opened in place; `symbols`, a glyph each on the spine in a narrow
 // tray (panels/drawer.ts), coloured by status, which a click opens as a line.
 // Order, status and what a card takes read the same in all three, and all
-// three take dragged cards.
+// three take dragged cards. The expand button opens the cards' space over the
+// views (panels/chain-space.ts); while it is open the tray shows the glyphs,
+// as its outline.
 //
 // R sends the whole chain as `chain_state` after every change; the page
 // sends chain_add / chain_move / chain_remove / chain_set / chain_bind / chain_step_add /
@@ -35,6 +45,7 @@
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { CardsLayout } from '../core/store.ts';
+import { spaceOpen, openSpace, closeSpace, renderSpace, focusCard } from './chain-space.ts';
 import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
 import { onMessage, sendToR, isConnected } from '../core/comms.js';
@@ -49,7 +60,7 @@ interface Variable { name: string; type: string; value: string; by: string; used
 interface LibCard {
   id: string; label: string; kind: string; fun: string; brief: string;
   object: boolean; declared: boolean; changes_cells: boolean; requires: Need[];
-  methods?: string[] | null;
+  methods?: string[] | null; makes?: string[];
 }
 interface Preset { id: string; label: string; brief: string; cards: string[] }
 interface LibStep { id: string; label: string; brief: string; ctor: string; methods?: string[] | null }
@@ -61,9 +72,13 @@ interface Card {
   object: boolean; declared: boolean; changes_cells: boolean;
   status: string; message: string; elapsed?: number; secs?: number;
   reads_from: string[]; params: Param[]; tables: Table[];
+  needs?: (Need & { below?: string | null })[];
 }
+// What the workflow reads from the object; `filled` false: what a card needs
+// that nothing above it makes and the object does not have
+interface Input { kind: string; name: string; filled: boolean; used_by: string[] }
 interface ChainState {
-  ready: boolean; cards: Card[]; gaps: Item[][]; busy: boolean; disk?: boolean;
+  ready: boolean; cards: Card[]; gaps: Item[][]; busy: boolean; disk?: boolean; inputs?: Input[];
   library: LibCard[]; presets: Preset[]; steps: LibStep[]; variables?: Variable[];
 }
 type Drag = { kind: 'card'; card: string } | { kind: 'preset'; id: string } | { kind: 'move'; id: string }
@@ -101,12 +116,12 @@ let dragging: Drag | null = null;
 let deferred = false;            // a refresh skipped during a drag
 let hover: string | null = null; // the card under the pointer
 const expanded = new Set<string>();
-let listEl: HTMLElement | null = null;
 let anchor: HTMLElement | null = null;   // the view, which the library sits beside
 let lib: HTMLElement | null = null;
 let libOpen = false;
 let libFilter = '';
 let reveal: string | null = null;        // the card to scroll to once drawn
+let helpers: ChainHelpers | null = null; // the Analysis panel's, for the space
 let refresh = () => {};
 
 const el = (tag: string, className = '', text = '') =>
@@ -136,32 +151,77 @@ export function takeShowWanted(): boolean {
   return w;
 }
 export const chainDragging = (): boolean => !!dragging;
+export const chainHelpers = (): ChainHelpers | null => helpers;
 export const chainModel = (): ChainState | null => chain;
 
 const libCard = (id: string) => chain?.library.find(c => c.id === id);
 const kindLabel = (k: string) => KIND_LABEL[k] ?? k;
 
-// Why a card cannot go in gap `at` (0-based: before card `at`), or null
-function gapProblem(at: number): string | null {
+// The card dragged, from the library or the chain
+function draggedCard(): LibCard | undefined {
+  const d = dragging;
+  if (!d || !chain) return undefined;
+  if (d.kind === 'card') return libCard(d.card);
+  if (d.kind === 'move') return libCard(chain.cards.find(c => c.id === d.id)?.card ?? '');
+  return undefined;
+}
+// What `card` needs that gap `at` does not have above it
+function missingAt(card: LibCard, at: number): Need[] {
+  const items = chain?.gaps[at] ?? [];
+  return card.requires.filter(n =>
+    !items.some(it => it.kind === n.kind && (n.name == null || it.name === n.name)));
+}
+const needLabel = (n: Need) => `${kindLabel(n.kind)}${n.name ? ` '${n.name}'` : ''}`;
+// The library's cards that make what `n` names
+const providers = (n: Need) => chain?.library.filter(c => c.makes?.includes(n.kind)) ?? [];
+
+// Why a card cannot go in gap `at` (0-based: before card `at`), or null:
+// only steps, which go inside a card
+export function gapProblem(at: number): string | null {
   if (!dragging || !chain) return null;
-  if (dragging.kind === 'preset') return null;
   if (dragging.kind === 'step' || dragging.kind === 'stepmove')
     return 'process steps go inside a Process expression card';
-  const d = dragging;
-  const card = d.kind === 'card' ? libCard(d.card)
-    : libCard(chain.cards.find(c => c.id === d.id)?.card ?? '');
-  if (!card) return null;
-  const items = chain.gaps[at] ?? [];
-  for (const n of card.requires) {
-    if (!items.some(it => it.kind === n.kind && (n.name == null || it.name === n.name)))
-      return `${card.label} needs ${kindLabel(n.kind)}${n.name ? ` '${n.name}'` : ''} above it`;
-  }
   return null;
+}
+// What the card dragged would lack in gap `at`
+function lacksAt(at: number): Need[] {
+  const card = draggedCard();
+  return card ? missingAt(card, at) : [];
+}
+
+// Faded outlines of the cards a need comes from, one per need: "after
+// Nearest network (a nearest network)"
+function needOutlines(needs: Need[]): HTMLElement[] {
+  return needs.map(n => {
+    const from = providers(n);
+    const o = el('div', 'ch-ghost-need');
+    o.append(kindIcon(from[0]?.kind ?? ''), el('span', 'ch-ghost-label',
+      from.length ? `after ${from.map(c => c.label).join(' or ')}` : `needs ${needLabel(n)}`));
+    if (from.length) o.append(el('span', 'ch-ghost-what', needLabel(n)));
+    return o;
+  });
+}
+
+// The drag image of a card: the card's outline, below a faded outline of each
+// step it needs that the object does not have to start with
+function dragImage(e: DragEvent, card: LibCard): void {
+  if (!e.dataTransfer) return;
+  const needs = missingAt(card, 0);
+  const box = el('div', 'ch-ghost');
+  const self = el('div', 'ch-ghost-card');
+  self.append(kindIcon(card.kind), el('span', 'ch-ghost-label', card.label));
+  box.append(...needOutlines(needs), self);
+  document.body.append(box);
+  createIcons({ icons, root: box });
+  e.dataTransfer.setDragImage(box, 14, self.offsetTop + self.offsetHeight / 2);
+  requestAnimationFrame(() => box.remove());
 }
 
 function startDrag(e: DragEvent, d: Drag): void {
   dragging = d;
   e.dataTransfer?.setData('text/plain', JSON.stringify(d));
+  const card = draggedCard();
+  if (card) dragImage(e, card);
   if (e.dataTransfer) e.dataTransfer.effectAllowed = d.kind === 'move' ? 'move' : 'copy';
   // After the browser took its drag image
   requestAnimationFrame(() => {
@@ -172,17 +232,21 @@ function startDrag(e: DragEvent, d: Drag): void {
 function endDrag(): void {
   dragging = null;
   document.body.classList.remove('ch-dragging');
-  for (const g of listEl?.querySelectorAll<HTMLElement>('.ch-gap, .ch-subgap') ?? [])
-    g.classList.remove('ch-over', 'ch-invalid');
+  for (const g of document.querySelectorAll<HTMLElement>('.ch-gap, .ch-subgap'))
+    g.classList.remove('ch-over', 'ch-invalid', 'ch-fits');
+  for (const g of document.querySelectorAll<HTMLElement>('.ch-needs')) unshowNeeds(g);
   if (deferred) { deferred = false; refresh(); renderLibrary(); }
 }
 function markGaps(): void {
-  for (const g of listEl?.querySelectorAll<HTMLElement>('.ch-gap') ?? []) {
-    const why = gapProblem(Number(g.dataset.at));
+  for (const g of document.querySelectorAll<HTMLElement>('.ch-gap')) {
+    const at = Number(g.dataset.at);
+    const why = gapProblem(at);
+    const lacks = why ? [] : lacksAt(at);
     g.classList.toggle('ch-invalid', !!why);
-    g.title = why ?? 'drop here';
+    g.classList.toggle('ch-fits', !why && !lacks.length);
+    g.title = why ?? (lacks.length ? `drop here: it waits for ${lacks.map(needLabel).join(', ')}` : 'drop here');
   }
-  for (const g of listEl?.querySelectorAll<HTMLElement>('.ch-subgap') ?? []) {
+  for (const g of document.querySelectorAll<HTMLElement>('.ch-subgap')) {
     const why = subGapProblem(g.dataset.card ?? '', (g.dataset.accepts ?? '').split(' '));
     g.classList.toggle('ch-invalid', !!why);
     g.title = why ?? 'drop the step here';
@@ -343,25 +407,43 @@ function gap(at: number, last: boolean): HTMLElement {
   g.dataset.at = String(at);
   g.addEventListener('dragover', e => {
     if (!dragging || gapProblem(at)) return;
+    showNeeds(g, at);
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = dragging.kind === 'move' ? 'move' : 'copy';
     g.classList.add('ch-over');
   });
-  g.addEventListener('dragleave', () => g.classList.remove('ch-over'));
-  g.addEventListener('drop', e => {
-    e.preventDefault();
-    const d = dragging;
-    endDrag();
-    if (!d || gapProblem(at)) return;
-    if (d.kind === 'card') sendToR('chain_add', { card: d.card, at: at + 1 });
-    else if (d.kind === 'preset') sendToR('chain_add', { preset: d.id, at: at + 1 });
-    else if (d.kind === 'move') {
-      const from = chain?.cards.findIndex(c => c.id === d.id) ?? -1;
-      if (from < 0 || at === from || at === from + 1) return;
-      sendToR('chain_move', { id: d.id, to: at < from ? at + 1 : at });
-    }
-  });
+  g.addEventListener('dragleave', () => { g.classList.remove('ch-over'); unshowNeeds(g); });
+  g.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); dropAt(at); });
   return g;
+}
+
+// Over a gap where the card would lack something: what, as faded outlines
+function showNeeds(g: HTMLElement, at: number): void {
+  const lacks = lacksAt(at);
+  if (!lacks.length || g.classList.contains('ch-needs')) return;
+  g.classList.add('ch-needs');
+  g.append(...needOutlines(lacks));
+  createIcons({ icons, root: g });
+}
+function unshowNeeds(g: HTMLElement): void {
+  if (!g.classList.contains('ch-needs')) return;
+  g.classList.remove('ch-needs');
+  for (const o of g.querySelectorAll('.ch-ghost-need')) o.remove();
+}
+
+// The card dragged dropped into gap `at`
+export function dropAt(at: number): void {
+  const d = dragging;
+  const why = gapProblem(at);
+  endDrag();
+  if (!d || why) return;
+  if (d.kind === 'card') sendToR('chain_add', { card: d.card, at: at + 1 });
+  else if (d.kind === 'preset') sendToR('chain_add', { preset: d.id, at: at + 1 });
+  else if (d.kind === 'move') {
+    const from = chain?.cards.findIndex(c => c.id === d.id) ?? -1;
+    if (from < 0 || at === from || at === from + 1) return;
+    sendToR('chain_move', { id: d.id, to: at < from ? at + 1 : at });
+  }
 }
 
 function statusText(c: Card): string {
@@ -419,7 +501,7 @@ function takesText(c: Card, p: Param): string {
 const stepLabels = (c: Card) =>
   ((c.params.find(p => p.type === 'steps')?.value ?? []) as unknown as StepInst[]).map(st => st.label);
 
-function cardEl(c: Card, h: ChainHelpers): HTMLElement {
+export function cardEl(c: Card, h: ChainHelpers): HTMLElement {
   const hd = el('div', 'an-step-hd ch-hd');
   const box = cardBox(c, 'an-step', hd);
   if (!expanded.has(c.id)) box.classList.add('an-collapsed');
@@ -451,6 +533,8 @@ function cardDetail(c: Card, h: ChainHelpers): HTMLElement[] {
   const sub = c.status === 'error' || c.status === 'blocked' ? c.message
     : c.status === 'running' ? '' : c.message;
   if (sub) out.push(el('div', c.status === 'error' ? 'an-error ch-sub' : 'an-summary ch-sub', sub));
+  const fix = needsFix(c);
+  if (fix) out.push(fix);
   if (c.offer && c.status === 'done') {
     const row = el('div', 'ch-offer');
     for (const col of c.columns) row.append(colorButton(col));
@@ -472,6 +556,84 @@ function cardDetail(c: Card, h: ChainHelpers): HTMLElement[] {
   for (const t of c.tables) body.append(h.tableBlock(`chain/${c.id}`, t));
   out.push(body);
   return out;
+}
+
+// A card waiting for what it needs: add the card that makes it above, or move
+// under the card below that does
+function needsFix(c: Card): HTMLElement | null {
+  if (c.status !== 'blocked' || !c.needs?.length || !chain) return null;
+  const i = chain.cards.findIndex(x => x.id === c.id);
+  const row = el('div', 'ch-fix');
+  for (const n of c.needs) {
+    const b = n.below ? chain.cards.findIndex(x => x.id === n.below) : -1;
+    if (b > i) {
+      row.append(fixButton('arrow-down-to-line', `move under ${chain.cards[b].label}`,
+        `${chain.cards[b].label} below makes ${needLabel(n)}`,
+        () => sendToR('chain_move', { id: c.id, to: b + 1 })));
+      continue;
+    }
+    const from = providers(n);
+    for (const p of from.slice(0, 2)) row.append(fixButton('plus', `add ${p.label} above`,
+      `${p.label} makes ${needLabel(n)}`, () => sendToR('chain_add', { card: p.id, at: i + 1 })));
+    if (!from.length) row.append(el('span', 'ch-fix-none', `${needLabel(n)}: not in this object`));
+  }
+  return row.childElementCount ? row : null;
+}
+function fixButton(ic: string, text: string, title: string, on: () => void): HTMLButtonElement {
+  const b = el('button', 'an-btn ch-fix-btn') as HTMLButtonElement;
+  b.title = title;
+  b.append(icon(ic), document.createTextNode(text));
+  b.disabled = !isConnected();
+  b.addEventListener('click', e => { e.stopPropagation(); on(); });
+  return b;
+}
+
+// The Inputs card, at the head of the spine: what the workflow reads from the
+// object, and what it waits for
+const inputLabel = (x: Input) => `${kindLabel(x.kind)}${x.name ? ` '${x.name}'` : ''}`;
+const usedBy = (x: Input) => x.used_by.map(id => chain?.cards.find(c => c.id === id)?.label ?? id).join(', ');
+function inputsTitle(): string {
+  const xs = chain?.inputs ?? [];
+  return xs.length ? ['from the object:', ...xs.map(x =>
+    `${inputLabel(x)}${x.filled ? '' : ' (not in this object)'}: ${usedBy(x)}`)].join('\n')
+    : 'the workflow reads nothing from the object yet';
+}
+export function inputsEl(): HTMLElement {
+  const box = el('div', 'ch-inputs');
+  box.dataset.card = 'inputs';
+  const hd = el('div', 'ch-inputs-hd');
+  hd.append(icon('database'), el('span', 'ch-inputs-title', 'From the object'));
+  box.append(hd);
+  const xs = chain?.inputs ?? [];
+  if (!xs.length) box.append(el('div', 'ch-inputs-none', 'the cards below read nothing from it yet'));
+  for (const x of xs) {
+    const r = el('div', 'ch-input' + (x.filled ? '' : ' ch-input-missing'));
+    r.dataset.kind = x.kind;
+    r.title = x.filled ? `read by ${usedBy(x)}` : `not in this object: ${usedBy(x)} wait for it`;
+    r.append(el('span', 'ch-input-what', kindLabel(x.kind)), el('span', 'ch-input-name', x.filled ? x.name || 'any' : 'missing'),
+      el('span', 'ch-input-by', usedBy(x)));
+    box.append(r);
+  }
+  return box;
+}
+function inputsLine(): HTMLElement {
+  const box = el('div', 'ch-inputs ch-inputs-line');
+  box.dataset.card = 'inputs';
+  box.title = inputsTitle();
+  box.append(icon('database'));
+  const xs = chain?.inputs ?? [];
+  if (!xs.length) box.append(el('span', 'ch-inputs-none', 'from the object: nothing yet'));
+  for (const x of xs) box.append(chip(x.name || kindLabel(x.kind), x.filled ? 'ch-chip-input' : 'ch-chip-missing',
+    inputLabel(x)));
+  return box;
+}
+function inputsGlyph(): HTMLElement {
+  const g = el('div', 'ch-glyph ch-glyph-inputs');
+  g.dataset.card = 'inputs';
+  g.title = inputsTitle();
+  g.append(icon('database'));
+  if ((chain?.inputs ?? []).some(x => !x.filled)) g.classList.add('ch-input-missing');
+  return g;
 }
 
 function progressBar(): HTMLElement {
@@ -531,6 +693,7 @@ function glyphEl(c: Card): HTMLElement {
   ].join('\n');
   box.addEventListener('click', () => {
     expanded.add(c.id);
+    if (spaceOpen()) { focusCard(c.id); refresh(); return; }
     reveal = c.id;
     actions.setCardsLayout('compact');
   });
@@ -540,11 +703,11 @@ function glyphEl(c: Card): HTMLElement {
 // The cards whose items the card under the pointer reads
 function markSources(): void {
   const from = new Set(chain?.cards.find(x => x.id === hover)?.reads_from ?? []);
-  for (const b of listEl?.querySelectorAll<HTMLElement>('.ch-card') ?? [])
+  for (const b of document.querySelectorAll<HTMLElement>('.ch-card'))
     b.classList.toggle('ch-source', from.has(b.dataset.card ?? ''));
 }
 
-function runAllButton(text: boolean): HTMLButtonElement {
+export function runAllButton(text: boolean): HTMLButtonElement {
   const all = el('button', 'an-btn an-run') as HTMLButtonElement;
   all.title = 'run every stale card';
   all.append(icon('play'));
@@ -554,7 +717,7 @@ function runAllButton(text: boolean): HTMLButtonElement {
   all.addEventListener('click', () => sendToR('chain_run', {}));
   return all;
 }
-function stopButton(): HTMLButtonElement {
+export function stopButton(): HTMLButtonElement {
   const stop = el('button', 'an-btn') as HTMLButtonElement;
   stop.title = 'stop the running card and the cards waiting to run';
   stop.append(icon('square'));
@@ -562,7 +725,7 @@ function stopButton(): HTMLButtonElement {
   stop.addEventListener('click', () => sendToR('chain_cancel', {}));
   return stop;
 }
-function libButton(text: boolean): HTMLButtonElement {
+export function libButton(text: boolean): HTMLButtonElement {
   const b = el('button', 'an-btn ch-libbtn' + (libOpen ? ' active' : '')) as HTMLButtonElement;
   b.title = libOpen ? 'hide the card library' : 'show the card library: drag cards into the chain';
   if (text) b.append(document.createTextNode('cards'));
@@ -585,9 +748,10 @@ function layoutSwitch(): HTMLElement {
 }
 
 // The spine: a gap before each card and after the last, which take dragged cards
-function spine(cls: string, card: (c: Card) => HTMLElement, emptyText: string): HTMLElement {
+export function spine(cls: string, card: (c: Card) => HTMLElement, emptyText: string, scroll = true,
+  head: HTMLElement | null = null): HTMLElement {
   const list = el('div', `ch-list ${cls}`);
-  listEl = list;
+  if (head) list.append(head);
   if (!chain?.cards.length) {
     const empty = gap(0, true);
     empty.classList.add('ch-empty');
@@ -599,7 +763,7 @@ function spine(cls: string, card: (c: Card) => HTMLElement, emptyText: string): 
     list.append(gap(chain.cards.length, true));
   }
   if (dragging) markGaps();
-  if (reveal) {
+  if (reveal && scroll) {
     const id = reveal;
     reveal = null;
     requestAnimationFrame(() =>
@@ -608,53 +772,71 @@ function spine(cls: string, card: (c: Card) => HTMLElement, emptyText: string): 
   return list;
 }
 
+function expandButton(): HTMLButtonElement {
+  const b = el('button', 'an-btn ch-expand') as HTMLButtonElement;
+  b.title = 'open the cards in a space over the views';
+  b.append(icon('maximize-2'));
+  b.addEventListener('click', () => { openSpace(); refresh(); });
+  return b;
+}
+
 const openChain = () => { if (!opened && isConnected()) { opened = true; sendToR('chain_open', {}); } };
 
 // The Cards view, for the Analysis panel: in symbols, all the panel shows
 export function chainView(h: ChainHelpers): HTMLElement {
+  helpers = h;
+  if (spaceOpen()) renderSpace(h);
   const layout = store.getState().cardsLayout;
-  if (layout === 'symbols') return symbolView();
+  if (layout === 'symbols' || spaceOpen()) return symbolView();
   const root = el('div', 'ch-root');
   anchor = root;
   openChain();
   const bar = el('div', 'an-settings ch-bar');
   bar.append(el('span', 'an-region', chain?.busy ? 'running\u2026' : 'changes wait for Run'),
-    runAllButton(true), stopButton(), libButton(true), layoutSwitch());
+    runAllButton(true), stopButton(), libButton(true), layoutSwitch(), expandButton());
   root.append(bar);
   if (!chain?.ready) {
     root.append(el('div', 'panel-note', chain ? 'setting up the worker\u2026' : 'waiting for R\u2026'));
-    listEl = null;
     return root;
   }
   const strip = variablesStrip();
   if (strip) root.append(strip);
   root.append(layout === 'compact'
-    ? spine('ch-compact', c => lineEl(c, h), 'drag cards or a preset here from the card library')
-    : spine('', c => cardEl(c, h), 'drag cards or a preset here from the card library'));
+    ? spine('ch-compact', c => lineEl(c, h), 'drag cards or a preset here from the card library', true, inputsLine())
+    : spine('', c => cardEl(c, h), 'drag cards or a preset here from the card library', true, inputsEl()));
   return root;
 }
 
-// The narrow tray: back to lines, run, stop, the library, then the glyphs
+// The narrow tray: back to lines (or, with the space open, close it), run,
+// stop, the library, then the glyphs
 function symbolView(): HTMLElement {
   const root = el('div', 'ch-root ch-symbols');
   anchor = root;
   openChain();
   const tools = el('div', 'ch-sym-tools');
-  const wide = el('button', 'an-btn') as HTMLButtonElement;
-  wide.title = 'show the cards as lines';
-  wide.dataset.layout = 'compact';
-  wide.append(icon('panel-left-open'));
-  wide.addEventListener('click', () => actions.setCardsLayout('compact'));
-  tools.append(wide, runAllButton(false), stopButton(), libButton(false));
+  if (spaceOpen()) {
+    const shut = el('button', 'an-btn ch-unexpand') as HTMLButtonElement;
+    shut.title = 'close the space';
+    shut.append(icon('minimize-2'));
+    shut.addEventListener('click', () => { closeSpace(); refresh(); });
+    tools.append(shut);
+  } else {
+    const wide = el('button', 'an-btn') as HTMLButtonElement;
+    wide.title = 'show the cards as lines';
+    wide.dataset.layout = 'compact';
+    wide.append(icon('panel-left-open'));
+    wide.addEventListener('click', () => actions.setCardsLayout('compact'));
+    tools.append(wide, expandButton());
+  }
+  tools.append(runAllButton(false), stopButton(), libButton(false));
   root.append(tools);
   if (!chain?.ready) {
     const wait = el('div', 'ch-sym-wait', '\u2026');
     wait.title = chain ? 'setting up the worker' : 'waiting for R';
     root.append(wait);
-    listEl = null;
     return root;
   }
-  root.append(spine('ch-sym-list', glyphEl, ''));
+  root.append(spine('ch-sym-list', glyphEl, '', true, inputsGlyph()));
   return root;
 }
 

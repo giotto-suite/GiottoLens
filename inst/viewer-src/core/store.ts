@@ -37,6 +37,9 @@ import type { Theme } from '../ui/theme.ts';
 export type Mode = 'pan' | 'ruler' | 'txlasso' | 'poly' | 'rect' | 'freehand' | 'lasso' | 'brush' | 'landmark';
 export type Combine = 'or' | 'and';
 export type CardsLayout = 'cards' | 'compact' | 'symbols';
+// The cards' space (panels/chain-space.ts): its camera (screen = world * k +
+// [x, y]) and where the spine is, in world px
+export interface CardsSpace { x: number; y: number; k: number; spine: [number, number] }
 
 export interface Annotation {
   id: string;
@@ -78,6 +81,7 @@ export interface Config {
   drawer: string | null;        // the panel open in the left tray (panels/drawer.ts, adr/0032); null: closed
   drawerWidth: number | null;   // px, the left tray as dragged; null: DRAWER_WIDTH
   cardsLayout: CardsLayout;     // the Analysis panel's cards (panels/chain.ts): in full, a line each, or glyphs in a narrow tray
+  cardsSpace: CardsSpace | null;   // the cards' space as panned and zoomed; null: fitted when opened
   layerSections: Record<string, boolean>;   // the layers panel's sections opened or closed by hand (panels/layers.ts)
   registration: Registration | null;  // an image being registered (data/registration.ts)
   view: SavedView | null;       // the camera; null: fitted to the data
@@ -136,6 +140,7 @@ export const initialConfig = (): Config => ({
   drawer: null,
   drawerWidth: null,
   cardsLayout: 'cards',
+  cardsSpace: null,
   layerSections: {},
   registration: null,
   view: null,
@@ -343,6 +348,7 @@ export const actions = {
   setDrawer(id: string | null) { set({ drawer: id }); },
   setDrawerWidth(width: number | null) { set({ drawerWidth: width }); },
   setCardsLayout(layout: CardsLayout) { set({ cardsLayout: layout }); },
+  setCardsSpace(space: CardsSpace | null) { set({ cardsSpace: space }); },
   setLayerSection(id: string, open: boolean) {
     if (get().layerSections[id] !== open) set(s => ({ layerSections: { ...s.layerSections, [id]: open } }));
   },

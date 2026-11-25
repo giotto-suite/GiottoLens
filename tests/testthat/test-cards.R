@@ -256,14 +256,24 @@ test_that("a card reading what nothing above makes is blocked until moved", {
     r <- lens_chain_local()
     ch <- r$ch
     ch$add("cluster")
+    # On a small panel PCA reads all features unless asked for the HVFs
     ch$add("pca")
+    fu <- Filter(function(q) q$id == "feats_to_use", ch$state()$cards[[2L]]$params)[[1L]]
+    expect_identical(fu$value, "all")
+    ch$set("pca", feats_to_use = "hvf")
     ch$add("nn_network")
     d <- ch$cards()
     expect_identical(d$status, rep("blocked", 3L))
     expect_match(d$message[[1L]], "needs a nearest network above it")
     # An object card that cannot run blocks the cards below
     expect_match(d$message[[2L]], "'cluster' above cannot run")
-    expect_match(d$message[[3L]], "'cluster' above cannot run")
+    expect_identical(d$message[[3L]], "'cluster' above cannot run")
+    # Its network is made below it: its place, not an input of the workflow
+    expect_identical(ch$state()$cards[[1L]]$needs[[1L]]$below, "nn_network")
+    # PCA reads raw expression from the object, and waits for HVFs it has not
+    expect_identical(ch$inputs()$kind, c("expression", "feat_meta"))
+    expect_identical(ch$inputs()$filled, c(TRUE, FALSE))
+    expect_identical(ch$inputs()$used_by, c("pca", "pca"))
     expect_true(is.na(ch$keys()[["cluster"]]))
     ch$move("cluster", 3L)
     expect_identical(ch$cards()$id, c("pca", "nn_network", "cluster"))
@@ -365,11 +375,23 @@ test_that("the Cards view takes cards dragged in from the library and runs them"
       })()", encodeString(src, quote = "'"), encodeString(gap, quote = "'")))
     n_cards <- function() length(br$js("window.__giottolens.chain().cards"))
 
-    # Nothing above makes a nearest network: the gap refuses Leiden
+    # Nothing above makes a nearest network: the gap takes Leiden all the same,
+    # which waits for one and offers the card that makes it
     res <- drag("[data-panel=cards] .ch-lib-item[data-card=cluster]", ".ch-gap[data-at='0']")
-    expect_false(res$took)
-    expect_true(res$invalid)
-    expect_identical(n_cards(), 0L)
+    expect_true(res$took)
+    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 1", 30))
+    fix <- ".ch-card[data-card=cluster] .ch-fix-btn"
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.textContent === 'add Nearest network above'", fix), 30))
+    expect_true(browser_wait(br, "window.__giottolens.chain().inputs.some(x => x.kind === 'nn_network' && !x.filled)"))
+    expect_true(browser_wait(br, "document.querySelector('.ch-inputs .ch-input-missing')?.dataset.kind === 'nn_network'"))
+    br$js(sprintf("document.querySelector('%s').click()", fix))
+    ch <- v$chain(open = FALSE)
+    expect_true(pump_until(function() identical(ch$cards()$id, c("nn_network", "cluster")), 10))
+    # The network now waits for a PCA; the cluster card for the network above it
+    expect_identical(ch$inputs()$kind[!ch$inputs()$filled], "pca")
+    ch$remove("cluster")
+    ch$remove("nn_network")
+    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 0", 30))
 
     res <- drag("[data-panel=cards] .ch-lib-item:not([data-card])", ".ch-gap[data-at='0']")
     expect_true(res$took)
@@ -377,16 +399,22 @@ test_that("the Cards view takes cards dragged in from the library and runs them"
     res <- drag("[data-panel=cards] .ch-lib-item[data-card=filter]", ".ch-gap[data-at='0']")
     expect_true(res$took)
     expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 3", 30))
-    ch <- v$chain(open = FALSE)
     expect_identical(ch$cards()$id, c("filter", "spatial_network", "proximity"))
     ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
     ch$set("proximity", number_of_simulations = 50)
     expect_true(browser_wait(br, "!!document.querySelector('.ch-card.ch-result[data-card=proximity] .ch-chip-result')"))
     expect_true(browser_wait(br, "!!document.querySelector('.ch-card[data-card=filter] .ch-chip-cells')"))
 
-    # The proximity card needs the spatial network above it
+    # Moved above the spatial network it needs, the proximity card waits and
+    # offers to go back under it
     res <- drag(".ch-card[data-card=proximity] .ch-hd", ".ch-gap[data-at='0']")
-    expect_false(res$took)
+    expect_true(res$took)
+    expect_true(pump_until(function() identical(ch$cards()$id, c("proximity", "filter", "spatial_network")), 10))
+    fix <- ".ch-card[data-card=proximity] .ch-fix-btn"
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.textContent === 'move under Spatial network'", fix), 30))
+    expect_false("spatial_network" %in% ch$inputs()$kind)
+    br$js(sprintf("document.querySelector('%s').click()", fix))
+    expect_true(pump_until(function() identical(ch$cards()$id, c("filter", "spatial_network", "proximity")), 10))
 
     br$js("document.querySelector('[data-panel=analysis] .ch-bar .an-run').click()")
     expect_true(pump_until(function() !ch$busy() && all(ch$cards()$status == "done"), 120))
@@ -586,7 +614,7 @@ test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dr
     input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 150, y = r[[2]], button = "left", buttons = 1)
     input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 300, y = r[[2]], button = "left", buttons = 1)
     input$dispatchMouseEvent(type = "mouseReleased", x = r[[1]] - 300, y = r[[2]], button = "left", clickCount = 1)
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-glyph').length === 3", 30))
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-glyph:not([data-card=inputs])').length === 3", 30))
     expect_identical(br$js("window.__giottolens.store.getState().cardsLayout"), "symbols")
     expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 48L)
     expect_null(br$js("window.__giottolens.store.getState().drawerWidth"))
@@ -598,5 +626,86 @@ test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dr
     expect_true(browser_wait(br,
         "!!document.querySelector('.ch-line.ch-open[data-card=umap] .an-step-body') && !document.getElementById('drawer').classList.contains('narrow')", 30))
     expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 360L)
+    expect_length(br$errors(), 0L)
+})
+
+test_that("the cards' space opens over the views, pans and zooms, and takes cards dropped beside the spine", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$chain()
+    expect_true(pump_until(function() ch$ready(), 60))
+    ch$add("pca", params = list(feats_to_use = "all"))
+    ch$add("umap")
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
+
+    # The space over the dock; the tray shows the glyphs as its outline
+    br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
+    sp <- "[data-panel=cards-space]"
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 2", sp), 30))
+    expect_true(browser_wait(br, "document.getElementById('drawer').classList.contains('narrow')"))
+    expect_identical(br$js("document.querySelectorAll('[data-panel=analysis] .ch-glyph[data-card]:not([data-card=inputs])').length"), 2L)
+
+    # The wheel pans, with Ctrl it zooms; the camera is saved
+    cam <- function() br$js("window.__giottolens.store.getState().cardsSpace")
+    expect_true(browser_wait(br, "!!window.__giottolens.store.getState().cardsSpace", 10))
+    y0 <- cam()$y
+    wheel <- function(dy, ctrl = FALSE) br$js(sprintf("document.querySelector('%s').dispatchEvent(new WheelEvent('wheel',
+        { deltaY: %d, ctrlKey: %s, clientX: 700, clientY: 400, bubbles: true, cancelable: true }))",
+        sp, dy, tolower(ctrl)))
+    wheel(100)
+    expect_true(browser_wait(br, sprintf("window.__giottolens.store.getState().cardsSpace.y === %s", y0 - 100), 10))
+    wheel(-50, ctrl = TRUE)
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().cardsSpace.k > 1.5", 10))
+    br$js(sprintf("document.querySelector('%s .ch-space-fit').click()", sp))
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().cardsSpace.k <= 1", 10))
+
+    # Dragged over the space: the nearest gap, near it only; a gap where the
+    # card would lack something shows what, and takes it all the same
+    br$js(sprintf("document.querySelector('%s .ch-libbtn').click()", sp))
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=cards] .ch-lib-item[data-card=cluster]')"))
+    over <- function(card, where) br$js(sprintf("(() => {
+        const dt = new DataTransfer();
+        const src = document.querySelector('[data-panel=cards] .ch-lib-item[data-card=%s]');
+        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const gaps = document.querySelectorAll('%s .ch-gap');
+          const g = gaps[gaps.length - 1].getBoundingClientRect();
+          const at = %s;
+          const t = document.elementFromPoint(at[0], at[1]);
+          const ev = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true,
+            clientX: at[0], clientY: at[1] });
+          t.dispatchEvent(ev);
+          const res = { took: ev.defaultPrevented, needs: [...document.querySelectorAll('%s .ch-gap.ch-needs')].map(x => x.textContent) };
+          if (res.took) t.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true,
+            clientX: at[0], clientY: at[1] }));
+          else src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+          r(res);
+        })));
+      })()", card, sp, where, sp))
+    far <- over("hvf", "[g.right + 300, g.top + g.height / 2]")
+    expect_false(far$took)
+    expect_identical(length(ch$cards()$id), 2L)
+    res <- over("cluster", "[g.left + g.width / 2, g.top + g.height / 2]")
+    expect_true(res$took)
+    expect_match(res$needs[[1L]], "after Nearest network", fixed = TRUE)
+    expect_true(pump_until(function() identical(ch$cards()$id, c("pca", "umap", "cluster")), 10))
+    res <- over("hvf", "[g.right + 30, g.top + g.height / 2]")
+    expect_true(res$took)
+    expect_true(pump_until(function() identical(ch$cards()$id, c("pca", "umap", "cluster", "hvf")), 10))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 4", sp), 30))
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-inputs .ch-input-missing')", sp)))
+
+    # Escape closes it; it opens again where it was
+    k <- cam()$k
+    br$js("document.body.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+    expect_true(browser_wait(br, sprintf("!document.querySelector('%s') && !document.getElementById('drawer').classList.contains('narrow')", sp)))
+    br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-card')", sp)))
+    expect_identical(cam()$k, k)
     expect_length(br$errors(), 0L)
 })

@@ -329,6 +329,71 @@
     .ch-sym-list .ch-gap { width: 26px; height: 6px; }
     .ch-dragging .ch-sym-list .ch-gap { height: 14px; }
     .ch-sym-list .ch-empty { width: 28px; height: 60px; padding: 0; }
+    /* What a dragged card needs above it: faded outlines in its drag image, and
+       in a gap that refuses it */
+    .ch-ghost { position: fixed; left: -10000px; top: 0; width: 280px; font-size: 11px; color: var(--fg-1); }
+    .ch-ghost-card, .ch-ghost-need { display: flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 4px; }
+    .ch-ghost-card { border: 1px solid var(--accent); background: var(--bg-1); }
+    .ch-ghost-card .ch-ghost-label { font-weight: 600; }
+    .ch-ghost-need { margin-bottom: 3px; border: 1px dashed var(--fg-4); color: var(--fg-3); background: transparent; opacity: 0.75; }
+    .ch-ghost-what { margin-left: auto; font-size: 10px; color: var(--fg-4); white-space: nowrap; }
+    .ch-ghost-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ch-ghost-need svg.ch-kind { color: var(--fg-4); }
+    .ch-dragging .ch-gap.ch-fits { border-color: var(--accent); }
+    .ch-dragging .ch-gap.ch-needs { height: auto; padding: 3px; border-color: #f59e0b; }
+    /* A card waiting for what it needs: what would give it */
+    .ch-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 5px 24px; }
+    .ch-fix-btn { display: inline-flex; align-items: center; gap: 3px; }
+    .ch-fix-btn svg { width: 10px; height: 10px; }
+    .ch-fix-none { color: #fcd34d; font-size: 10px; }
+    :root[data-theme="light"] .ch-fix-none { color: #92400e; }
+    /* The Inputs card: what the workflow reads from the object */
+    .ch-inputs { position: relative; border: 1px solid var(--bg-2); border-left: 3px solid var(--fg-4); border-radius: 4px;
+      background: var(--bg-1); padding: 4px 6px 5px; }
+    .ch-inputs::before { content: ''; position: absolute; left: -16px; top: 8px; width: 8px; height: 8px; border-radius: 2px;
+      background: var(--fg-4); box-shadow: 0 0 0 2px var(--bg-0, var(--bg-1)); }
+    .ch-inputs-hd { display: flex; align-items: center; gap: 5px; margin-bottom: 2px; }
+    .ch-inputs-hd svg, .ch-inputs-line > svg { width: 12px; height: 12px; color: var(--fg-3); flex-shrink: 0; }
+    .ch-inputs-title { font-weight: 600; color: var(--fg-1); }
+    .ch-inputs-none { color: var(--fg-3); font-size: 10px; }
+    .ch-input { display: flex; align-items: baseline; gap: 6px; padding: 1px 0 1px 17px; font-size: 10px; }
+    .ch-input-what { color: var(--fg-2); white-space: nowrap; }
+    .ch-input-name { font-family: monospace; color: var(--fg-1); }
+    .ch-input-by { flex: 1; min-width: 0; text-align: right; color: var(--fg-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ch-input-missing .ch-input-name { color: #fcd34d; }
+    :root[data-theme="light"] .ch-input-missing .ch-input-name { color: #92400e; }
+    .ch-inputs-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 5px; }
+    .ch-chip-input { font-family: monospace; color: var(--fg-2); }
+    .ch-chip-missing { font-family: monospace; color: #fcd34d; border-color: #b45309; border-style: dashed; }
+    :root[data-theme="light"] .ch-chip-missing { color: #92400e; border-color: #f59e0b; }
+    .ch-glyph.ch-glyph-inputs { border-radius: 4px; border-color: var(--fg-4); }
+    .ch-glyph-inputs svg { width: 13px; height: 13px; color: var(--fg-2); }
+    .ch-glyph.ch-input-missing { border-color: #f59e0b; border-style: dashed; }
+    .ch-sym-list .ch-inputs::before, .ch-glyph-inputs::before { display: none; }
+    .ch-gap .ch-ghost-need { pointer-events: none; margin: 0; }
+    .ch-gap .ch-ghost-need + .ch-ghost-need { margin-top: 3px; }
+    /* The cards' space (panels/chain-space.ts): over the dock, panned and zoomed */
+    .ch-space { position: absolute; inset: 0; z-index: 40; overflow: hidden; background-color: var(--bg-0);
+      background-image: radial-gradient(circle, var(--bg-3) 1px, transparent 1.2px); cursor: grab;
+      color: var(--fg-1); font-size: 11px; }
+    .ch-space.ch-panning { cursor: grabbing; }
+    .ch-space-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+    .ch-space-bar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 4px;
+      pointer-events: none; z-index: 1; }
+    .ch-space-bar > * { pointer-events: auto; }
+    .ch-space-bar .an-btn { display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px; }
+    .ch-space-bar .an-btn svg { width: 11px; height: 11px; }
+    .ch-space-title { margin-right: 6px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-2); }
+    .ch-space-fill { flex: 1; pointer-events: none; }
+    .ch-space-zoom { min-width: 36px; text-align: center; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+    .ch-spine-node { position: absolute; width: 340px; cursor: default; }
+    .ch-node-hd { display: flex; align-items: center; gap: 5px; padding: 4px 6px; margin-bottom: 6px; border: 1px solid var(--bg-2);
+      border-radius: 4px; background: var(--bg-1); color: var(--fg-3); cursor: move; user-select: none; touch-action: none; }
+    .ch-node-hd svg { width: 12px; height: 12px; }
+    .ch-node-title { flex: 1; font-weight: 600; color: var(--fg-1); }
+    .ch-space-list .ch-card { background: var(--bg-1); }
+    .ch-card.ch-focus { animation: ch-focus 1.2s ease-out; }
+    @keyframes ch-focus { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
     .an-tabs { display: flex; gap: 2px; margin-bottom: 6px; border-bottom: 1px solid var(--bg-2); }
     .an-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 8px 4px;
       background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-2); font-size: 11px; cursor: pointer; }

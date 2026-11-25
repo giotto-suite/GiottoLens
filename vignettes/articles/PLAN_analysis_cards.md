@@ -12,14 +12,14 @@ tests `tests/testthat/test-cards.R`):
   object on. Keys follow what a card reads (declared `reads`/`writes`); a card whose reads did not
   change is put on the new object (`.cw_put()`) instead of rerun. Runs as viewer jobs or in-process.
 - **Cards view + kinds + methods** (`9ec38b7`): Analysis panel tab "cards (experimental)", library
-  flyout, drag into gaps (refused where what the card reads is not made above it). Each card has a
+  flyout, drag into gaps (since 2b, every gap takes every card; see below). Each card has a
   **kind** (Giotto verb family: filter, process, reduce, network, cluster, analyze, decide) that
   sets its viewer behaviour (filter pass column + "colour by"; cluster column coloured on run), and
   where the verb works several ways a **method** menu built from dispatch (`.cw_dispatch()`:
   offered when the generic has a method for that param class on the object's expression class,
   not the catch-all; on disk not an `ANY`-class method either). Fields come from the param class
   (`.class_fields()`). Process card holds steps (Normalize / Scale / Threshold), each with methods.
-- **Variables — uncommitted**: variable items, `$bind(id, param, var)`, value-based keys, code that
+- **Variables** (`9d1a005`): variable items, `$bind(id, param, var)`, value-based keys, code that
   names the variable, the variables strip, and a `Set value` card (kind decide). The engine part
   carries over; the `Set value` card and the bind menus are replaced below.
 
@@ -66,7 +66,7 @@ GiottoDisk `dev`.
      dots beside a glyph; hover shows name, method, values.
    - Chosen by tray width or a toggle (saved with the config); the current full card list stays as
      the detailed state until phase 2 replaces it.
-   - **Done (uncommitted)**: store `cardsLayout` (`cards` / `compact` / `symbols`, saved with
+   - **Done** (`9d1a005`): store `cardsLayout` (`cards` / `compact` / `symbols`, saved with
      the config), a three-way switch in the Cards bar. Compact lines carry the variables a card
      takes as badges (all lit until phase 3 brings overrides) and open in place. Symbols put
      the Analysis panel in a 48 px strip (`ctx.setNarrow()` in `panels/drawer.ts`): back to
@@ -79,6 +79,26 @@ GiottoDisk `dev`.
 2. **Expanded draw space.** An expand arrow on the Analysis tray opens a space over the dock (as
    a module maximizes a view); the spine laid out in it; pan and zoom; the card library flyout
    drags into it. Node positions saved with the config / Lens save; R never sees them.
+   - **Done (uncommitted)**: `panels/chain-space.ts`, a layer in `#dock`. The spine is one node,
+     moved by its head; wheel pans, Ctrl/Cmd+wheel zooms at the pointer, a drag on the
+     background or the middle button pans, fit and zoom buttons, Escape closes. Store
+     `cardsSpace` (camera, spine position). While open, the tray shows the glyphs as its
+     outline; a glyph brings its card into view. A drag over the space drops into the nearest
+     gap within 80 px.
+2b. **Soft placement and the Inputs card** (2026-11-24, done, uncommitted). Strict refusal did
+   not fit objects already partly worked, templates, or workflows continuing from another.
+   - Every gap takes every card. During a drag, gaps where the card has what it reads light
+     up; over the others, faded outlines name the cards it would need above it ("after
+     Nearest network"), as does the drag image. A card placed without what it reads waits
+     (blocked) and offers "add Nearest network above", or "move under Spatial network" when a
+     card below makes it (`needs`, with `below`, per card in `state()`).
+   - The Inputs card heads the spine: what the workflow reads from the object, and what its
+     cards need that nothing makes and the object does not have (`$inputs()`, `inputs` in
+     `state()`), worked out from the cards. A card under a blocked card does not list what
+     that card would make. In phase 6 a continued workflow fills it from its parent's outputs.
+   - PCA defaults to all features at or below 2,000 (`.pca_hvf_above`, the HVF card's
+     `n_top_feats`), HVFs above: a card's `defaults(info)` sets values from the object
+     (`info$n_feats` from `.cw_init()`). Steps mode still defaults to HVFs.
 3. **Value nodes, wires, used/overridden.** Engine: a wire is an edge
    `(node output) -> (card, param)` with an `override` flag; a value node's type is taken from
    the first port it is wired to. Page: ports on parameter rows (and gathered on a collapsed
