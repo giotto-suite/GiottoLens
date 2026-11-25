@@ -698,12 +698,25 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
     ch$add("umap")
     expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
 
-    # The space over the dock; the tray shows the glyphs as its outline
+    # The space over the dock; the tray is the card library
     br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
     sp <- "[data-panel=cards-space]"
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 2", sp), 30))
-    expect_true(browser_wait(br, "document.getElementById('drawer').classList.contains('narrow')"))
-    expect_identical(br$js("document.querySelectorAll('[data-panel=analysis] .ch-glyph[data-card]:not([data-card=inputs])').length"), 2L)
+    lib <- "[data-panel=analysis] .ch-libtray"
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-lib-item[data-card=cluster]')", lib)))
+    expect_false(br$js("document.getElementById('drawer').classList.contains('narrow')"))
+
+    # Its sections close by their heading, kept with the config; the rail opens
+    # one and brings it to the top
+    br$js(sprintf("document.querySelector('%s .ch-lib-sec[data-sec=cluster] .ch-lib-h').click()", lib))
+    expect_true(browser_wait(br, sprintf("!document.querySelector('%s .ch-lib-item[data-card=cluster]')", lib)))
+    expect_identical(unlist(br$js("window.__giottolens.store.getState().cardsLibClosed")), "cluster")
+    br$js(sprintf("document.querySelector('%s .ch-lib-railbtn[data-sec=cluster]').click()", lib))
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-lib-item[data-card=cluster]')", lib)))
+    expect_length(br$js("window.__giottolens.store.getState().cardsLibClosed"), 0L)
+    expect_true(browser_wait(br, sprintf("(() => { const l = document.querySelector('%s .ch-lib-list');
+        const s = l.querySelector('.ch-lib-sec[data-sec=cluster]'); return Math.abs(l.scrollTop - s.offsetTop) < 2; })()", lib)))
+    expect_true(br$js(sprintf("document.querySelector('%s .ch-lib-railbtn[data-sec=cluster]').classList.contains('active')", lib)))
 
     # The wheel pans, with Ctrl it zooms; the camera is saved
     cam <- function() br$js("window.__giottolens.store.getState().cardsSpace")
@@ -721,8 +734,6 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
 
     # Dragged over the space: the nearest gap, near it only; a gap where the
     # card would lack something shows what, and takes it all the same
-    br$js(sprintf("document.querySelector('%s .ch-libbtn').click()", sp))
-    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=cards] .ch-lib-item[data-card=cluster]')"))
     over <- function(card, where) br$js(sprintf("(() => {
         const dt = new DataTransfer();
         const src = document.querySelector('[data-panel=cards] .ch-lib-item[data-card=%s]');

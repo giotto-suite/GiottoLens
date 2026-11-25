@@ -260,8 +260,30 @@
     .ch-libbtn svg { width: 11px; height: 11px; }
     .ch-libbtn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-fg); }
     .ch-lib { width: 260px; }
-    .ch-lib .flyout-body { padding: 6px; gap: 4px; }
-    .ch-lib .ch-lib-search { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
+    .ch-lib .flyout-body { padding: 6px; gap: 4px; min-height: 0; }
+    /* A library view (the flyout's, the tray's): search, a rail of its sections, the sections */
+    .ch-libview { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; }
+    .ch-libtray { height: 100%; padding: 6px; box-sizing: border-box; }
+    .ch-libview .ch-lib-search { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
+    .ch-lib-body { display: flex; gap: 4px; flex: 1; min-height: 0; }
+    .ch-lib-rail { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+    .ch-lib-railbtn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+      border: 1px solid transparent; border-radius: 4px; background: none; color: var(--fg-3); cursor: pointer; }
+    .ch-lib-railbtn:hover { background: var(--bg-2); color: var(--fg-1); }
+    .ch-lib-railbtn.active { border-color: var(--bg-3); background: var(--bg-2); color: var(--fg-0); }
+    .ch-lib-railbtn.ch-closed { opacity: 0.55; }
+    .ch-lib-railbtn svg { width: 13px; height: 13px; }
+    .ch-lib-list { position: relative; flex: 1; min-width: 0; overflow-y: auto; }
+    /* Room below the last section, so the rail can bring any section to the top */
+    .ch-lib-list::after { content: ''; display: block; height: calc(100% - 60px); }
+    .ch-lib-sec { margin-bottom: 4px; }
+    button.ch-lib-h { width: 100%; padding: 2px 0; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    button.ch-lib-h:disabled { cursor: default; }
+    .ch-lib-h svg { width: 11px; height: 11px; }
+    .ch-lib-chev { transition: transform 0.1s; }
+    .ch-closed .ch-lib-chev { transform: rotate(-90deg); }
+    .ch-lib-htitle { flex: 1; }
+    .ch-lib-count { color: var(--fg-4); font-variant-numeric: tabular-nums; }
     .ch-bar .an-btn { display: inline-flex; align-items: center; gap: 3px; }
     .ch-bar .an-btn svg { width: 10px; height: 10px; }
     .ch-lib-h { margin: 6px 0 2px; }

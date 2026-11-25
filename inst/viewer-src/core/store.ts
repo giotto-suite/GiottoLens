@@ -86,6 +86,7 @@ export interface Config {
   drawerWidth: number | null;   // px, the left tray as dragged; null: DRAWER_WIDTH
   cardsLayout: CardsLayout;     // the Analysis panel's cards (panels/chain.ts): in full, a line each, or glyphs in a narrow tray
   cardsSpace: CardsSpace | null;   // the cards' space as panned and zoomed; null: fitted when opened
+  cardsLibClosed: string[];     // the card library's sections closed by hand (panels/chain.ts)
   layerSections: Record<string, boolean>;   // the layers panel's sections opened or closed by hand (panels/layers.ts)
   registration: Registration | null;  // an image being registered (data/registration.ts)
   view: SavedView | null;       // the camera; null: fitted to the data
@@ -145,6 +146,7 @@ export const initialConfig = (): Config => ({
   drawerWidth: null,
   cardsLayout: 'cards',
   cardsSpace: null,
+  cardsLibClosed: [],
   layerSections: {},
   registration: null,
   view: null,
@@ -353,6 +355,7 @@ export const actions = {
   setDrawerWidth(width: number | null) { set({ drawerWidth: width }); },
   setCardsLayout(layout: CardsLayout) { set({ cardsLayout: layout }); },
   setCardsSpace(space: CardsSpace | null) { set({ cardsSpace: space }); },
+  setCardsLibClosed(ids: string[]) { set({ cardsLibClosed: ids }); },
   setLayerSection(id: string, open: boolean) {
     if (get().layerSections[id] !== open) set(s => ({ layerSections: { ...s.layerSections, [id]: open } }));
   },

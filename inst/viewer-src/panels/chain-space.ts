@@ -1,7 +1,7 @@
 // The cards' space (experimental): the chain over the views at full size, to
 // pan and zoom, and the room phase 3's value nodes and wires will need.
-// Opened by the Cards view's expand button; the Analysis tray then shows the
-// glyphs as its outline, and a glyph brings its card into view here. The
+// Opened by the Cards view's expand button; the Analysis tray is then the card
+// library. The
 // spine is one node, moved by its head. Cards dragged in drop in its gaps, or
 // beside them into the nearest gap within SNAP. The camera and the spine's
 // place are saved with the config (store `cardsSpace`); R never sees them.
@@ -22,7 +22,7 @@ import { sendToR, isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
 import {
   chainModel, chainHelpers, chainDragging, chainDragKind, cardEl, spine, inputsEl, runAllButton,
-  stopButton, libButton, gapProblem, dropAt, nextNodeName,
+  stopButton, gapProblem, dropAt, nextNodeName, closeLibrary,
 } from './chain.ts';
 import type { ChainHelpers, ValueNode, Wire } from './chain.ts';
 
@@ -56,6 +56,7 @@ export const spaceOpen = (): boolean => !!host;
 export function openSpace(): void {
   const dock = document.getElementById('dock');
   if (host || !dock) return;
+  closeLibrary();   // the tray is the library while the space is open
   host = el('div', 'ch-space');
   host.dataset.panel = 'cards-space';   // a hook for tests
   world = el('div', 'ch-space-world');
@@ -160,7 +161,7 @@ function renderBar(): void {
   };
   zoomLabel = el('span', 'ch-space-zoom');
   bar.replaceChildren(
-    el('span', 'ch-space-title', 'analysis cards'), runAllButton(true), stopButton(), libButton(true),
+    el('span', 'ch-space-title', 'analysis cards'), runAllButton(true), stopButton(),
     el('span', 'ch-space-fill'),
     btn('minus', 'zoom out', () => zoomBy(1 / 1.25)), zoomLabel, btn('plus', 'zoom in', () => zoomBy(1.25)),
     btn('scan', 'fit the workflow in view', fit, 'ch-space-fit'),

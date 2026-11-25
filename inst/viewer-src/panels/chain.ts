@@ -38,8 +38,8 @@
 // tray (panels/drawer.ts), coloured by status, which a click opens as a line.
 // Order, status and what a card takes read the same in all three, and all
 // three take dragged cards. The expand button opens the cards' space over the
-// views (panels/chain-space.ts); while it is open the tray shows the glyphs,
-// as its outline.
+// views (panels/chain-space.ts); while it is open the tray is the card
+// library.
 //
 // R sends the whole chain as `chain_state` after every change; the page
 // sends chain_add / chain_move / chain_remove / chain_set / chain_step_add /
@@ -148,6 +148,7 @@ export function initChain(opts: { refresh: () => void; place: () => void }): voi
   });
   store.subscribe(s => s.drawerWidth, placeLibrary);
   store.subscribe(s => s.cardsLayout, () => { refresh(); requestAnimationFrame(placeLibrary); });
+  store.subscribe(s => s.cardsLibClosed, renderLibrary);
   store.subscribe(s => s.drawer, () => { if (!store.getState().drawer) closeLibrary(); });
   window.addEventListener('resize', placeLibrary);
 }
@@ -823,9 +824,13 @@ const openChain = () => { if (!opened && isConnected()) { opened = true; sendToR
 // The Cards view, for the Analysis panel: in symbols, all the panel shows
 export function chainView(h: ChainHelpers): HTMLElement {
   helpers = h;
-  if (spaceOpen()) renderSpace(h);
+  if (spaceOpen()) {
+    openChain();
+    renderSpace(h);
+    return trayLibrary();
+  }
   const layout = store.getState().cardsLayout;
-  if (layout === 'symbols' || spaceOpen()) return symbolView();
+  if (layout === 'symbols') return symbolView();
   const root = el('div', 'ch-root');
   anchor = root;
   openChain();
@@ -897,57 +902,122 @@ function libItem(text: string, brief: string, drag: Drag, add: (() => void) | nu
   return it;
 }
 
-function renderLibrary(): void {
-  if (!lib || !chain) return;
-  const body = lib.querySelector<HTMLElement>('.flyout-body')!;
-  const focused = document.activeElement;
-  if (focused instanceof HTMLInputElement && body.contains(focused)) {
-    fillLibrary(body.querySelector<HTMLElement>('.ch-lib-list')!);
-    return;
-  }
-  body.replaceChildren();
+// A library view: search, a rail of its sections' glyphs, and the sections,
+// each closed or opened by its heading (store `cardsLibClosed`); a glyph of
+// the rail opens its section and scrolls to it. The flyout and the tray (while
+// the cards' space is open) each keep one, refilled in place, so the search
+// box keeps its focus.
+interface LibView { root: HTMLElement; search: HTMLInputElement; rail: HTMLElement; list: HTMLElement }
+interface Section { id: string; title: string; ic: string; items: HTMLElement[] }
+let flyView: LibView | null = null;
+let trayView: LibView | null = null;
+
+function libView(): LibView {
+  const root = el('div', 'ch-libview');
+  root.dataset.panel = 'cards';   // a hook for tests
   const search = el('input', 'an-sel ch-lib-search') as HTMLInputElement;
   search.type = 'text'; search.placeholder = 'search cards'; search.spellcheck = false;
   search.value = libFilter;
-  search.addEventListener('input', () => { libFilter = search.value; fillLibrary(listBox); });
-  const listBox = el('div', 'ch-lib-list');
-  body.append(search, listBox);
-  fillLibrary(listBox);
+  search.addEventListener('keydown', e => e.stopPropagation());
+  search.addEventListener('input', () => { libFilter = search.value; renderLibrary(); });
+  const body = el('div', 'ch-lib-body');
+  const rail = el('div', 'ch-lib-rail');
+  const list = el('div', 'ch-lib-list');
+  const v = { root, search, rail, list };
+  list.addEventListener('scroll', () => spy(v));
+  body.append(rail, list);
+  root.append(search, body);
+  return v;
 }
 
-function fillLibrary(box: HTMLElement): void {
+function renderLibrary(): void {
+  if (flyView) fillLibrary(flyView);
+  if (trayView?.root.isConnected) fillLibrary(trayView);
+}
+
+const closedSections = () => store.getState().cardsLibClosed ?? [];
+function setSection(id: string, open: boolean): void {
+  const rest = closedSections().filter(x => x !== id);
+  actions.setCardsLibClosed(open ? rest : [...rest, id]);   // refills through the store
+}
+function scrollToSection(v: LibView, id: string): void {
+  const sec = v.list.querySelector<HTMLElement>(`.ch-lib-sec[data-sec="${CSS.escape(id)}"]`);
+  if (sec) v.list.scrollTop = sec.offsetTop;
+  spy(v);
+}
+// The rail marks the section at the top of the list
+function spy(v: LibView): void {
+  let top: string | null = null;
+  for (const sec of v.list.querySelectorAll<HTMLElement>('.ch-lib-sec'))
+    if (sec.offsetTop <= v.list.scrollTop + 4 || !top) top = sec.dataset.sec ?? null;
+  for (const b of v.rail.querySelectorAll<HTMLElement>('.ch-lib-railbtn'))
+    b.classList.toggle('active', b.dataset.sec === top);
+}
+
+function fillLibrary(v: LibView): void {
   if (!chain) return;
+  if (document.activeElement !== v.search) v.search.value = libFilter;
+  const searching = !!libFilter.trim();
+  const closed = closedSections();
+  const top = v.list.scrollTop;
+  v.list.replaceChildren();
+  v.rail.replaceChildren();
+  for (const sc of librarySections()) {
+    const open = searching || !closed.includes(sc.id);
+    const sec = el('div', 'ch-lib-sec' + (open ? '' : ' ch-closed'));
+    sec.dataset.sec = sc.id;
+    const h = el('button', 'an-cat-h ch-lib-h') as HTMLButtonElement;
+    h.title = open ? `close ${sc.title}` : `open ${sc.title}`;
+    const chev = icon('chevron-down');
+    chev.classList.add('ch-lib-chev');
+    h.append(chev, icon(sc.ic), el('span', 'ch-lib-htitle', sc.title), el('span', 'ch-lib-count', String(sc.items.length)));
+    h.disabled = searching;
+    h.addEventListener('click', () => setSection(sc.id, !open));
+    sec.append(h, ...(open ? sc.items : []));
+    v.list.append(sec);
+    const r = el('button', 'ch-lib-railbtn' + (open ? '' : ' ch-closed')) as HTMLButtonElement;
+    r.dataset.sec = sc.id;
+    r.title = `${sc.title} (${sc.items.length})`;
+    r.append(icon(sc.ic));
+    r.addEventListener('click', () => {
+      if (!open) setSection(sc.id, true);
+      scrollToSection(v, sc.id);
+    });
+    v.rail.append(r);
+  }
+  createIcons({ icons, root: v.root });
+  v.list.scrollTop = top;
+  spy(v);
+}
+
+// The library's sections, with what the search matches: presets, values, a
+// section per kind of card, process steps
+function librarySections(): Section[] {
+  if (!chain) return [];
   const n = chain.cards.length;
   const q = libFilter.trim().toLowerCase();
   const match = (...s: string[]) => !q || s.some(x => x.toLowerCase().includes(q));
-  box.replaceChildren();
+  const out: Section[] = [];
   const presets = chain.presets.filter(p => match(p.label, p.brief));
-  if (presets.length) {
-    box.append(el('div', 'an-cat-h ch-lib-h', 'presets'));
-    for (const p of presets) {
-      const names = p.cards.map(id => libCard(id)?.label ?? id).join(' → ');
-      box.append(libItem(p.label, `${p.brief} ${names}`, { kind: 'preset', id: p.id },
-        () => sendToR('chain_add', { preset: p.id, at: n + 1 }),
-        [chip(`${p.cards.length} cards`, '', names)]));
-    }
-  }
+  out.push({ id: 'presets', title: 'presets', ic: 'layers', items: presets.map(p => {
+    const names = p.cards.map(id => libCard(id)?.label ?? id).join(' \u2192 ');
+    return libItem(p.label, `${p.brief} ${names}`, { kind: 'preset', id: p.id },
+      () => sendToR('chain_add', { preset: p.id, at: n + 1 }),
+      [chip(`${p.cards.length} cards`, '', names)]);
+  }) });
+  const values: HTMLElement[] = [];
   if (match('value', 'node', 'variable')) {
-    const h = el('div', 'an-cat-h ch-lib-h');
-    h.append(icon('variable'), document.createTextNode('values'));
     const it = libItem('Value', 'A named value several cards take through wires, such as the PCs ' +
       'for UMAP and the network. Drop it in the cards\' space and wire it to their parameters.',
       { kind: 'node' }, () => sendToR('chain_node_add', { name: nextNodeName() }), [],
       'add a value node');
     it.dataset.node = 'value';
-    box.append(h, it);
+    values.push(it);
   }
+  out.push({ id: 'values', title: 'values', ic: 'variable', items: values });
   for (const [g, title] of KINDS) {
     const cards = chain.library.filter(c => c.kind === g && match(c.label, c.brief, c.fun));
-    if (!cards.length) continue;
-    const h = el('div', 'an-cat-h ch-lib-h');
-    h.append(kindIcon(g), document.createTextNode(title));
-    box.append(h);
-    for (const c of cards) {
+    out.push({ id: g, title, ic: KIND_ICON[g] ?? 'square', items: cards.map(c => {
       const chips = [
         ...(c.object ? [] : [chip('result', 'ch-chip-result', 'a result card: passes the object on unchanged', 'corner-down-right')]),
         ...(c.changes_cells ? [chip('cells', 'ch-chip-cells', 'can drop cells')] : []),
@@ -961,29 +1031,34 @@ function fillLibrary(box: HTMLElement): void {
       it.title = none ? 'no method of this card works on this object\'s expression'
         : c.requires.length ? `needs ${c.requires.map(r => kindLabel(r.kind) +
         (r.name ? ` '${r.name}'` : '')).join(', ')} above it` : '';
-      box.append(it);
-    }
+      return it;
+    }) });
   }
   // Steps go into a card that takes them: "+" adds to the last such card
   const steps = (chain.steps ?? []).filter(s => match(s.label, s.brief, s.ctor));
-  if (steps.length) {
-    box.append(el('div', 'an-cat-h ch-lib-h', 'process steps'));
-    for (const s of steps) {
-      const host = [...chain.cards].reverse().find(c =>
-        (c.params.find(p => p.type === 'steps') as { accepts?: string[] } | undefined)?.accepts?.includes(s.id));
-      const none = Array.isArray(s.methods) && !s.methods.length;
-      const brief = s.methods?.length ? `${s.brief} Methods: ${s.methods.join(', ')}.` : s.brief;
-      const it = libItem(s.label, brief, { kind: 'step', sub: s.id },
-        host && !none ? () => sendToR('chain_step_add', { id: host.id, sub: s.id }) : null,
-        [chip('step', 'ch-chip-step', `Giotto::${s.ctor}: goes inside a Process expression card`)],
-        host ? `add to the steps of ${host.label} (${host.id})` : 'add a Process expression card first',
-        none);
-      it.dataset.step = s.id;
-      if (none) it.title = 'no method of this step works on this object\'s expression';
-      box.append(it);
-    }
-  }
-  createIcons({ icons, root: box });
+  out.push({ id: 'steps', title: 'process steps', ic: 'list-ordered', items: steps.map(s => {
+    const host = [...chain!.cards].reverse().find(c =>
+      (c.params.find(p => p.type === 'steps') as { accepts?: string[] } | undefined)?.accepts?.includes(s.id));
+    const none = Array.isArray(s.methods) && !s.methods.length;
+    const brief = s.methods?.length ? `${s.brief} Methods: ${s.methods.join(', ')}.` : s.brief;
+    const it = libItem(s.label, brief, { kind: 'step', sub: s.id },
+      host && !none ? () => sendToR('chain_step_add', { id: host.id, sub: s.id }) : null,
+      [chip('step', 'ch-chip-step', `Giotto::${s.ctor}: goes inside a Process expression card`)],
+      host ? `add to the steps of ${host.label} (${host.id})` : 'add a Process expression card first',
+      none);
+    it.dataset.step = s.id;
+    if (none) it.title = 'no method of this step works on this object\'s expression';
+    return it;
+  }) });
+  return out.filter(sc => sc.items.length);
+}
+
+// The tray while the cards' space is open: the library
+function trayLibrary(): HTMLElement {
+  trayView ??= libView();
+  trayView.root.classList.add('ch-libtray');
+  fillLibrary(trayView);
+  return trayView.root;
 }
 
 // Beside the left tray, level with its top, down to the bottom bar
@@ -1006,11 +1081,12 @@ function openLibrary(): void {
   x.addEventListener('click', () => { closeLibrary(); refresh(); });
   head.append(el('span', 'flyout-title', 'card library'), x);
   const body = el('div', 'flyout-body');
-  body.dataset.panel = 'cards';   // a hook for tests
+  flyView = libView();
+  body.append(flyView.root);
   lib.append(head, body);
   document.body.append(lib);
   placeLibrary();
-  renderLibrary();
+  fillLibrary(flyView);
 }
 
 export function closeLibrary(): void {
@@ -1018,6 +1094,7 @@ export function closeLibrary(): void {
   libOpen = false;
   lib?.remove();
   lib = null;
+  flyView = null;
 }
 
 // For tests and the browser console

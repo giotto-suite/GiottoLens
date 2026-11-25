@@ -767,13 +767,17 @@ export function createAnalysisPanel(body, ctx) {
     if (chainDragging()) return;
     if (takeShowWanted()) mode = 'cards';
     if (mode !== 'cards') closeSpace();
-    // The cards as glyphs fill a narrow tray: no header or tabs. So they do
-    // while the cards' space is open, as its outline
-    const narrow = mode === 'cards' && (store.getState().cardsLayout === 'symbols' || spaceOpen());
+    // The cards as glyphs fill a narrow tray, and the card library the tray
+    // while the cards' space is open: no header or tabs
+    const space = mode === 'cards' && spaceOpen();
+    const narrow = mode === 'cards' && !space && store.getState().cardsLayout === 'symbols';
     ctx?.setNarrow?.(narrow);
-    if (narrow) {
-      root.replaceChildren(chainView({ paramsBlock, tableBlock, refresh }));
+    if (narrow || space) {
+      const view = chainView({ paramsBlock, tableBlock, refresh });
+      // The library is kept across renders: its search box keeps its focus
+      if (root.firstChild !== view || root.childNodes.length !== 1) root.replaceChildren(view);
       createIcons({ icons, root });
+      if (space) ctx?.setTitle?.('card library');
       return;
     }
     // Keep the focused label box while typing
