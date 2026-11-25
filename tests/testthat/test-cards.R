@@ -698,13 +698,21 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
     ch$add("umap")
     expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
 
-    # The space over the dock; the tray is the card library
+    # The space, a module over the dock and the controls' tray, the card
+    # library in the tray's place; the Analysis tray shows the glyphs
     br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
     sp <- "[data-panel=cards-space]"
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 2", sp), 30))
-    lib <- "[data-panel=analysis] .ch-libtray"
+    lib <- ".ch-space-side .ch-libside"
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-lib-item[data-card=cluster]')", lib)))
-    expect_false(br$js("document.getElementById('drawer').classList.contains('narrow')"))
+    # Lined up with the dock at once, as the Analysis tray narrows: nothing
+    # moves under a click a frame later
+    expect_true(br$js("(() => { const s = document.querySelector('.ch-space-frame').getBoundingClientRect();
+        const d = document.getElementById('dock').getBoundingClientRect();
+        const t = document.getElementById('tray').getBoundingClientRect();
+        return Math.abs(s.left - d.left) < 1 && s.right >= t.right - 1; })()"))
+    expect_true(browser_wait(br, "document.getElementById('drawer').classList.contains('narrow')"))
+    expect_identical(br$js("document.querySelectorAll('[data-panel=analysis] .ch-glyph[data-card]:not([data-card=inputs])').length"), 2L)
 
     # Its sections close by their heading, kept with the config; the rail opens
     # one and brings it to the top

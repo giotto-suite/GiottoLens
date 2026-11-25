@@ -1,7 +1,9 @@
 // The cards' space (experimental): the chain over the views at full size, to
 // pan and zoom, and the room phase 3's value nodes and wires will need.
-// Opened by the Cards view's expand button; the Analysis tray is then the card
-// library. The
+// Opened by the Cards view's expand button, it is a module of its own: it
+// takes the dock's place and the controls' tray's, where the card library is
+// (its sections' rail on its left, as the tray's), and the Analysis tray shows
+// the glyphs as its outline; a glyph brings its card into view here. The
 // spine is one node, moved by its head. Cards dragged in drop in its gaps, or
 // beside them into the nearest gap within SNAP. The camera and the spine's
 // place are saved with the config (store `cardsSpace`); R never sees them.
@@ -17,12 +19,14 @@
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { CardsSpace } from '../core/store.ts';
+import { TRAY_WIDTH } from './tray.ts';
+import { onDrawerLayout } from './drawer.ts';
 // @ts-ignore: plain JS module
 import { sendToR, isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
 import {
   chainModel, chainHelpers, chainDragging, chainDragKind, cardEl, spine, inputsEl, runAllButton,
-  stopButton, gapProblem, dropAt, nextNodeName, closeLibrary,
+  stopButton, gapProblem, dropAt, nextNodeName, closeLibrary, sideLibrary,
 } from './chain.ts';
 import type { ChainHelpers, ValueNode, Wire } from './chain.ts';
 
@@ -32,7 +36,9 @@ const TOP = 56;          // px above the spine when fitted: the bar
 const GRID = 20;         // px between the background's dots at zoom 1
 const SNAP = 80;         // px on screen: a drop this near a gap goes there
 
-let host: HTMLElement | null = null;
+let frame: HTMLElement | null = null;     // the space and the library beside it
+let side: HTMLElement | null = null;      // the library's column
+let host: HTMLElement | null = null;      // the space
 let world: HTMLElement | null = null;
 let node: HTMLElement | null = null;      // the spine
 let zoomLabel: HTMLElement | null = null;
@@ -40,6 +46,8 @@ let cam: CardsSpace = { x: 0, y: 0, k: 1, spine: [0, 0] };
 let saveTimer = 0;
 let pendingFocus: string | null = null;
 let pendingNode: string | null = null;
+let unfollow = () => {};
+let place_frame = () => {};
 let svg: SVGSVGElement | null = null;
 let resize: ResizeObserver | null = null;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -55,13 +63,24 @@ export const spaceOpen = (): boolean => !!host;
 
 export function openSpace(): void {
   const dock = document.getElementById('dock');
-  if (host || !dock) return;
-  closeLibrary();   // the tray is the library while the space is open
+  const area = dock?.parentElement;
+  if (host || !dock || !area) return;
+  closeLibrary();   // the library is beside the space while it is open
+  frame = el('div', 'ch-space-frame');
   host = el('div', 'ch-space');
   host.dataset.panel = 'cards-space';   // a hook for tests
   world = el('div', 'ch-space-world');
   host.append(world, el('div', 'ch-space-bar'));
-  dock.append(host);
+  side = el('div', 'ch-space-side');
+  side.style.setProperty('--side-width', `${store.getState().trayWidth ?? TRAY_WIDTH}px`);
+  frame.append(host, side);
+  area.append(frame);
+  // Over the dock and the controls' tray: from the dock's left edge, moved at
+  // once as the Analysis tray changes, so nothing is clicked where it was
+  place_frame = () => { if (frame) frame.style.left = `${dock.offsetLeft}px`; };
+  place_frame();
+  unfollow = onDrawerLayout(place_frame);
+  window.addEventListener('resize', place_frame);
   bindPan(host);
   bindWheel(host);
   bindDrop(host);
@@ -79,9 +98,11 @@ export function openSpace(): void {
 export function closeSpace(): void {
   if (!host) return;
   save(true);
-  host.remove();
+  frame?.remove();
   resize?.disconnect();
-  host = world = node = zoomLabel = svg = resize = null;
+  unfollow();
+  window.removeEventListener('resize', place_frame);
+  frame = side = host = world = node = zoomLabel = svg = resize = null;
   document.removeEventListener('keydown', onKey);
 }
 const closeAndRefresh = () => { closeSpace(); chainHelpers()?.refresh(); };
@@ -101,6 +122,12 @@ export function renderSpace(h: ChainHelpers): void {
   if (typing(document.activeElement) && host.contains(document.activeElement)) return;
   const ch = chainModel();
   renderBar();
+  const lib = sideLibrary();
+  if (side && lib.parentElement !== side) {
+    const head = el('div', 'tray-head');
+    head.append(el('span', 'tray-title', 'card library'));
+    side.replaceChildren(head, lib);
+  }
   node = el('div', 'ch-spine-node');
   const hd = el('div', 'ch-node-hd');
   hd.title = 'drag to move the workflow';

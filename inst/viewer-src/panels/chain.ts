@@ -37,9 +37,10 @@
 // takes), opened in place; `symbols`, a glyph each on the spine in a narrow
 // tray (panels/drawer.ts), coloured by status, which a click opens as a line.
 // Order, status and what a card takes read the same in all three, and all
-// three take dragged cards. The expand button opens the cards' space over the
-// views (panels/chain-space.ts); while it is open the tray is the card
-// library.
+// three take dragged cards. The expand button opens the cards' space, a
+// module over the views and the controls' tray (panels/chain-space.ts), with
+// the card library in the tray's place; the Analysis tray then shows the
+// glyphs, as its outline, and a glyph brings its card into view.
 //
 // R sends the whole chain as `chain_state` after every change; the page
 // sends chain_add / chain_move / chain_remove / chain_set / chain_step_add /
@@ -824,13 +825,9 @@ const openChain = () => { if (!opened && isConnected()) { opened = true; sendToR
 // The Cards view, for the Analysis panel: in symbols, all the panel shows
 export function chainView(h: ChainHelpers): HTMLElement {
   helpers = h;
-  if (spaceOpen()) {
-    openChain();
-    renderSpace(h);
-    return trayLibrary();
-  }
+  if (spaceOpen()) renderSpace(h);
   const layout = store.getState().cardsLayout;
-  if (layout === 'symbols') return symbolView();
+  if (layout === 'symbols' || spaceOpen()) return symbolView();
   const root = el('div', 'ch-root');
   anchor = root;
   openChain();
@@ -870,7 +867,9 @@ function symbolView(): HTMLElement {
     wide.addEventListener('click', () => actions.setCardsLayout('compact'));
     tools.append(wide, expandButton());
   }
-  tools.append(runAllButton(false), stopButton(), libButton(false));
+  tools.append(runAllButton(false), stopButton());
+  // With the space open the library is beside it
+  if (!spaceOpen()) tools.append(libButton(false));
   root.append(tools);
   if (!chain?.ready) {
     const wait = el('div', 'ch-sym-wait', '\u2026');
@@ -902,15 +901,15 @@ function libItem(text: string, brief: string, drag: Drag, add: (() => void) | nu
   return it;
 }
 
-// A library view: search, a rail of its sections' glyphs, and the sections,
-// each closed or opened by its heading (store `cardsLibClosed`); a glyph of
-// the rail opens its section and scrolls to it. The flyout and the tray (while
-// the cards' space is open) each keep one, refilled in place, so the search
-// box keeps its focus.
+// A library view: a rail of its sections' glyphs on its left, the search and
+// the sections, each closed or opened by its heading (store
+// `cardsLibClosed`); a glyph of the rail opens its section and scrolls to it.
+// The flyout and the cards' space (in the controls' tray's place) each keep
+// one, refilled in place, so the search box keeps its focus.
 interface LibView { root: HTMLElement; search: HTMLInputElement; rail: HTMLElement; list: HTMLElement }
 interface Section { id: string; title: string; ic: string; items: HTMLElement[] }
 let flyView: LibView | null = null;
-let trayView: LibView | null = null;
+let sideView: LibView | null = null;
 
 function libView(): LibView {
   const root = el('div', 'ch-libview');
@@ -920,19 +919,19 @@ function libView(): LibView {
   search.value = libFilter;
   search.addEventListener('keydown', e => e.stopPropagation());
   search.addEventListener('input', () => { libFilter = search.value; renderLibrary(); });
-  const body = el('div', 'ch-lib-body');
+  const main = el('div', 'ch-lib-main');
   const rail = el('div', 'ch-lib-rail');
   const list = el('div', 'ch-lib-list');
   const v = { root, search, rail, list };
   list.addEventListener('scroll', () => spy(v));
-  body.append(rail, list);
-  root.append(search, body);
+  main.append(search, list);
+  root.append(rail, main);
   return v;
 }
 
 function renderLibrary(): void {
   if (flyView) fillLibrary(flyView);
-  if (trayView?.root.isConnected) fillLibrary(trayView);
+  if (sideView?.root.isConnected) fillLibrary(sideView);
 }
 
 const closedSections = () => store.getState().cardsLibClosed ?? [];
@@ -1053,12 +1052,12 @@ function librarySections(): Section[] {
   return out.filter(sc => sc.items.length);
 }
 
-// The tray while the cards' space is open: the library
-function trayLibrary(): HTMLElement {
-  trayView ??= libView();
-  trayView.root.classList.add('ch-libtray');
-  fillLibrary(trayView);
-  return trayView.root;
+// The library beside the cards' space, kept while it is open
+export function sideLibrary(): HTMLElement {
+  sideView ??= libView();
+  sideView.root.classList.add('ch-libside');
+  fillLibrary(sideView);
+  return sideView.root;
 }
 
 // Beside the left tray, level with its top, down to the bottom bar

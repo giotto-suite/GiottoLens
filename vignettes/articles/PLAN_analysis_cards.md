@@ -84,9 +84,13 @@ GiottoDisk `dev`.
      `cardsSpace` (camera, spine position). While open, the tray shows the glyphs as its
      outline; a glyph brings its card into view. A drag over the space drops into the nearest
      gap within 80 px.
-   - Since: while the space is open the tray is the card library (not the glyph outline; the
-     flyout closes and the space's bar has no library button). The library, in the tray and
-     the flyout alike, has a section per kind (and presets, values, process steps), each
+   - Since: the space is a module of its own. It takes the dock's place and the controls'
+     tray's, where the card library is, its sections' rail on its left as the tray's rail is
+     (the flyout closes; the Analysis tray keeps the glyph outline). The frame is placed from
+     the dock's left edge at once whenever the Analysis tray changes (`onDrawerLayout()` in
+     `panels/drawer.ts`), not by a ResizeObserver a frame later: in headless Chrome that lag
+     was long enough for clicks placed by position to land on empty space. The library, there
+     and in the flyout, has a section per kind (and presets, values, process steps), each
      closed by its heading (store `cardsLibClosed`, saved with the config; a search shows
      every match), and a rail of the sections' glyphs that opens one and scrolls it to the
      top, marking the section at the top as the list scrolls.

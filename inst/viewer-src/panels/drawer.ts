@@ -96,7 +96,15 @@ export function listDrawer(): { id: string; kind: string; title: string; group: 
   return [{ id, kind: id, title: built.get(id)?.title ?? id, group: 'drawer', visible: true }];
 }
 
-const setWidth = (w: number) => host?.style.setProperty('--drawer-width', `${w}px`);
+// What sits beside the tray and must move with it as it changes (the cards'
+// space), told at once: a ResizeObserver would tell it a frame later
+const layoutListeners = new Set<() => void>();
+export function onDrawerLayout(fn: () => void): () => void {
+  layoutListeners.add(fn);
+  return () => layoutListeners.delete(fn);
+}
+const laidOut = () => { for (const fn of layoutListeners) fn(); };
+const setWidth = (w: number) => { host?.style.setProperty('--drawer-width', `${w}px`); laidOut(); };
 
 // The open panel shown, built the first time; the others kept, hidden
 function place(): void {
@@ -105,6 +113,7 @@ function place(): void {
   const on = shownNow();
   host.classList.toggle('open', on);
   host.classList.toggle('narrow', on && !!id && !!built.get(id)?.narrow);
+  laidOut();
   for (const [k, b] of built) b.el.style.display = k === id ? '' : 'none';
   if (!on || !id) return;
   let b = built.get(id);
@@ -123,12 +132,14 @@ function place(): void {
         if (entry.narrow === n) return;
         entry.narrow = n;
         if (openDrawer() === id) host?.classList.toggle('narrow', n && shownNow());
+        laidOut();
       },
     };
     try { b.handle = drawerOf(id)!.create(body, ctx); } catch (e) { reportError(e, `panel '${id}'`); }
   } else b.handle?.show?.();
   titleEl.textContent = b.title;
   host.classList.toggle('narrow', b.narrow);
+  laidOut();
 }
 
 export function initDrawer(el0: HTMLElement): void {
