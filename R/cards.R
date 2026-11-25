@@ -10,8 +10,7 @@
 # `.card()` builds one:
 #   id, label     : id (letters, digits, "_") and name
 #   kind          : the Giotto verb family: "filter", "process", "reduce",
-#                   "network", "cluster" or "analyze", or "decide" for a card
-#                   that sets variables. Where the card is listed,
+#                   "network", "cluster" or "analyze". Where the card is listed,
 #                   and what it does in the viewer (`.kind_effects()`): a
 #                   filter's pass column, a cluster column coloured by.
 #   methods       : optional `.methods()`: the methods the verb works by (Giotto
@@ -53,19 +52,19 @@
 #   changes_cells : TRUE when the card can drop cells (a filter)
 #   check         : optional function(p) returning why the card cannot run
 #                   with these values (a reason, shown as blocked), or NULL
-#   variables     : optional function(p) of the variables the card sets (list
-#                   of `.variable()`), which the parameters of the cards below
-#                   it can be bound to (`$bind()`)
-#   local         : TRUE when the card has nothing for the worker to run (its
-#                   variables are known from its parameters): it is done as
-#                   soon as it can be planned
 #   derived       : names `prepare` adds to `p` that the chunk fills in
+#   defaults      : optional function(info) of parameter values for the object
+#                   (`info`, `.cw_init()`), over the parameters' defaults
 #
-# Variables. A parameter bound to a variable takes the variable's value: the
-# code run is filled with the value and keyed by it (a card that sets the
-# same value again leaves the cards bound to it done), and the code shown
-# names the variable, which the card that sets it assigns. A variable is set
-# for the cards below the one that sets it, until another sets it again.
+# Value nodes and wires. A value node is a named value off the spine (the PCs
+# several cards use); a wire takes it into a parameter of a card (a port: a
+# range, number or text parameter, `.bindable()`). A node has no type until
+# its first wire, which gives it the port's type and, without a value, the
+# card's. A wire is used (the card takes the node's value: the code run is
+# filled with it and keyed by it, so setting the same value again leaves the
+# cards done; the code shown names the node, assigned at the top) or
+# overridden (the card takes its own value, and the code shown says what it
+# overrides). Setting a wired parameter overrides its wire; the wire stays.
 #
 # A steps parameter (`.steps_param()`) holds an ordered list of sub-cards, each
 # a Giotto param family (`.subcard()`: Normalize, Scale, ...) with its own
@@ -88,12 +87,12 @@
 # Reports and chunks run in the jobs' daemon (adr/0025) as plain code: they
 # call packages with `::` only.
 
-.card_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze", "decide")
+.card_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze")
 
 .card <- function(id, label, chunk, kind, fun = "", brief = "",
                   params = list(), methods = NULL, writes = NULL, reads = NULL,
                   prepare = NULL, report = NULL, changes_cells = FALSE, check = NULL,
-                  variables = NULL, local = FALSE, derived = character(), defaults = NULL) {
+                  derived = character(), defaults = NULL) {
     if (!grepl("^[A-Za-z][A-Za-z0-9_]*$", id))
         stop("[.card] card id '", id, "' is not a name", call. = FALSE)
     if (!kind %in% .card_kinds)
@@ -112,18 +111,29 @@
     list(id = id, label = label, kind = kind, fun = fun, brief = brief, params = params,
         methods = methods, chunk = chunk, object = object, writes = writes, reads = reads,
         prepare = prepare, report = report, changes_cells = isTRUE(changes_cells),
-        check = check, variables = variables, local = isTRUE(local), defaults = defaults)
+        check = check, defaults = defaults)
 }
 
-# A variable a card sets: its name, `type` (the parameter type it fits:
-# "range", "number" or "text") and R value
+# A value node as a card reads it: its name, `type` (the parameter type it
+# fits: "range", "number" or "text") and R value
 .variable <- function(name, type, value) .item("variable", name, type = type, value = value)
 
-# The variable types a parameter of type `type` can be bound to
+# The node types a parameter of type `type` takes a wire from (its port)
 .bindable <- function(type) switch(type %||% "", range = "range", number = "number",
     text = "text", character())
 
-# A variable's value as shown: R code, e.g. 1:12
+# A node's value of type `type` from `value` (R value, or text from the page:
+# "1:12", "15")
+.node_value <- function(type, value) {
+    if (is.null(value)) return(NULL)
+    par <- list(type = type)
+    if (identical(type, "number") && is.character(value)) value <- as.numeric(value)
+    if (identical(type, "number") && (length(value) != 1L || is.na(value)))
+        stop("must be one number", call. = FALSE)
+    .param_r(par, .param_key(par, value))
+}
+
+# A node's value as shown: R code, e.g. 1:12
 .value_text <- function(v) paste(deparse(v, width.cutoff = 60L), collapse = "")
 
 # ── Methods: how a verb works ───────────────────────────────────────────────
@@ -450,14 +460,11 @@
 # an item parameter is a menu of the items of its kind in `avail`, after
 # "auto", which names the one it takes
 .card_param_schema <- function(par, value, avail, disk, subs = list(), offered = NULL,
-                               bound = NULL) {
-    types <- .bindable(par$type)
-    vars <- if (length(types)) unique(vapply(Filter(function(it)
-        identical(it$kind, "variable") && it$type %in% types, avail), `[[`, "", "name"))
+                               wire = NULL) {
     base <- list(id = par$id, label = par$label, help = par$help %||% "",
         help_src = par$help_src, advanced = isTRUE(par$advanced),
         show_if = if (length(par$show_if)) lapply(par$show_if, as.list),
-        vars = as.list(vars), bound = bound)
+        port = as.list(.bindable(par$type)), wire = wire)
     if (identical(par$type, "steps")) return(c(base, list(type = "steps",
         accepts = as.list(par$accepts),
         value = unname(lapply(value %||% list(), function(st) {
@@ -872,6 +879,7 @@
         remove = function(id) {
             private$index(id)
             private$chain[[id]] <- NULL
+            private$wire_list <- Filter(function(w) !identical(w$card, id), private$wire_list)
             for (k in c("results", "held", "errors", "undeclared")) private[[k]][[id]] <- NULL
             private$notify()
             invisible(self)
@@ -962,47 +970,125 @@
                 } else tryCatch(.param_key(par, v, private$info$disk), error = function(e)
                     stop("[LensChain] ", id, "$", pid, ": ", conditionMessage(e), call. = FALSE))
                 private$chain[[id]]$values[[pid]] <- key
-                private$chain[[id]]$bind[[pid]] <- NULL
+                w <- private$wire_at(id, pid)
+                if (!is.na(w)) private$wire_list[[w]]$override <- TRUE
             }
             private$notify()
             invisible(self)
         },
 
-        # Bind parameter `param` of card `id` to variable `var`, set by a card
-        # above it; NULL unbinds it (it takes its own value again)
-        bind = function(id, param, var = NULL) {
-            private$index(id)
-            card <- private$lib[[private$chain[[id]]$card]]
-            par <- Find(function(q) identical(q$id, param), card$params)
-            if (is.null(par)) stop("[LensChain] card '", id, "' has no parameter '", param, "'",
-                call. = FALSE)
-            if (!is.null(var)) {
-                if (!length(.bindable(par$type)))
-                    stop("[LensChain] ", id, "$", param, " cannot take a variable", call. = FALSE)
-                if (!is.character(var) || length(var) != 1L || !nzchar(var))
-                    stop("[LensChain] `var` must be one variable name", call. = FALSE)
+        # Add a value node named `name` (default value_1, value_2, ...) with
+        # `value` of `type` ("range", "number" or "text"); both may wait for its
+        # first wire. Returns its name
+        add_node = function(name = NULL, value = NULL, type = NULL) {
+            if (is.null(name)) {
+                n <- length(private$value_nodes) + 1L
+                while ((name <- paste0("value_", n)) %in% names(private$value_nodes)) n <- n + 1L
             }
-            private$chain[[id]]$bind[[param]] <- var
+            private$check_node_name(name)
+            if (!is.null(type) && !type %in% c("range", "number", "text"))
+                stop("[LensChain] `type` must be \"range\", \"number\" or \"text\"", call. = FALSE)
+            if (!is.null(value) && is.null(type))
+                stop("[LensChain] a value needs its `type`", call. = FALSE)
+            private$value_nodes[[name]] <- list(name = name, type = type,
+                value = private$node_value(name, type, value))
+            private$notify()
+            invisible(name)
+        },
+
+        # Set the value of node `name`
+        set_node = function(name, value) {
+            nd <- private$node(name)
+            if (is.null(nd$type)) stop("[LensChain] node '", name, "' has no type until it is ",
+                "wired to a parameter", call. = FALSE)
+            private$value_nodes[[name]]$value <- private$node_value(name, nd$type, value)
             private$notify()
             invisible(self)
         },
 
-        # The variables set in the chain: name, type, value (as code), the card
-        # that sets it and the cards bound to it
-        variables = function() {
-            pl <- private$plan()
-            rows <- list()
-            for (id in names(pl)) for (v in pl[[id]]$sets %||% list()) {
-                users <- names(Filter(function(e) any(vapply(e$bound %||% list(), function(b)
-                    identical(b$by, id) && identical(b$var, v$name), NA)), pl))
-                rows[[length(rows) + 1L]] <- data.frame(name = v$name, type = v$type,
-                    value = .value_text(v$value), by = id,
-                    used_by = paste(users, collapse = ", "))
-            }
-            if (!length(rows)) return(data.frame(name = character(), type = character(),
-                value = character(), by = character(), used_by = character()))
-            do.call(rbind, rows)
+        # Rename node `name` to `to`; its wires follow
+        rename_node = function(name, to) {
+            private$node(name)
+            if (identical(name, to)) return(invisible(self))
+            private$check_node_name(to)
+            names(private$value_nodes)[names(private$value_nodes) == name] <- to
+            private$value_nodes[[to]]$name <- to
+            for (i in seq_along(private$wire_list))
+                if (identical(private$wire_list[[i]]$node, name)) private$wire_list[[i]]$node <- to
+            private$notify()
+            invisible(self)
         },
+
+        # Remove node `name` and its wires
+        remove_node = function(name) {
+            private$node(name)
+            private$value_nodes[[name]] <- NULL
+            private$wire_list <- Filter(function(w) !identical(w$node, name), private$wire_list)
+            private$notify()
+            invisible(self)
+        },
+
+        # Wire node `node` into parameter `param` of card `id`, replacing a
+        # wire there. A node without a type takes the parameter's, and without
+        # a value the card's
+        connect = function(node, id, param) {
+            nd <- private$node(node)
+            par <- private$port(id, param)
+            if (!is.null(nd$type) && !nd$type %in% .bindable(par$type))
+                stop("[LensChain] node '", node, "' is a ", nd$type, "; ", id, "$", param,
+                    " takes a ", par$type, call. = FALSE)
+            if (is.null(nd$type)) private$value_nodes[[node]]$type <- par$type
+            if (is.null(nd$value)) private$value_nodes[[node]]$value <-
+                .param_r(par, private$chain[[id]]$values[[param]])
+            w <- private$wire_at(id, param)
+            wire <- list(node = node, card = id, param = param, override = FALSE)
+            if (is.na(w)) private$wire_list[[length(private$wire_list) + 1L]] <- wire
+            else private$wire_list[[w]] <- wire
+            private$notify()
+            invisible(self)
+        },
+
+        # Remove the wire into parameter `param` of card `id`
+        disconnect = function(id, param) {
+            private$port(id, param)
+            w <- private$wire_at(id, param)
+            if (!is.na(w)) private$wire_list[[w]] <- NULL
+            private$notify()
+            invisible(self)
+        },
+
+        # Override the wire into `param` of card `id` (TRUE: the card takes its
+        # own value) or use it again (FALSE)
+        override = function(id, param, on = TRUE) {
+            private$port(id, param)
+            w <- private$wire_at(id, param)
+            if (is.na(w)) stop("[LensChain] no wire into ", id, "$", param, call. = FALSE)
+            private$wire_list[[w]]$override <- isTRUE(on)
+            private$notify()
+            invisible(self)
+        },
+
+        # The value nodes: name, type, value (as code; "" without one), and the
+        # ports they are wired to (`card$param`, comma-separated; overridden
+        # ones in `overridden_by`)
+        nodes = function() {
+            nd <- unname(private$value_nodes)
+            by <- function(n, ov) vapply(n, function(x) paste(unlist(lapply(Filter(function(w)
+                identical(w$node, x) && identical(w$override, ov), private$wire_list),
+                function(w) paste0(w$card, "$", w$param))), collapse = ", "), "")
+            nms <- vapply(nd, `[[`, "", "name")
+            data.frame(name = nms,
+                type = vapply(nd, function(x) x$type %||% "", ""),
+                value = vapply(nd, function(x) if (is.null(x$value)) "" else .value_text(x$value), ""),
+                used_by = by(nms, FALSE), overridden_by = by(nms, TRUE))
+        },
+
+        # The wires: node, card, param, override
+        wires = function() data.frame(
+            node = vapply(private$wire_list, `[[`, "", "node"),
+            card = vapply(private$wire_list, `[[`, "", "card"),
+            param = vapply(private$wire_list, `[[`, "", "param"),
+            override = vapply(private$wire_list, `[[`, NA, "override")),
 
         # The chain: per card its id, card, label, object, declared (its key
         # follows what it reads), status and message
@@ -1110,6 +1196,14 @@
                 presets = presets, steps = steps))
             pl <- private$plan()
             disk <- private$info$disk
+            wire_of <- function(id, pid) {
+                w <- private$wire_at(id, pid)
+                if (is.na(w)) return(NULL)
+                wr <- private$wire_list[[w]]
+                nd <- private$value_nodes[[wr$node]]
+                list(node = wr$node, override = wr$override,
+                    value = if (!is.null(nd$value)) .value_text(nd$value) else "")
+            }
             item_list <- function(av) unname(lapply(av, function(it)
                 list(kind = it$kind, name = it$name, by = it$by %||% "")))
             cards <- unname(lapply(names(pl), function(id) {
@@ -1144,16 +1238,17 @@
                         private$chain[[id]]$values[[par$id]], e$avail, disk, private$subs,
                         offered = if (identical(par$type, "steps")) sub_offered
                             else if (!is.null(card$methods)) private$offered(card$methods),
-                        bound = private$chain[[id]]$bind[[par$id]])),
+                        wire = wire_of(id, par$id))),
                     tables = unname(tabs))
             }))
             gaps <- c(lapply(pl, function(e) item_list(e$avail)), list(item_list(private$avail_end)))
-            vars <- self$variables()
             list(ready = TRUE, cards = cards, gaps = unname(gaps), busy = self$busy(),
                 inputs = lapply(private$inputs_of(pl), function(x)
                     c(x[c("kind", "name", "filled")], list(used_by = as.list(x$used_by)))),
                 disk = disk, library = lib(disk), presets = presets, steps = steps,
-                variables = unname(lapply(seq_len(nrow(vars)), function(i) as.list(vars[i, ]))))
+                nodes = unname(lapply(private$value_nodes, function(nd) list(name = nd$name,
+                    type = nd$type, value = if (!is.null(nd$value)) .value_text(nd$value)))),
+                wires = lapply(private$wire_list, function(w) w[c("node", "card", "param", "override")]))
         },
 
         # Columns cards of a colouring kind made by running since the last call
@@ -1205,11 +1300,18 @@
         code = function() {
             pl <- private$plan()
             out <- sprintf("# g: the object of %s", private$root)
-            for (e in pl) {
+            set <- Filter(function(nd) !is.null(nd$value), private$value_nodes)
+            if (length(set)) out <- c(out, "", "# Values", vapply(set, function(nd)
+                paste(nd$name, "<-", .value_text(nd$value)), ""))
+            for (id in names(pl)) {
+                e <- pl[[id]]
                 lab <- private$lib[[e$card]]$label
+                over <- vapply(Filter(function(w) identical(w$card, id) && w$override,
+                    private$wire_list), function(w) sprintf("# %s: its own value, over %s",
+                        w$param, w$node), "")
                 out <- c(out, "", if (!is.null(e$blocked))
                     paste0("# ", lab, ": blocked (", paste(e$blocked, collapse = "; "), ")")
-                    else c(paste0("# ", lab), .chunk_text(e$show %||% e$code)))
+                    else c(paste0("# ", lab), over, .chunk_text(e$show %||% e$code)))
             }
             paste(out, collapse = "\n")
         },
@@ -1231,6 +1333,8 @@
         subs = NULL,             # sub-cards (.subcard_library())
         info = NULL,             # .cw_init(): items of the base object, disk
         chain = list(),          # by id: list(id, card, values (keys by parameter))
+        value_nodes = list(),    # value nodes by name: list(name, type, value (R))
+        wire_list = list(),      # wires: list(node, card, param, override)
         results = list(),        # by id: list(key, res, secs): done at that key
         held = list(),           # by id: the object key the worker was last given
         errors = list(),         # by id: list(key, message)
@@ -1340,9 +1444,7 @@
                 declared <- is.function(card$reads) && !length(private$undeclared[[inst$id]])
                 e <- list(card = inst$card, object = card$object, declared = declared,
                     parent = parent, avail = avail)
-                # A card that runs nothing reads no object: what is above does not block it
-                above <- if (!is.null(blocked_above) && !card$local)
-                    paste0("'", blocked_above, "' above cannot run")
+                above <- if (!is.null(blocked_above)) paste0("'", blocked_above, "' above cannot run")
                 why <- NULL
                 # What it reads that nothing above it makes and the object does not have
                 needs <- list()
@@ -1367,18 +1469,21 @@
                         for (st in key %||% list()) why <- c(why, private$method_problem(
                             private$subs[[st$sub]]$methods, st$values))
                         p[par$id] <- list(.steps_call(key %||% list(), private$subs))
-                    } else if (!is.null(var <- inst$bind[[par$id]])) {
-                        it <- .find_item(avail, "variable", var)
-                        bad <- if (is.null(it)) sprintf("no variable '%s' above it", var)
-                            else if (!it$type %in% .bindable(par$type))
-                                sprintf("variable '%s' is a %s, not a %s", var, it$type, par$type)
-                            else tryCatch({ .param_key(par, it$value, private$info$disk); NULL },
-                                error = function(err) sprintf("variable '%s' does not fit %s: %s",
-                                    var, par$label, conditionMessage(err)))
+                    } else if (!is.na(w <- private$wire_at(inst$id, par$id)) &&
+                               !private$wire_list[[w]]$override) {
+                        node <- private$wire_list[[w]]$node
+                        nd <- private$value_nodes[[node]]
+                        bad <- if (is.null(nd$value)) sprintf("value '%s' has no value", node)
+                            else if (!nd$type %in% .bindable(par$type))
+                                sprintf("value '%s' is a %s, not a %s", node, nd$type, par$type)
+                            else tryCatch({ .param_key(par, nd$value, private$info$disk); NULL },
+                                error = function(err) sprintf("value '%s' does not fit %s: %s",
+                                    node, par$label, conditionMessage(err)))
                         if (!is.null(bad)) { why <- c(why, bad); next }
-                        reads[[length(reads) + 1L]] <- it
-                        bound[[par$id]] <- list(var = var, by = it$by)
-                        p[par$id] <- list(it$value)
+                        reads[[length(reads) + 1L]] <- c(.variable(node, nd$type, nd$value),
+                            list(src = paste("value", .value_text(nd$value))))
+                        bound[[par$id]] <- list(var = node)
+                        p[par$id] <- list(.param_r(par, .param_key(par, nd$value, private$info$disk)))
                     } else p[par$id] <- list(.param_r(par, key))
                 }
                 why <- c(why, private$method_problem(card$methods, inst$values))
@@ -1404,7 +1509,7 @@
                 if (is.null(why)) {
                     e$p <- p
                     e$code <- .fill_chunk(card$chunk, p)
-                    # The code shown names the variables the card is bound to
+                    # The code shown names the nodes wired into it
                     e$show <- e$code
                     if (length(bound)) {
                         ps <- p
@@ -1412,11 +1517,6 @@
                         if (!is.null(card$methods))
                             ps <- .method_fill(card$methods, card$params, ps, inst$values)
                         e$show <- .fill_chunk(card$chunk, ps)
-                    }
-                    if (is.function(card$variables)) {
-                        e$sets <- card$variables(p)
-                        avail <- c(avail, lapply(e$sets, function(v)
-                            c(v, list(src = paste("value", .value_text(v$value)), by = inst$id))))
                     }
                     # Parameters that do not apply (another method's) stay out of the key
                     shown <- Filter(function(q) .param_shown(q, inst$values) &&
@@ -1486,6 +1586,43 @@
             unname(out)
         },
 
+        node = function(name) {
+            nd <- if (is.character(name) && length(name) == 1L) private$value_nodes[[name]]
+            if (is.null(nd)) stop("[LensChain] no value node '", name, "'", call. = FALSE)
+            nd
+        },
+        check_node_name = function(name) {
+            if (!is.character(name) || length(name) != 1L || !nzchar(name) ||
+                !identical(make.names(name), name))
+                stop("[LensChain] '", name, "' is not a name for a value", call. = FALSE)
+            if (identical(name, "g")) stop("[LensChain] g is the giotto object; pick another name",
+                call. = FALSE)
+            if (name %in% names(private$value_nodes))
+                stop("[LensChain] there is a value '", name, "' already", call. = FALSE)
+        },
+        node_value = function(name, type, value) tryCatch(.node_value(type, value),
+            error = function(e) stop("[LensChain] value '", name, "': ", conditionMessage(e),
+                call. = FALSE)),
+        # Parameter `param` of card `id`, which must take a wire
+        port = function(id, param) {
+            private$index(id)
+            card <- private$lib[[private$chain[[id]]$card]]
+            par <- Find(function(q) identical(q$id, param), card$params)
+            if (is.null(par)) stop("[LensChain] card '", id, "' has no parameter '", param, "'",
+                call. = FALSE)
+            if (!length(.bindable(par$type)))
+                stop("[LensChain] ", id, "$", param, " cannot take a wire", call. = FALSE)
+            par
+        },
+        # The index of the wire into `param` of card `id`, or NA
+        wire_at = function(id, param) {
+            for (i in seq_along(private$wire_list)) {
+                w <- private$wire_list[[i]]
+                if (identical(w$card, id) && identical(w$param, param)) return(i)
+            }
+            NA_integer_
+        },
+
         status_of = function(id, pl) {
             e <- pl[[id]]
             if (!is.null(e$blocked))
@@ -1495,9 +1632,6 @@
                 return(list(status = "error", message = err$message))
             r <- private$results[[id]]
             if (identical(r$key, e$key)) return(list(status = "done", message = r$res$summary %||% ""))
-            card <- private$lib[[e$card]]
-            if (card$local) return(list(status = "done", message = paste(vapply(e$sets %||% list(),
-                function(v) paste(v$name, "=", .value_text(v$value)), ""), collapse = "; ")))
             list(status = "stale")
         },
 
@@ -1518,7 +1652,6 @@
                     if (e$object) return(NULL)
                     next
                 }
-                if (private$lib[[e$card]]$local) next
                 done <- identical(private$results[[id]]$key, e$key)
                 if (done && (!e$object || identical(private$held[[id]], e$okey))) next
                 e$id <- id

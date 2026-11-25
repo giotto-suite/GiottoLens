@@ -38,8 +38,12 @@ export type Mode = 'pan' | 'ruler' | 'txlasso' | 'poly' | 'rect' | 'freehand' | 
 export type Combine = 'or' | 'and';
 export type CardsLayout = 'cards' | 'compact' | 'symbols';
 // The cards' space (panels/chain-space.ts): its camera (screen = world * k +
-// [x, y]) and where the spine is, in world px
-export interface CardsSpace { x: number; y: number; k: number; spine: [number, number] }
+// [x, y]), where the spine and the value nodes are, in world px, and whether
+// overridden wires are hidden
+export interface CardsSpace {
+  x: number; y: number; k: number; spine: [number, number];
+  nodes?: Record<string, [number, number]>; hide?: boolean;
+}
 
 export interface Annotation {
   id: string;

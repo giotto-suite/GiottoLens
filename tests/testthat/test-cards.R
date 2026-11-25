@@ -498,19 +498,23 @@ test_that("steps are dragged into a Process card and run on disk-backed expressi
         "parquetExprStore")
 })
 
-test_that("a variable set above takes the place of bound parameters, keyed by its value", {
+test_that("a value node wired into parameters gives them its value, keyed by it", {
     r <- lens_chain_local()
     ch <- lens_chain_preprocess(r$ch)
-    ch$add("set_value", at = 5L, params = list(name = "pcs", value_range = "1:8"))
-    expect_identical(ch$cards()$status[ch$cards()$id == "set_value"], "done")
-    ch$bind("umap", "dimensions_to_use", "pcs")
-    ch$bind("nn_network", "dimensions_to_use", "pcs")
-    v <- ch$variables()
-    expect_identical(v$name, "pcs")
-    expect_identical(v$value, "1:8")
-    expect_identical(v$used_by, "nn_network, umap")
+    # Untyped until wired: the first wire gives it the port's type and the card's value
+    ch$add_node("pcs")
+    expect_identical(ch$nodes()$type, "")
+    expect_error(ch$set_node("pcs", "1:8"), "no type until")
+    ch$connect("pcs", "umap", "dimensions_to_use")
+    expect_identical(ch$nodes()$type, "range")
+    expect_identical(ch$nodes()$value, "1:10")
+    ch$set_node("pcs", "1:8")
+    ch$connect("pcs", "nn_network", "dimensions_to_use")
+    n <- ch$nodes()
+    expect_identical(n$value, "1:8")
+    expect_identical(n$used_by, "umap$dimensions_to_use, nn_network$dimensions_to_use")
     code <- gsub("\\s+", " ", ch$code())
-    expect_match(code, "pcs <- 1:8", fixed = TRUE)
+    expect_match(code, "# Values pcs <- 1:8 # QC filter", fixed = TRUE)
     expect_match(code, "createNearestNetwork(g, type = \"sNN\", dim_reduction_to_use = \"pca\", dim_reduction_name = \"pca\", dimensions_to_use = pcs,", fixed = TRUE)
     expect_match(code, "dimensions_to_use = pcs, n_neighbors", fixed = TRUE)
     suppressMessages(ch$run())
@@ -519,45 +523,58 @@ test_that("a variable set above takes the place of bound parameters, keyed by it
     expect_identical(ncol(GiottoClass::getDimReduction(g, reduction_method = "umap",
         name = "umap", output = "matrix")), 2L)
 
-    # A new value: the cards bound to it and those reading what they made rerun
+    # A new value: the cards wired to it and those reading what they made rerun
     r$clear()
-    ch$set("set_value", value_range = "1:6")
+    ch$set_node("pcs", 1:6)
     suppressMessages(ch$run())
     expect_identical(r$ran(), c("nn_network", "cluster", "markers", "umap"))
     # The same value again: what was run for it is reused
     r$clear()
-    ch$set("set_value", value_range = "1:8")
+    ch$set_node("pcs", "1:8")
     suppressMessages(ch$run())
     expect_length(r$ran(), 0L)
-    expect_true(all(ch$cards()$status == "done"))
 
-    # Set below them, the variable is not theirs; a card above that cannot run
-    # does not block it, as it reads no object
-    ch$move("set_value", 9L)
-    expect_identical(ch$cards()$status[[9L]], "done")
-    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "no variable 'pcs' above it")
-    ch$move("set_value", 5L)
-    # A variable of another type
-    ch$add("set_value", at = 6L, params = list(name = "k", type = "number", value_number = 15))
-    expect_error(ch$bind("nn_network", "name", "k"), NA)
-    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "is a number, not a text")
-    ch$bind("nn_network", "name", NULL)
-    ch$bind("nn_network", "k", "k")
-    expect_match(gsub("\\s+", " ", ch$code()), "k <- 15", fixed = TRUE)
-    # A value that does not fit the parameter blocks the card
-    ch$set("set_value_2", value_number = 1)
-    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "does not fit k: must be at least 2")
-    ch$set("set_value_2", value_number = 15)
+    # Typing a value of its own overrides the wire, which stays; the code says so
+    ch$set("umap", dimensions_to_use = "1:9")
+    expect_identical(ch$wires()$override, c(TRUE, FALSE))
+    expect_identical(ch$nodes()$overridden_by, "umap$dimensions_to_use")
+    code <- gsub("\\s+", " ", ch$code())
+    expect_match(code, "# dimensions_to_use: its own value, over pcs g <- Giotto::runUMAP", fixed = TRUE)
+    expect_match(code, "dimensions_to_use = 1:9", fixed = TRUE)
+    r$clear()
+    suppressMessages(ch$run())
+    expect_identical(r$ran(), "umap")
+    # Used again: the node's value, and its result
+    r$clear()
+    ch$override("umap", "dimensions_to_use", FALSE)
+    suppressMessages(ch$run())
+    expect_length(r$ran(), 0L)
+
+    # A node of another type, and a value that does not fit
+    ch$add_node("k", 15, "number")
+    expect_error(ch$connect("k", "nn_network", "name"), "is a number")
+    expect_error(ch$connect("pcs", "nn_network", "k"), "is a range")
+    expect_error(ch$connect("k", "nn_network", "pca"), "cannot take a wire")
+    ch$connect("k", "nn_network", "k")
     expect_match(gsub("\\s+", " ", ch$code()), "k = k,", fixed = TRUE)
-    # Typing a value unbinds the parameter
-    ch$set("nn_network", k = 20)
-    expect_match(gsub("\\s+", " ", ch$code()), "k = 20L,", fixed = TRUE)
-    expect_error(ch$bind("nn_network", "pca", "pcs"), "cannot take a variable")
-    ch$set("set_value", name = "g")
-    expect_match(ch$cards()$message[[5L]], "giotto object")
+    ch$set_node("k", 1)
+    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "value 'k' does not fit k: must be at least 2")
+    ch$set_node("k", 15)
+    # Renamed, its wires follow; removed, they go
+    ch$rename_node("k", "neighbours")
+    expect_match(gsub("\\s+", " ", ch$code()), "k = neighbours,", fixed = TRUE)
+    ch$remove_node("neighbours")
+    expect_identical(ch$wires()$node, c("pcs", "pcs"))
+    ch$disconnect("umap", "dimensions_to_use")
+    expect_identical(ch$wires()$card, "nn_network")
+    ch$remove("nn_network")
+    expect_identical(nrow(ch$wires()), 0L)
+    expect_error(ch$add_node("g"), "giotto object")
+    expect_error(ch$add_node("pcs"), "already")
+    expect_error(ch$add_node("2x"), "not a name")
 })
 
-test_that("a parameter is bound to a variable from its menu on the page", {
+test_that("a value node is wired by dragging in the space, and overridden on the card", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -568,20 +585,58 @@ test_that("a parameter is bound to a variable from its menu on the page", {
     ch <- v$chain()
     expect_true(pump_until(function() ch$ready(), 60))
     ch$add("pca", params = list(feats_to_use = "all"))
-    ch$add("set_value", params = list(name = "pcs", value_range = "2:9"))
     ch$add("umap")
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 3", 30))
-    expect_true(browser_wait(br, "document.querySelector('.ch-var[data-var=pcs]')?.textContent === 'pcs = 2:9'", 30))
-    sel <- ".ch-card[data-card=umap] select[data-bind=dimensions_to_use]"
-    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s')", sel), 30))
-    expect_identical(unlist(br$js(sprintf("[...document.querySelectorAll('%s option')].map(o => o.value)", sel))),
-        c("", "pcs"))
-    br$js(sprintf("(() => { const s = document.querySelector('%s'); s.value = 'pcs';
-        s.dispatchEvent(new Event('change')); })()", sel))
-    expect_true(pump_until(function() grepl("dimensions_to_use = pcs", ch$code(), fixed = TRUE), 10))
-    expect_true(browser_wait(br,
-        "document.querySelector('.ch-card[data-card=umap] .ch-boundval')?.textContent === 'pcs = 2:9'", 30))
-    expect_identical(ch$variables()$used_by, "umap")
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
+    # "+ value" in the strip
+    br$js("document.querySelector('[data-panel=analysis] .ch-addvar').click()")
+    expect_true(pump_until(function() identical(ch$nodes()$name, "value_1"), 10))
+    ch$rename_node("value_1", "pcs")
+
+    br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
+    sp <- "[data-panel=cards-space]"
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-vnode[data-node=pcs] .ch-port-out')", sp), 30))
+    # Open UMAP's settings so its ports show
+    br$js(sprintf("document.querySelector('%s .ch-card[data-card=umap] .ch-hd').click()", sp))
+    port <- sprintf("%s .ch-card[data-card=umap] .ch-port[data-param=dimensions_to_use]", sp)
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.getClientRects().length > 0", port), 10))
+    centre <- function(sel) unlist(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2]; })()", sel)))
+    input <- br$session$Input
+    drag_to <- function(from, to) {
+        input$dispatchMouseEvent(type = "mousePressed", x = from[[1]], y = from[[2]], button = "left", clickCount = 1)
+        input$dispatchMouseEvent(type = "mouseMoved", x = (from[[1]] + to[[1]]) / 2, y = (from[[2]] + to[[2]]) / 2,
+            button = "left", buttons = 1)
+        input$dispatchMouseEvent(type = "mouseMoved", x = to[[1]], y = to[[2]], button = "left", buttons = 1)
+        input$dispatchMouseEvent(type = "mouseReleased", x = to[[1]], y = to[[2]], button = "left", clickCount = 1)
+    }
+    drag_to(centre(sprintf("%s .ch-vnode[data-node=pcs] .ch-port-out", sp)), centre(port))
+    expect_true(pump_until(function() identical(ch$wires()$card, "umap"), 10))
+    expect_identical(ch$nodes()$type, "range")
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-wires .ch-wire-used').length === 1", sp), 30))
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s .ch-vnode[data-node=pcs] .ch-vnode-value')?.value === '1:10'", sp), 30))
+
+    # The node's value, typed in the node
+    br$js(sprintf("(() => { const i = document.querySelector('%s .ch-vnode[data-node=pcs] .ch-vnode-value');
+        i.value = '2:9'; i.dispatchEvent(new Event('change')); })()", sp))
+    expect_true(pump_until(function() identical(ch$nodes()$value, "2:9"), 10))
+    wv <- sprintf("%s .ch-card[data-card=umap] .ch-wireval", sp)
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.textContent === 'pcs = 2:9'", wv), 30))
+
+    # Overridden on the card: the wire stays, faded; "use" takes the node again
+    br$js(sprintf("document.querySelector('%s .ch-card[data-card=umap] .ch-wirebtn').click()", sp))
+    expect_true(pump_until(function() isTRUE(ch$wires()$override), 10))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-wires .ch-wire-over').length === 1", sp), 30))
+    br$js(sprintf("document.querySelector('%s .ch-space-hide').click()", sp))
+    expect_true(browser_wait(br, sprintf("getComputedStyle(document.querySelector('%s .ch-wire-over')).display === 'none'", sp)))
+    br$js(sprintf("document.querySelector('%s .ch-card[data-card=umap] .ch-wirebtn').click()", sp))
+    expect_true(pump_until(function() identical(ch$wires()$override, FALSE), 10))
+
+    # The wire's end dragged off its port removes it
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.classList.contains('ch-port-used')", port), 30))
+    p <- centre(port)
+    drag_to(p, c(p[[1]] + 300, p[[2]] + 200))
+    expect_true(pump_until(function() nrow(ch$wires()) == 0L, 10))
+    expect_length(br$errors(), 0L)
 })
 
 test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dragged to", {
@@ -595,14 +650,14 @@ test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dr
     ch <- v$chain()
     expect_true(pump_until(function() ch$ready(), 60))
     ch$add("pca", params = list(feats_to_use = "all"))
-    ch$add("set_value", params = list(name = "pcs", value_range = "2:9"))
     ch$add("umap")
-    ch$bind("umap", "dimensions_to_use", "pcs")
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 3", 30))
+    ch$add_node("pcs", "2:9", "range")
+    ch$connect("pcs", "umap", "dimensions_to_use")
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
 
-    # A line per card; the variable a card takes is a badge on its line
+    # A line per card; the value a card takes is a badge on its line
     br$js("document.querySelector('.ch-layouts [data-layout=compact]').click()")
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-line').length === 3", 30))
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-line').length === 2", 30))
     expect_identical(br$js("document.querySelector('.ch-line[data-card=umap] .ch-wire')?.textContent"), "pcs")
     expect_false(br$js("!!document.querySelector('.ch-line[data-card=umap] .an-step-body')"))
 
@@ -614,7 +669,7 @@ test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dr
     input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 150, y = r[[2]], button = "left", buttons = 1)
     input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 300, y = r[[2]], button = "left", buttons = 1)
     input$dispatchMouseEvent(type = "mouseReleased", x = r[[1]] - 300, y = r[[2]], button = "left", clickCount = 1)
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-glyph:not([data-card=inputs])').length === 3", 30))
+    expect_true(browser_wait(br, "document.querySelectorAll('.ch-glyph:not([data-card=inputs])').length === 2", 30))
     expect_identical(br$js("window.__giottolens.store.getState().cardsLayout"), "symbols")
     expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 48L)
     expect_null(br$js("window.__giottolens.store.getState().drawerWidth"))
@@ -699,6 +754,24 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
     expect_true(pump_until(function() identical(ch$cards()$id, c("pca", "umap", "cluster", "hvf")), 10))
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 4", sp), 30))
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-inputs .ch-input-missing')", sp)))
+    # A Value dropped on the space is a node where it fell
+    br$js(sprintf("(() => {
+        const dt = new DataTransfer();
+        const src = document.querySelector('[data-panel=cards] .ch-lib-item[data-node=value]');
+        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const host = document.querySelector('%s');
+          const b = host.getBoundingClientRect();
+          const at = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: b.left + 200, clientY: b.top + 500 };
+          host.dispatchEvent(new DragEvent('dragover', at));
+          host.dispatchEvent(new DragEvent('drop', at));
+          src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+          r(true);
+        })));
+      })()", sp))
+    expect_true(pump_until(function() identical(ch$nodes()$name, "value_1"), 10))
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-vnode[data-node=value_1]')", sp), 30))
+    expect_true(browser_wait(br, "!!window.__giottolens.store.getState().cardsSpace.nodes?.value_1"))
 
     # Escape closes it; it opens again where it was
     k <- cam()$k

@@ -19,9 +19,8 @@ tests `tests/testthat/test-cards.R`):
   offered when the generic has a method for that param class on the object's expression class,
   not the catch-all; on disk not an `ANY`-class method either). Fields come from the param class
   (`.class_fields()`). Process card holds steps (Normalize / Scale / Threshold), each with methods.
-- **Variables** (`9d1a005`): variable items, `$bind(id, param, var)`, value-based keys, code that
-  names the variable, the variables strip, and a `Set value` card (kind decide). The engine part
-  carries over; the `Set value` card and the bind menus are replaced below.
+- **Variables** (`9d1a005`): value-based keys and code that names the variable; replaced in
+  phase 3 by value nodes and wires (the `Set value` card, `$bind()` and the bind menus went).
 
 Upstream that this relies on: Giotto#1364 (`processData(ANY, list)`, merged); GiottoDisk#181
 (`zscoreScaleParam` / `defaultScaleParam` on disk, centred values read only as a bounded slice,
@@ -105,6 +104,23 @@ GiottoDisk `dev`.
    card's header), wire drag with type checking, lit/faded wires, "hide overridden wires" toggle.
    R API: `add_node()`, `connect()`, `override()`. Removes `Set value`, `$bind()` and the bind
    menus; the variables strip becomes the list of value nodes.
+   - **Done (uncommitted)**: engine `value_nodes` / `wire_list`; R API `add_node()`,
+     `set_node()`, `rename_node()`, `remove_node()`, `connect()`, `disconnect()`,
+     `override()`, `nodes()`, `wires()`. A node is untyped until its first wire (it takes the
+     port's type and, without a value, the card's). Exported code assigns the nodes under
+     `# Values` and puts `# <param>: its own value, over <node>` above a card that overrides.
+     `set()` on a wired parameter overrides. Page: ports on parameter rows (the tray shows only
+     wired ones; a closed card's header carries a dot), the strip lists nodes with
+     "+ value", a used wire shows the node's value with "override", an overridden one the
+     card's control with "use". In the space: value nodes left of the spine (move by the head,
+     rename by double-click, value typed in), wires drawn on an SVG under the cards, dragged
+     from a node's port (the ports that take its type light up), a wire's end dragged off to
+     another port or off entirely, a click on an overridden port uses it again, "hide
+     overridden" in the bar, "fit" frames the nodes too. The library's Value item drops into
+     the space where it falls. Node positions and the hide flag are in `cardsSpace`. Kind
+     `decide`, the `local` and `variables` card fields went with Set value. Not done: an
+     override that differs showing the node's value inline in exported code (it is a comment
+     line above the card instead), wires into a Process card's step fields.
 4. **Decision nodes.** A node with inputs (wired from spine cards' outputs) and a computed output;
    bound cards wait until it has a value. First: elbow pick for PCs (click the PCA elbow chart,
    or an automatic method). Then resolution sweep, number of HVFs.

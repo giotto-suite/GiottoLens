@@ -327,37 +327,6 @@
                 nrow(tab), sum(tab$p_adj_higher < 0.05), sum(tab$p_adj_lower < 0.05)))
     })
 
-# A variable set by hand: the cards below can take its value for parameters of
-# its type (`$bind()`). Nothing runs; the code shown assigns it.
-.cardlib_set_value <- function() .card("set_value", "Set value", kind = "decide",
-    fun = "", local = TRUE, derived = c("sym", "value"),
-    brief = "A value cards below can use, such as the PCs for UMAP and the network.",
-    params = list(
-        .text_param("name", "variable", default = "pcs"),
-        .param("type", "type", list(.ch("range", "PCs (from:to)", value = "range"),
-            .ch("number", "number", value = "number"), .ch("text", "text", value = "text")),
-            "range"),
-        utils::modifyList(.pcs("value_range", "value", default = c(1L, 10L)),
-            list(show_if = list(type = "range"))),
-        utils::modifyList(.num("value_number", "value", 1, c(0, 100), min = NULL),
-            list(show_if = list(type = "number"))),
-        utils::modifyList(.text_param("value_text", "value"),
-            list(show_if = list(type = "text")))),
-    check = function(p) {
-        if (!nzchar(p$name) || !identical(make.names(p$name), p$name))
-            return(paste0("'", p$name, "' is not a variable name"))
-        if (identical(p$name, "g")) "g is the giotto object; pick another name"
-    },
-    prepare = function(p) {
-        p$value <- switch(p$type, range = p$value_range, number = p$value_number,
-            text = p$value_text)
-        p$sym <- as.name(if (nzchar(p$name)) p$name else "x")
-        p
-    },
-    reads = function(p) list(),
-    variables = function(p) list(.variable(p$name, p$type, p$value)),
-    chunk = quote(.(sym) <- .(value)))
-
 # ── Presets ─────────────────────────────────────────────────────────────────
 #
 # A preset's card may give `params` and, for a steps card, `steps`: a list of

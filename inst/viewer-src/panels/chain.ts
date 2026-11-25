@@ -25,9 +25,12 @@
 // param families (Normalize, Scale, Threshold) with their own method menus,
 // listed in the library under "process steps" and dragged into its gaps only.
 //
-// A decide card (Set value) sets variables. A parameter whose type a variable
-// above it fits has a menu beside it: its own value, or a variable's, shown
-// in place of its control. The variables strip at the top lists them.
+// Value nodes (the PCs several cards use) sit beside the spine in the cards'
+// space, wired into parameters' ports (panels/chain-space.ts draws and drags
+// the wires). Here a parameter with a port has a dot at its row: a used wire
+// shows the node's value in place of the control ("override" to type one), an
+// overridden one the control with the node's value faded beside it ("use").
+// The strip at the top lists the nodes; "+ value" adds one.
 //
 // Three layouts of the same chain (store `cardsLayout`): `cards`, each card in
 // full; `compact`, a line each (kind glyph, label, method, the variables it
@@ -39,13 +42,15 @@
 // as its outline.
 //
 // R sends the whole chain as `chain_state` after every change; the page
-// sends chain_add / chain_move / chain_remove / chain_set / chain_bind / chain_step_add /
-// chain_step_move / chain_step_remove / chain_step_set / chain_run /
-// chain_cancel and draws what R sends back.
+// sends chain_add / chain_move / chain_remove / chain_set / chain_step_add /
+// chain_step_move / chain_step_remove / chain_step_set / chain_node_add /
+// chain_node_set / chain_node_rename / chain_node_remove / chain_connect /
+// chain_disconnect / chain_override / chain_run / chain_cancel and draws what
+// R sends back.
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { CardsLayout } from '../core/store.ts';
-import { spaceOpen, openSpace, closeSpace, renderSpace, focusCard } from './chain-space.ts';
+import { spaceOpen, openSpace, closeSpace, renderSpace, focusCard, focusNode } from './chain-space.ts';
 import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
 import { onMessage, sendToR, isConnected } from '../core/comms.js';
@@ -54,9 +59,12 @@ interface Item { kind: string; name: string; by: string }
 interface Need { kind: string; name?: string | null }
 interface Param {
   id: string; label: string; type: string; value: string;
-  vars?: string[]; bound?: string | null; [k: string]: unknown;
+  port?: string[]; wire?: { node: string; override: boolean; value: string } | null;
+  [k: string]: unknown;
 }
-interface Variable { name: string; type: string; value: string; by: string; used_by: string }
+// A value node: `type` and `value` (as code) wait for its first wire
+export interface ValueNode { name: string; type?: string | null; value?: string | null }
+export interface Wire { node: string; card: string; param: string; override: boolean }
 interface LibCard {
   id: string; label: string; kind: string; fun: string; brief: string;
   object: boolean; declared: boolean; changes_cells: boolean; requires: Need[];
@@ -79,10 +87,10 @@ interface Card {
 interface Input { kind: string; name: string; filled: boolean; used_by: string[] }
 interface ChainState {
   ready: boolean; cards: Card[]; gaps: Item[][]; busy: boolean; disk?: boolean; inputs?: Input[];
-  library: LibCard[]; presets: Preset[]; steps: LibStep[]; variables?: Variable[];
+  library: LibCard[]; presets: Preset[]; steps: LibStep[]; nodes?: ValueNode[]; wires?: Wire[];
 }
 type Drag = { kind: 'card'; card: string } | { kind: 'preset'; id: string } | { kind: 'move'; id: string }
-  | { kind: 'step'; sub: string } | { kind: 'stepmove'; card: string; step: string };
+  | { kind: 'step'; sub: string } | { kind: 'stepmove'; card: string; step: string } | { kind: 'node' };
 
 // What analysis.js lends the view: its parameter rows and result tables
 export interface ChainHelpers {
@@ -92,7 +100,7 @@ export interface ChainHelpers {
   refresh(): void;
 }
 
-const KINDS: [string, string][] = [['decide', 'decide'], ['filter', 'filter'], ['process', 'process'],
+const KINDS: [string, string][] = [['filter', 'filter'], ['process', 'process'],
   ['reduce', 'reduce'], ['network', 'network'], ['cluster', 'cluster'], ['analyze', 'analyze']];
 const KIND_ICON: Record<string, string> = {
   decide: 'variable', filter: 'funnel', process: 'sliders-horizontal', reduce: 'chart-scatter',
@@ -181,7 +189,16 @@ export function gapProblem(at: number): string | null {
   if (!dragging || !chain) return null;
   if (dragging.kind === 'step' || dragging.kind === 'stepmove')
     return 'process steps go inside a Process expression card';
+  if (dragging.kind === 'node') return 'a value goes beside the cards, in the cards\' space';
   return null;
+}
+export const chainDragKind = (): string | null => dragging?.kind ?? null;
+// A name for a new value node: value_1, value_2, ...
+export function nextNodeName(): string {
+  const taken = new Set((chain?.nodes ?? []).map(n => n.name));
+  let i = taken.size + 1;
+  while (taken.has(`value_${i}`)) i++;
+  return `value_${i}`;
 }
 // What the card dragged would lack in gap `at`
 function lacksAt(at: number): Need[] {
@@ -294,46 +311,65 @@ function subGap(c: Card, sp: Param & { accepts: string[] }, at: number, empty: b
   return g;
 }
 
-// Beside each parameter a variable above the card fits: a menu of its own
-// value or a variable's; bound, the parameter's control shows the variable
-function bindControls(c: Card, block: HTMLElement): void {
+// A port on each parameter row that takes a wire; a wired one shows the
+// wire's state. A used wire: the node's value in place of the control, which
+// "override" gives back. An overridden one: the control, and the node's value
+// faded beside it with "use"
+function wireControls(c: Card, block: HTMLElement): void {
   for (const p of c.params) {
-    if (!p.vars?.length && !p.bound) continue;
+    if (!p.port?.length) continue;
     const ctl = block.querySelector<HTMLElement>(`[data-param="${CSS.escape(p.id)}"]`);
     const row = ctl?.closest<HTMLElement>('.an-row');
     if (!row) continue;
-    const sel = el('select', 'an-sel ch-bind') as HTMLSelectElement;
-    sel.dataset.bind = p.id;
-    sel.title = 'take this value from a variable set above';
-    sel.append(Object.assign(el('option', '', 'value'), { value: '' }));
-    for (const v of new Set([...(p.vars ?? []), ...(p.bound ? [p.bound] : [])]))
-      sel.append(Object.assign(el('option', '', `= ${v}`), { value: v }));
-    sel.value = p.bound ?? '';
-    sel.disabled = !isConnected();
-    sel.addEventListener('click', e => e.stopPropagation());
-    sel.addEventListener('change', () => sendToR('chain_bind', { id: c.id, param: p.id, var: sel.value || null }));
-    if (p.bound) {
-      const v = chain?.variables?.find(x => x.name === p.bound);
-      for (const n of row.querySelectorAll<HTMLElement>('input, select:not(.ch-bind), .an-numwrap'))
+    const w = p.wire;
+    const port = el('span', 'ch-port' + (w ? (w.override ? ' ch-port-over' : ' ch-port-used') : ''));
+    port.dataset.card = c.id;
+    port.dataset.param = p.id;
+    port.dataset.types = p.port.join(' ');
+    port.title = w ? `wired from ${w.node}${w.override ? ' (overridden)' : ''}` : 'a value node can be wired here';
+    row.prepend(port);
+    row.classList.add('ch-has-port');
+    if (!w) continue;
+    const val = el('span', 'ch-wireval' + (w.override ? ' ch-wire-off' : ''),
+      w.override ? w.node : `${w.node} = ${w.value}`);
+    val.title = w.override ? `${w.node} = ${w.value}, overridden by its own value` : `from ${w.node}`;
+    const btn = el('button', 'an-btn ch-wirebtn', w.override ? 'use' : 'override') as HTMLButtonElement;
+    btn.title = w.override ? `take ${w.node} again` : 'type a value of its own; the wire stays, faded';
+    btn.disabled = !isConnected();
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      sendToR('chain_override', { id: c.id, param: p.id, on: !w.override });
+    });
+    if (!w.override) {
+      for (const n of row.querySelectorAll<HTMLElement>('input, select, .an-numwrap'))
         if (n.parentElement === row || n.closest('.an-numwrap')?.parentElement === row) n.style.display = 'none';
-      row.append(el('span', 'ch-boundval', v ? `${v.name} = ${v.value}` : `${p.bound} (not set above)`));
-      row.classList.add('ch-bound');
+      row.classList.add('ch-wired');
     }
-    row.append(sel);
+    row.append(val, btn);
   }
 }
 
-// The variables the chain sets: name = value, where, and which cards use it
-function variablesStrip(): HTMLElement | null {
-  const vs = chain?.variables ?? [];
-  if (!vs.length) return null;
+// The value nodes: name = value and what each is wired to; "+ value" adds one
+function nodesStrip(): HTMLElement {
   const box = el('div', 'ch-vars');
-  for (const v of vs) {
-    const chipEl = el('span', 'ch-var', `${v.name} = ${v.value}`);
-    chipEl.dataset.var = v.name;
-    chipEl.title = `set by ${v.by}` + (v.used_by ? `; used by ${v.used_by}` : '; not used yet');
-    box.append(chipEl);
+  for (const n of chain?.nodes ?? []) {
+    const ws = (chain?.wires ?? []).filter(w => w.node === n.name);
+    const used = ws.filter(w => !w.override).length;
+    const c = el('span', 'ch-var' + (n.value == null ? ' ch-var-empty' : ''),
+      n.value == null ? `${n.name}: wire it to set its type` : `${n.name} = ${n.value}`);
+    c.dataset.var = n.name;
+    c.title = ws.length ? `${used} used, ${ws.length - used} overridden: ` +
+      ws.map(w => `${chain?.cards.find(x => x.id === w.card)?.label ?? w.card} ${w.param}`).join(', ')
+      : 'not wired yet: open the cards\' space to wire it';
+    c.addEventListener('click', () => { openSpace(); focusNode(n.name); refresh(); });
+    box.append(c);
   }
+  const add = el('button', 'an-btn ch-addvar') as HTMLButtonElement;
+  add.title = 'add a value node, to wire into parameters in the cards\' space';
+  add.append(icon('plus'), document.createTextNode('value'));
+  add.disabled = !isConnected();
+  add.addEventListener('click', () => sendToR('chain_node_add', { name: nextNodeName() }));
+  box.append(add);
   return box;
 }
 
@@ -491,11 +527,11 @@ function cardBox(c: Card, cls: string, handle: HTMLElement): HTMLElement {
   return box;
 }
 
-// The variables a card takes, by the parameter that takes each
-const takes = (c: Card) => c.params.filter(p => p.bound);
+// The parameters wired from a value node
+const takes = (c: Card) => c.params.filter(p => p.wire);
 function takesText(c: Card, p: Param): string {
-  const v = chain?.variables?.find(x => x.name === p.bound);
-  return `${p.label} takes ${p.bound}` + (v ? ` = ${v.value}` : ' (not set above)');
+  const w = p.wire!;
+  return `${p.label} takes ${w.node} = ${w.value}` + (w.override ? ' (overridden: its own value)' : '');
 }
 // A Process card's steps, in order
 const stepLabels = (c: Card) =>
@@ -507,12 +543,13 @@ export function cardEl(c: Card, h: ChainHelpers): HTMLElement {
   if (!expanded.has(c.id)) box.classList.add('an-collapsed');
   hd.title = 'drag to move; click to show its settings';
   const chev = icon('chevron-down'); chev.className = 'an-chev';
+  // Where its wires end while its settings are closed
+  if (takes(c).length) hd.append(el('span', 'ch-port-head' +
+    (takes(c).every(p => p.wire!.override) ? ' ch-port-over' : ' ch-port-used')));
   hd.append(chev, kindIcon(c.kind), el('span', 'an-step-label', c.label));
   if (c.method) hd.append(el('span', 'ch-method', c.method));
   hd.append(el('span', 'an-fun', c.fun));
-  if (c.kind === 'decide') hd.append(chip('variable', 'ch-chip-var',
-    'sets a variable the cards below can take values from', 'variable'));
-  else if (!c.object) hd.append(chip('result', 'ch-chip-result',
+  if (!c.object) hd.append(chip('result', 'ch-chip-result',
     'a result card: it reads the object and passes it on unchanged', 'corner-down-right'));
   if (c.changes_cells) hd.append(chip('cells', 'ch-chip-cells', 'can drop cells: every card below reruns when it does'));
   if (!c.declared) hd.append(chip('reads all', 'ch-chip-undeclared',
@@ -551,7 +588,7 @@ function cardDetail(c: Card, h: ChainHelpers): HTMLElement[] {
   };
   const block = h.paramsBlock({ id: c.id, params: c.params.filter(p => p.type !== 'steps') }, send,
     `chain/${c.id}`, h.refresh);
-  bindControls(c, block);
+  wireControls(c, block);
   body.append(block);
   for (const t of c.tables) body.append(h.tableBlock(`chain/${c.id}`, t));
   out.push(body);
@@ -656,7 +693,8 @@ function lineEl(c: Card, h: ChainHelpers): HTMLElement {
   const how = c.method ?? stepLabels(c).join(' \u00b7 ');
   if (how) hd.append(el('span', 'ch-method', how));
   hd.append(el('span', 'ch-line-fill'));
-  for (const p of takes(c)) hd.append(chip(p.bound!, 'ch-chip-var ch-wire', takesText(c, p)));
+  for (const p of takes(c)) hd.append(chip(p.wire!.node, 'ch-chip-var ch-wire' + (p.wire!.override ? ' ch-wire-off' : ''),
+    takesText(c, p)));
   hd.append(runButton(c), removeButton(c));
   hd.addEventListener('click', () => {
     if (open) expanded.delete(c.id); else { expanded.add(c.id); reveal = c.id; }
@@ -677,10 +715,10 @@ function glyphEl(c: Card): HTMLElement {
   const t = takes(c);
   if (t.length) {
     const dots = el('span', 'ch-glyph-wires');
-    for (const p of t) dots.append(el('span', 'ch-wire-dot'));
+    for (const p of t) dots.append(el('span', 'ch-wire-dot' + (p.wire!.override ? ' ch-wire-off' : '')));
     box.append(dots);
   }
-  const values = c.params.filter(p => p.type !== 'steps' && !p.bound && p.default !== undefined &&
+  const values = c.params.filter(p => p.type !== 'steps' && !p.wire && p.default !== undefined &&
       JSON.stringify(p.value) !== JSON.stringify(p.default))
     .map(p => `${p.label}: ${typeof p.value === 'string' ? p.value : JSON.stringify(p.value)}`);
   const steps = stepLabels(c);
@@ -799,8 +837,7 @@ export function chainView(h: ChainHelpers): HTMLElement {
     root.append(el('div', 'panel-note', chain ? 'setting up the worker\u2026' : 'waiting for R\u2026'));
     return root;
   }
-  const strip = variablesStrip();
-  if (strip) root.append(strip);
+  root.append(nodesStrip());
   root.append(layout === 'compact'
     ? spine('ch-compact', c => lineEl(c, h), 'drag cards or a preset here from the card library', true, inputsLine())
     : spine('', c => cardEl(c, h), 'drag cards or a preset here from the card library', true, inputsEl()));
@@ -893,6 +930,16 @@ function fillLibrary(box: HTMLElement): void {
         () => sendToR('chain_add', { preset: p.id, at: n + 1 }),
         [chip(`${p.cards.length} cards`, '', names)]));
     }
+  }
+  if (match('value', 'node', 'variable')) {
+    const h = el('div', 'an-cat-h ch-lib-h');
+    h.append(icon('variable'), document.createTextNode('values'));
+    const it = libItem('Value', 'A named value several cards take through wires, such as the PCs ' +
+      'for UMAP and the network. Drop it in the cards\' space and wire it to their parameters.',
+      { kind: 'node' }, () => sendToR('chain_node_add', { name: nextNodeName() }), [],
+      'add a value node');
+    it.dataset.node = 'value';
+    box.append(h, it);
   }
   for (const [g, title] of KINDS) {
     const cards = chain.library.filter(c => c.kind === g && match(c.label, c.brief, c.fun));

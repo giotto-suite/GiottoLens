@@ -251,9 +251,6 @@
     .ch-var { font-family: monospace; font-size: 10px; padding: 1px 6px; border-radius: 8px;
       border: 1px solid #b45309; color: #fcd34d; }
     :root[data-theme="light"] .ch-var { color: #92400e; border-color: #f59e0b; }
-    .ch-bind { flex: 0 0 auto; width: auto; max-width: 90px; margin-left: 4px; font-size: 10px; }
-    .ch-boundval { flex: 1; font-family: monospace; font-size: 10px; color: #fcd34d; }
-    :root[data-theme="light"] .ch-boundval { color: #92400e; }
     .ch-method { flex-shrink: 0; font-size: 10px; color: var(--accent-fg); white-space: nowrap; }
     .ch-offer { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 5px 24px; }
     .ch-color { display: inline-flex; align-items: center; gap: 3px; }
@@ -372,6 +369,49 @@
     .ch-sym-list .ch-inputs::before, .ch-glyph-inputs::before { display: none; }
     .ch-gap .ch-ghost-need { pointer-events: none; margin: 0; }
     .ch-gap .ch-ghost-need + .ch-ghost-need { margin-top: 3px; }
+    /* Value nodes and wires: ports on parameter rows, the nodes strip */
+    .ch-has-port { position: relative; }
+    .ch-port { position: absolute; left: -14px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-radius: 50%;
+      box-sizing: border-box; border: 1.5px solid var(--fg-4); background: var(--bg-1); pointer-events: none; }
+    .ch-port.ch-port-used, .ch-port-head.ch-port-used { border-color: #f59e0b; background: #f59e0b; }
+    .ch-port.ch-port-over, .ch-port-head.ch-port-over { border-color: #f59e0b; border-style: dashed; opacity: 0.5; }
+    .ch-port-head { position: absolute; left: -5px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-radius: 50%;
+      box-sizing: border-box; border: 1.5px solid var(--fg-4); background: var(--bg-1); }
+    .ch-hd { position: relative; }
+    .ch-wireval { flex: 1; font-family: monospace; font-size: 10px; color: #fcd34d; }
+    .ch-wireval.ch-wire-off { flex: 0 0 auto; opacity: 0.5; text-decoration: line-through; }
+    :root[data-theme="light"] .ch-wireval { color: #92400e; }
+    .ch-wirebtn { margin-left: 4px; font-size: 10px; }
+    .ch-wire.ch-wire-off { opacity: 0.45; border-style: dashed; }
+    .ch-wire-dot.ch-wire-off { opacity: 0.35; }
+    .ch-var { cursor: pointer; }
+    .ch-var-empty { color: var(--fg-3); border-style: dashed; }
+    .ch-addvar { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 8px; }
+    .ch-addvar svg { width: 9px; height: 9px; }
+    .ch-root .ch-port[data-param]:not(.ch-port-used):not(.ch-port-over) { display: none; }
+    .ch-space .ch-port[data-param], .ch-space .ch-port-out { pointer-events: auto; cursor: crosshair; }
+    .ch-space .ch-port[data-param]:hover { box-shadow: 0 0 0 3px var(--accent-bg); }
+    .ch-wiring .ch-port-ok { border-color: var(--accent); background: var(--accent-bg); box-shadow: 0 0 0 3px var(--accent-bg); }
+    .ch-wiring .ch-port-no { opacity: 0.2; }
+    .ch-wiring .ch-port-hover { background: var(--accent); }
+    .ch-wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+    .ch-wire-path { fill: none; stroke-width: 2px; }
+    .ch-wire-used { stroke: #f59e0b; }
+    .ch-wire-over { stroke: #f59e0b; stroke-opacity: 0.3; stroke-dasharray: 4 4; }
+    .ch-hide-over .ch-wire-over { display: none; }
+    .ch-wire-temp { stroke: var(--accent); stroke-dasharray: 5 3; }
+    .ch-wire-lifted { display: none; }
+    .ch-vnode { position: absolute; width: 180px; padding: 4px 6px 6px; border: 1px solid #b45309; border-radius: 6px;
+      background: var(--bg-1); box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
+    .ch-vnode-untyped { border-style: dashed; border-color: var(--fg-4); }
+    .ch-vnode-hd { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; cursor: move; user-select: none; touch-action: none; }
+    .ch-vnode-hd > svg { width: 12px; height: 12px; color: #f59e0b; }
+    .ch-vnode-name { font-family: monospace; font-weight: 600; color: var(--fg-0); }
+    .ch-vnode-type { flex: 1; font-size: 10px; color: var(--fg-3); }
+    .ch-vnode .ch-remove { padding: 1px 3px; }
+    .ch-vnode-value { width: 100%; box-sizing: border-box; font-family: monospace; }
+    .ch-vnode-uses { margin-top: 3px; font-size: 10px; color: var(--fg-3); }
+    .ch-port.ch-port-out { left: auto; right: -5px; border-color: #f59e0b; background: #f59e0b; width: 10px; height: 10px; margin-top: -5px; }
     /* The cards' space (panels/chain-space.ts): over the dock, panned and zoomed */
     .ch-space { position: absolute; inset: 0; z-index: 40; overflow: hidden; background-color: var(--bg-0);
       background-image: radial-gradient(circle, var(--bg-3) 1px, transparent 1.2px); cursor: grab;

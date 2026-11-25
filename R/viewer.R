@@ -2064,8 +2064,13 @@ LensViewer <- R6::R6Class("LensViewer",
                 chain_step_remove = ch$remove_step(one(dat$id), one(dat$step)),
                 chain_step_set = do.call(ch$set_step, c(list(one(dat$id), one(dat$step)),
                     stats::setNames(list(dat$value), one(dat$param)))),
-                chain_bind = ch$bind(one(dat$id), one(dat$param),
-                    if (!is.null(dat$var) && nzchar(dat$var)) one(dat$var)),
+                chain_node_add = ch$add_node(if (!is.null(dat$name)) one(dat$name)),
+                chain_node_set = ch$set_node(one(dat$name), one(dat$value)),
+                chain_node_rename = ch$rename_node(one(dat$name), one(dat$to)),
+                chain_node_remove = ch$remove_node(one(dat$name)),
+                chain_connect = ch$connect(one(dat$node), one(dat$id), one(dat$param)),
+                chain_disconnect = ch$disconnect(one(dat$id), one(dat$param)),
+                chain_override = ch$override(one(dat$id), one(dat$param), isTRUE(dat$on)),
                 chain_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
                 chain_cancel = ch$cancel())
         }, error = function(e) {
@@ -3556,7 +3561,9 @@ LensViewer <- R6::R6Class("LensViewer",
                             priv$analysis_message(ws, parsed$type, dat),
                         chain_open = , chain_add = , chain_move = , chain_remove = , chain_set = ,
                         chain_step_add = , chain_step_move = , chain_step_remove = ,
-                        chain_step_set = , chain_bind = , chain_run = , chain_cancel =
+                        chain_step_set = , chain_node_add = , chain_node_set = ,
+                        chain_node_rename = , chain_node_remove = , chain_connect = ,
+                        chain_disconnect = , chain_override = , chain_run = , chain_cancel =
                             priv$chain_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear)
