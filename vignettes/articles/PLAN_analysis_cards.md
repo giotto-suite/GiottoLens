@@ -95,6 +95,12 @@ GiottoDisk `dev`.
      Dockview marks every drag over a panel droppable in the capture phase, so the editor
      tells a gap's drop by where the pointer is, never `e.defaultPrevented`. User-facing
      name: "workflow" / "workflow editor"; the code keeps "cards" / "chain".
+   - A module-only view opens in a dock group of its own (`showBuiltin()`), so the pane the
+     module maximizes holds it alone; the groups' sizes are kept and given back when it goes
+     (`closeView()`, after laying the dock out at its size then, since the Analysis tray
+     widens again as it goes). For every module, the maximized pane's tab bar is hidden
+     (`lens-module-view`, set from dockview's maximize events, which a restored layout fires
+     too): registration's spatial pane shows no tab bar either.
 2b. **Soft placement and the Inputs card** (2026-11-24, done, uncommitted). Strict refusal did
    not fit objects already partly worked, templates, or workflows continuing from another.
    - Every gap takes every card. During a drag, gaps where the card has what it reads light

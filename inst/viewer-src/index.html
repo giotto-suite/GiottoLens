@@ -437,6 +437,8 @@
     .ch-vnode-value { width: 100%; box-sizing: border-box; font-family: monospace; }
     .ch-vnode-uses { margin-top: 3px; font-size: 10px; color: var(--fg-3); }
     .ch-port.ch-port-out { left: auto; right: -5px; border-color: #f59e0b; background: #f59e0b; width: 10px; height: 10px; margin-top: -5px; }
+    /* A module's view alone (panels/dock.ts focusView()): no tab bar */
+    .lens-module-view > .dv-tabs-and-actions-container { display: none; }
     /* The workflow editor (panels/chain-space.ts): a dock view, the workflow module's */
     .ch-space { position: absolute; inset: 0; overflow: hidden; background-color: var(--bg-0);
       background-image: radial-gradient(circle, var(--bg-3) 1px, transparent 1.2px); cursor: grab;

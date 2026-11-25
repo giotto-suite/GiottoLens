@@ -698,11 +698,17 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     ch$add("umap")
     expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
 
-    # The workflow module: its view alone in the data area, the card library
-    # in the tray, a control per section; the Analysis tray shows the glyphs
+    # The workflow module: its view alone in the data area (a pane of its own,
+    # no tab bar), the card library in the tray, a control per section; the
+    # Analysis tray shows the glyphs
+    sizes <- "JSON.stringify([...document.querySelectorAll('#dock .dv-groupview')].map(g => [Math.round(g.getBoundingClientRect().width), Math.round(g.getBoundingClientRect().height)]))"
+    before <- br$js(sizes)
     br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
     sp <- "[data-panel=workflow] .ch-space"
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 2", sp), 30))
+    expect_true(browser_wait(br, "(() => { const g = document.querySelector('#dock .lens-module-view');
+        return !!g && g.querySelectorAll('.dv-tab').length === 1 &&
+          getComputedStyle(g.querySelector('.dv-tabs-and-actions-container')).display === 'none'; })()"))
     expect_identical(br$js("window.__giottolens.store.getState().module"), "workflow")
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=lib_cluster] .ch-lib-item[data-card=cluster]')"))
     expect_true(browser_wait(br, "document.getElementById('drawer').classList.contains('narrow')"))
@@ -789,6 +795,9 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     expect_true(browser_wait(br, "!document.querySelector('[data-panel=workflow]') && !document.getElementById('drawer').classList.contains('narrow')"))
     expect_null(br$js("window.__giottolens.store.getState().module"))
     expect_false("workflow" %in% v$panels()$id)
+    # The panes at the sizes they had, their tab bars back
+    expect_true(browser_wait(br, sprintf("%s === %s", sizes, encodeString(before, quote = "'"))))
+    expect_false(br$js("!!document.querySelector('#dock .lens-module-view')"))
     v$set_module("workflow")
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-card')", sp)))
     expect_identical(cam()$k, k)
