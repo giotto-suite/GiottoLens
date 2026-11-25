@@ -327,6 +327,388 @@
                 nrow(tab), sum(tab$p_adj_higher < 0.05), sum(tab$p_adj_lower < 0.05)))
     })
 
+# ── Spatial patterns ───────────────────────────────────────────────────────
+
+# Genes whose expression is spatially autocorrelated over a spatial network:
+# Moran's I, Geary's C or binSpect, by Giotto's spatAutoCorParam (on disk none:
+# Giotto has no method for disk-backed expression yet). Their scores go into
+# the feature metadata (`<method>.z`, `.p`, `.padj`), where Co-expression
+# modules picks its genes.
+.steplib_spatial_genes <- function() .step("spatial_genes", "Spatial genes", kind = "analyze",
+    fun = "analyzeData", derived = "feats_call",
+    brief = "The genes expressed in spatial patterns across the tissue, ranked.",
+    methods = local({
+        adjust <- .advanced(.param("adjust_method", "p-value adjustment", lapply(
+            c("fdr", "BH", "BY", "holm", "hochberg", "hommel", "bonferroni", "none"),
+            function(m) .ch(m, value = m)), "fdr"))
+        autocor <- list(
+            null = .param("null", "null model", list(
+                .ch("permutation", value = "permutation"),
+                .ch("covariate", "covariate groups", value = "covariate")), "permutation"),
+            adjust_method = adjust)
+        covariate <- list(
+            .advanced(utils::modifyList(.text_param("covariate", "covariate", default = "libsize",
+                placeholder = "libsize or a cell metadata column"),
+                list(show_if = list(null = "covariate")))),
+            .advanced(utils::modifyList(.num("n_groups", "covariate groups", 10, c(2, 50),
+                min = 2, integer = TRUE), list(show_if = list(null = "covariate")))))
+        .methods(verb = c("analyzeData", "GiottoClass"), ctor = "spatAutoCorParam", list(
+            .method("moran", "Moran's I", "moranParam", ctor = "spatAutoCorParam",
+                spec = autocor, fields = covariate),
+            .method("geary", "Geary's C", "gearyParam", ctor = "spatAutoCorParam",
+                spec = autocor, fields = covariate),
+            .method("binspect", "binSpect", "binSpectParam", ctor = "spatAutoCorParam",
+                spec = list(null = NULL, weighted = NULL, adjust_method = adjust,
+                    bin_method = .param("bin_method", "binarize by", list(
+                        .ch("kmeans", "k-means", value = "kmeans"),
+                        .ch("rank", "rank", value = "rank")), "kmeans")))))
+    }),
+    params = list(
+        .item_param("expression_values", "expression values", "expression",
+            c("normalized", "scaled")),
+        .item_param("network", "spatial network", "spatial_network"),
+        .param("feats", "genes", list(.ch("all", "all", value = "all"),
+            .ch("hvf", "highly variable", value = "hvf")), "all"),
+        .num("top", "rows shown", 100, c(10, 1000), min = 1, integer = TRUE)),
+    reads = function(p) if (identical(p$feats, "hvf")) list(.item("feat_meta", "hvf")),
+    prepare = function(p) {
+        p["feats_call"] <- list(if (identical(p$feats, "hvf"))
+            quote(GiottoClass::fDataDT(g)[hvf == "yes", feat_ID]))
+        p
+    },
+    chunk = quote(
+        g <- Giotto::analyzeData(g, param = .(method_call),
+            expression_values = .(expression_values$name),
+            spatial_network_name = .(network$name), feats = .(feats_call),
+            return_gobject = TRUE)),
+    writes = function(p) lapply(paste0(p$method, c(".z", ".p", ".padj")),
+        function(n) .item("feat_meta", n)),
+    report = function(g, vars, p, before) {
+        fm <- as.data.frame(GiottoClass::fDataDT(g))
+        col <- function(s) fm[[paste0(p$method, s)]]
+        t <- data.frame(feat = as.character(fm$feat_ID), z = col(".z"), p_value = col(".p"),
+            padj = col(".padj"))
+        t <- t[!is.na(t$padj), , drop = FALSE]
+        t <- t[order(t$padj, -t$z), , drop = FALSE]
+        rownames(t) <- NULL
+        list(spatial_genes = utils::head(t, p$top),
+            summary = sprintf("%d genes, %d at adjusted p < 0.05 (%s)", nrow(t),
+                sum(t$padj < 0.05, na.rm = TRUE), p$method))
+    })
+
+# Modules of spatially co-expressed genes: the genes a Spatial genes step
+# scored best, correlated after smoothing over the network, clustered. Each
+# cell's score per module is a spatial enrichment, shown as cell columns. The
+# number of modules is set here; picking it from the silhouette curve, as the
+# catalog's did, is a decision node's (phase 4).
+.steplib_coexpression <- function() .step("coexpression", "Co-expression modules",
+    kind = "analyze", fun = "spatialCoexpression", derived = "feats_call",
+    brief = "Groups the spatial genes into modules expressed together across the tissue.",
+    params = list(
+        .item_param("expression_values", "expression values", "expression",
+            c("normalized", "scaled")),
+        .item_param("network", "spatial network", "spatial_network"),
+        .param("scores", "spatial genes by", list(.ch("binspect", "binSpect", value = "binspect"),
+            .ch("moran", "Moran's I", value = "moran"), .ch("geary", "Geary's C", value = "geary")),
+            "binspect"),
+        .num("padj", "adj. p below", 0.05, c(1e-10, 0.1), min = 0, max = 1, log = TRUE),
+        .num("n", "genes (at most)", 80, c(10, 500), min = 3, max = 2000, integer = TRUE),
+        .num("n_modules", "modules", 6, c(2, 30), min = 2, max = 100, integer = TRUE),
+        .num("smoothing", "neighbor weight", "auto", c(0, 1), min = 0, max = 1, auto = TRUE,
+            step = 0.05),
+        .param("cor_method", "correlation", list(.ch("pearson", value = "pearson"),
+            .ch("spearman", value = "spearman")), "pearson"),
+        .param("score_stat", "module score", list(.ch("mean", value = "mean"),
+            .ch("zmean", value = "zmean")), "mean"),
+        .advanced(.num("hops", "neighbor hops", 1, c(1, 5), min = 1, max = 20, integer = TRUE)),
+        .advanced(.param("weighted", "use link weights", list(.ch(FALSE, "no"),
+            .ch(TRUE, "yes")), "FALSE")),
+        .advanced(.param("cluster_method", "clustering linkage", lapply(c("ward.D", "ward.D2",
+            "complete", "average", "single", "mcquitty", "median", "centroid"),
+            function(m) .ch(m, value = m)), "ward.D")),
+        .name_param("spatial_module", id = "name", label = "name")),
+    reads = function(p) list(.item("feat_meta", paste0(p$scores, ".padj")),
+        .item("feat_meta", paste0(p$scores, ".z"))),
+    # The genes: those scored best, below the adjusted p-value
+    prepare = function(p) {
+        padj <- as.name(paste0(p$scores, ".padj"))
+        z <- as.name(paste0(p$scores, ".z"))
+        p$feats_call <- bquote(utils::head(GiottoClass::fDataDT(g)[order(.(padj), -.(z))][
+            .(padj) < .(p$padj), feat_ID], .(p$n)))
+        p
+    },
+    chunk = quote(
+        g <- Giotto::spatialCoexpression(g, expression_values = .(expression_values$name),
+            spatial_network_name = .(network$name), feats = .(feats_call),
+            smoothing = .(smoothing), weighted = .(weighted), hops = .(hops),
+            cor_method = .(cor_method), n_modules = .(n_modules),
+            cluster_method = .(cluster_method), score_stat = .(score_stat), name = .(name))),
+    writes = function(p) list(.item("feat_meta", p$name), .item("spat_enrich", p$name)),
+    report = function(g, vars, p, before) {
+        fm <- as.data.frame(GiottoClass::fDataDT(g))
+        fm <- fm[!is.na(fm[[p$name]]), , drop = FALSE]
+        genes <- data.frame(gene = as.character(fm$feat_ID), module = as.integer(fm[[p$name]]),
+            module_cor = fm[[paste0(p$name, "_cor")]])
+        genes <- genes[order(genes$module, -genes$module_cor), , drop = FALSE]
+        rownames(genes) <- NULL
+        e <- as.data.frame(GiottoClass::getSpatialEnrichment(g, name = p$name,
+            output = "data.table"))
+        mods <- setdiff(names(e), "cell_ID")
+        meta <- data.frame(cell_ID = as.character(e$cell_ID))
+        for (k in mods) meta[[paste0(p$name, "_", k)]] <- e[[k]]
+        list(meta = meta, genes = genes,
+            summary = sprintf("%d genes in %d modules", nrow(genes), length(mods)))
+    })
+
+# Genes whose expression in a cell type changes next to another cell type
+.steplib_icf <- function() .step("icf", "Interaction-changed genes", kind = "analyze",
+    fun = "findInteractionChangedFeats", derived = "feats",
+    brief = "Genes whose expression in one cell type changes next to another cell type.",
+    params = list(
+        .item_param("expression_values", "expression values", "expression",
+            c("normalized", "scaled")),
+        .item_param("groups", "cell types", "cell_group", c("cell_type", "leiden_clus")),
+        .item_param("network", "spatial network", "spatial_network"),
+        .param("diff_test", "test", list(.ch("permutation", value = "permutation"),
+            .ch("limma", value = "limma", disk = FALSE), .ch("t.test", value = "t.test",
+            disk = FALSE), .ch("wilcox", value = "wilcox", disk = FALSE)), "permutation"),
+        .num("nr_permutations", "permutations", 1000, c(10, 10000), min = 1, integer = TRUE,
+            log = TRUE),
+        .param("adjust_method", "p-value adjustment", lapply(c("fdr", "bonferroni", "BH",
+            "holm", "hochberg", "hommel", "BY", "none"), function(m) .ch(m, value = m)), "fdr"),
+        .advanced(.text_param("selected_feats", "genes to test", placeholder = "all genes")),
+        .advanced(.num("minimum_unique_cells", "min cells of the cell type", 1, c(1, 50),
+            min = 1, integer = TRUE)),
+        .advanced(.num("minimum_unique_int_cells", "min cells of the neighbor type", 1,
+            c(1, 50), min = 1, integer = TRUE)),
+        .advanced(.param("exclude_selected_cells_from_test",
+            "exclude neighbor-linked cells from other",
+            list(.ch(TRUE, "yes"), .ch(FALSE, "no")), "TRUE")),
+        .advanced(.num("seed_number", "seed", 1234, c(1, 10000), min = 0, integer = TRUE))),
+    reads = function(p) list(),
+    prepare = function(p) {
+        f <- trimws(strsplit(p$selected_feats %||% "", ",", fixed = TRUE)[[1L]])
+        p["feats"] <- list(if (length(f <- f[nzchar(f)])) f)
+        p
+    },
+    # Giotto's test lives in edgeicg, which is not on CRAN
+    check = function(p) if (!requireNamespace("edgeicg", quietly = TRUE))
+        "needs the edgeicg package: devtools::install_github(\"drieslab/edgeicg\")",
+    chunk = quote(
+        icf <- Giotto::findInteractionChangedFeats(g,
+            expression_values = .(expression_values$name), selected_feats = .(feats),
+            cluster_column = .(groups$name), spatial_network_name = .(network$name),
+            minimum_unique_cells = .(minimum_unique_cells),
+            minimum_unique_int_cells = .(minimum_unique_int_cells), diff_test = .(diff_test),
+            nr_permutations = .(nr_permutations), adjust_method = .(adjust_method),
+            exclude_selected_cells_from_test = .(exclude_selected_cells_from_test),
+            do_parallel = FALSE, seed_number = .(seed_number))),
+    report = function(g, vars, p, before) {
+        s <- as.data.frame(vars$icf$ICFscores)
+        t <- data.frame(gene = as.character(s$feats), cell_type = as.character(s$cell_type),
+            neighbor_type = as.character(s$int_cell_type), cells = s$nr_select,
+            neighbor_cells = s$int_nr_select, sel = s$sel, other = s$other,
+            log2fc = s$log2fc, p_adj = s$p.adj)
+        t <- t[order(t$p_adj, -abs(t$log2fc)), , drop = FALSE]
+        rownames(t) <- NULL
+        list(icf = utils::head(t, 2000L), summary = sprintf(
+            "%d gene x cell type pairs tested, %d at adjusted p < 0.05", nrow(t),
+            sum(t$p_adj < 0.05, na.rm = TRUE)))
+    })
+
+# ── Niches ─────────────────────────────────────────────────────────────────
+
+# Per cell, the share of each group among its spatial neighbors
+.steplib_composition <- function() .step("composition", "Neighborhood composition",
+    kind = "analyze", fun = "calculateLabelProportions",
+    brief = "For each cell, the share of each cell type among its spatial neighbors.",
+    params = list(
+        .item_param("network", "spatial network", "spatial_network"),
+        .item_param("groups", "groups", "cell_group", c("cell_type", "leiden_clus")),
+        .name_param("proportions", id = "name", label = "name")),
+    reads = function(p) list(),
+    chunk = quote(
+        g <- GiottoClass::calculateLabelProportions(g, labels = .(groups$name),
+            group_method = "spatialnetwork", spatial_network_name = .(network$name),
+            name = .(name), output = "gobject")),
+    writes = function(p) list(.item("spat_enrich", p$name)),
+    report = function(g, vars, p, before) {
+        e <- GiottoClass::getSpatialEnrichment(g, name = p$name, output = "data.table")
+        list(summary = sprintf("%d cells, %d groups", nrow(e), ncol(e) - 1L))
+    })
+
+# Cells grouped by their neighborhood composition, by k-means: niche 1 the
+# largest. k is set here; picking it from the silhouette curve, as the
+# catalog's Niches did, is a decision node's (phase 4).
+.steplib_niches <- function() .step("niches", "Niche clusters", kind = "cluster",
+    fun = "kmeans",
+    brief = "Groups the cells by the mix of cell types around them.",
+    params = list(
+        .item_param("proportions", "composition", "spat_enrich"),
+        .num("k", "niches (k)", 6, c(2, 20), min = 2, integer = TRUE),
+        .advanced(.num("iter_max", "max iterations", 1000, c(10, 5000), min = 1,
+            integer = TRUE, log = TRUE)),
+        .advanced(.num("nstart", "random starts", 100, c(1, 500), min = 1, integer = TRUE,
+            log = TRUE)),
+        .advanced(.param("algorithm", "k-means algorithm", lapply(c("Hartigan-Wong",
+            "Lloyd", "Forgy", "MacQueen"), function(m) .ch(m, value = m)), "Hartigan-Wong")),
+        .advanced(.num("seed", "seed", 1234, c(1, 10000), min = 0, integer = TRUE)),
+        .name_param("niche", id = "name", label = "name")),
+    reads = function(p) list(),
+    chunk = quote({
+        prop <- as.data.frame(GiottoClass::getSpatialEnrichment(g, name = .(proportions$name),
+            output = "data.table"))
+        set.seed(.(seed))
+        km <- stats::kmeans(as.matrix(prop[setdiff(names(prop), "cell_ID")]), centers = .(k),
+            iter.max = .(iter_max), nstart = .(nstart), algorithm = .(algorithm))
+        g <- GiottoClass::addCellMetadata(g, new_metadata = stats::setNames(data.frame(
+            prop$cell_ID, paste("niche", match(km$cluster, order(-km$size)))),
+            c("cell_ID", .(name))), by_column = TRUE, column_cell_ID = "cell_ID")
+    }),
+    writes = function(p) list(.item("cell_group", p$name)),
+    report = function(g, vars, p, before) {
+        prop <- vars$prop
+        types <- setdiff(names(prop), "cell_ID")
+        cm <- as.data.frame(GiottoClass::pDataDT(g))
+        niche <- as.character(cm[[p$name]])
+        lv <- paste("niche", sort(unique(as.integer(sub("niche ", "", niche[!is.na(niche)],
+            fixed = TRUE)))))
+        at <- niche[match(prop$cell_ID, cm$cell_ID)]
+        comp <- do.call(rbind, lapply(lv, function(k) {
+            rows <- which(at == k)
+            data.frame(niche = k, cell_type = types, cells = length(rows),
+                proportion = unname(colMeans(as.matrix(prop[rows, types, drop = FALSE]))))
+        }))
+        meta <- data.frame(cell_ID = as.character(cm$cell_ID))
+        meta[[p$name]] <- factor(niche, levels = lv)
+        sizes <- table(factor(niche, levels = lv))
+        list(meta = meta, composition = comp,
+            summary = paste0(length(lv), " niches: ",
+                paste(sprintf("%s %d", names(sizes), as.integer(sizes)), collapse = ", ")))
+    })
+
+# ── Selections (the viewer's saved selections, adr/0029) ────────────────────
+
+.steplib_subset <- function() .step("subset", "Subset to a selection", kind = "filter",
+    fun = "subsetGiotto", changes_cells = TRUE,
+    brief = "Keeps the cells of a saved selection, for the steps below.",
+    params = list(.selection_param("selection", "selection")),
+    reads = function(p) list(),
+    chunk = quote(
+        g <- GiottoClass::subsetGiotto(g,
+            cell_ids = intersect(.(selection), GiottoClass::spatIDs(g)), verbose = FALSE)),
+    report = function(g, vars, p, before) {
+        ids <- as.character(GiottoClass::spatIDs(before))
+        kept <- as.character(GiottoClass::spatIDs(g))
+        list(meta = data.frame(cell_ID = ids, pass = ifelse(ids %in% kept, "pass", "removed")),
+            summary = sprintf("%d of %d cells", length(kept), length(ids)))
+    })
+
+# Markers of one group of cells against another: a table of genes by group,
+# in rank order, with the columns Giotto's method gives
+.markers_table <- function(m) {
+    m <- as.data.frame(m)
+    names(m) <- gsub(".", "_", names(m), fixed = TRUE)
+    names(m)[names(m) == "feats"] <- "feat"
+    names(m)[names(m) == "cluster"] <- "group"
+    if ("summary_logFC" %in% names(m)) {
+        m <- m[!startsWith(names(m), "logFC")]
+        names(m)[names(m) == "summary_logFC"] <- "logFC"
+    }
+    if ("comb_score" %in% names(m)) m <- m[is.finite(m$comb_score), , drop = FALSE]
+    rank <- intersect(c("Top", "comb_rank", "ranking"), names(m))
+    if (nrow(m)) {
+        m$group <- as.character(m$group)
+        m <- m[order(m$group, if (length(rank)) m[[rank[[1L]]]] else seq_len(nrow(m))), ,
+            drop = FALSE]
+    }
+    m <- m[c(intersect(c("group", "feat"), names(m)), setdiff(names(m), c("group", "feat")))]
+    rownames(m) <- NULL
+    m
+}
+
+# The methods findMarkers() compares two groups of cells by
+.pair_markers_methods <- function() .methods(verb = c("analyzeData", "GiottoClass"), list(
+    .method("scran", "scran", "scranMarkersParam"),
+    .method("gini", "Gini", "giniMarkersParam", fields = .pick_params(
+        .preprocess_params()$markers, c("min_expression", "min_detection")))))
+
+.steplib_compare_selections <- function() .step("compare_selections", "Compare selections",
+    kind = "analyze", fun = "findMarkers", derived = c("a_name", "b_name", "labels", "b_label"),
+    brief = "The genes that differ between the cells of two saved selections, or one and the rest.",
+    methods = .pair_markers_methods(),
+    params = list(
+        .selection_param("a", "selection"),
+        .selection_param("b", "against", optional = TRUE),
+        .item_param("expression_values", "expression values", "expression",
+            c("normalized", "scaled"))),
+    reads = function(p) list(),
+    # The cells of `a` and of `b` (else every other cell), those in both left out
+    prepare = function(p) {
+        ids <- quote(GiottoClass::spatIDs(g))
+        p$b_label <- if (nzchar(p$b_name)) p$b_name else "rest"
+        p$labels <- if (nzchar(p$b_name))
+            bquote(ifelse(.(ids) %in% setdiff(.(p$a), .(p$b)), .(p$a_name),
+                ifelse(.(ids) %in% setdiff(.(p$b), .(p$a)), .(p$b_name), NA)))
+            else bquote(ifelse(.(ids) %in% .(p$a), .(p$a_name), "rest"))
+        p
+    },
+    check = function(p) if (identical(p$a_name, p$b_name)) "compare two different selections",
+    chunk = quote(
+        markers <- Giotto::findMarkers(
+            GiottoClass::addCellMetadata(g, new_metadata = data.frame(
+                cell_ID = GiottoClass::spatIDs(g), lens_compare = .(labels)),
+                by_column = TRUE, column_cell_ID = "cell_ID"),
+            expression_values = .(expression_values$name), cluster_column = "lens_compare",
+            method = .(method), ..(method_args), group_1 = .(a_name), group_2 = .(b_label),
+            group_1_name = .(a_name), group_2_name = .(b_label))),
+    report = function(g, vars, p, before) {
+        m <- vars$markers
+        if (!is.data.frame(m)) m <- m[[1L]]
+        m <- .markers_table(m)
+        list(markers = m, summary = sprintf("%d genes, %s vs %s (%s)", nrow(m), p$a_name,
+            p$b_label, p$method))
+    })
+
+.steplib_markers_between <- function() .step("markers_between", "Markers between groups",
+    kind = "analyze", fun = "findMarkers", derived = c("g1", "g2", "g2_label"),
+    brief = "The genes that differ between two groups of a cell column, or one and the rest.",
+    methods = .pair_markers_methods(),
+    params = list(
+        .item_param("expression_values", "expression values", "expression",
+            c("normalized", "scaled")),
+        .item_param("cluster_column", "groups", "cell_group"),
+        .text_param("group_1", "group 1", placeholder = "group names, comma-separated"),
+        .text_param("group_2", "group 2", placeholder = "empty: all other groups")),
+    reads = function(p) list(),
+    prepare = function(p) {
+        split <- function(x) { x <- trimws(strsplit(x %||% "", ",", fixed = TRUE)[[1L]]); x[nzchar(x)] }
+        p$g1 <- split(p$group_1)
+        g2 <- split(p$group_2)
+        p$g2_label <- if (length(g2)) paste(g2, collapse = ", ") else "rest"
+        # The rest: every other group of the column, when it runs
+        p$g2 <- if (length(g2)) g2 else bquote(setdiff(
+            unique(stats::na.omit(GiottoClass::pDataDT(g)[[.(p$cluster_column$name)]])), .(p$g1)))
+        p
+    },
+    check = function(p) {
+        if (!length(p$g1)) return("name the groups of group 1")
+        both <- intersect(p$g1, if (is.character(p$g2)) p$g2)
+        if (length(both)) paste("in group 1 and group 2:", paste(both, collapse = ", "))
+    },
+    chunk = quote(
+        markers <- Giotto::findMarkers(g, expression_values = .(expression_values$name),
+            cluster_column = .(cluster_column$name), method = .(method), ..(method_args),
+            group_1 = .(g1), group_2 = .(g2), group_1_name = .(paste(g1, collapse = ", ")),
+            group_2_name = .(g2_label))),
+    report = function(g, vars, p, before) {
+        m <- vars$markers
+        if (!is.data.frame(m)) m <- m[[1L]]
+        m <- .markers_table(m)
+        list(markers = m, summary = sprintf("%d genes, %s vs %s (%s)", nrow(m),
+            paste(p$g1, collapse = ", "), p$g2_label, p$method))
+    })
+
 # ── Templates ─────────────────────────────────────────────────────────────────
 #
 # A template's step may give `params` and, for a step with operations,
@@ -346,3 +728,24 @@
 .template_interactions <- function() list(id = "interactions", label = "Spatial interactions",
     brief = "Which groups of cells are neighbors more or less often than by chance.",
     steps = lapply(c("spatial_network", "proximity"), function(k) list(step = k)))
+
+# The catalog's other analyses, as templates added below Preprocessing (or on
+# an object that has clusters or cell types already)
+.template_spatial_genes <- function() list(id = "spatial_genes", label = "Spatial genes",
+    brief = "Which genes are expressed in spatial patterns across the tissue.",
+    steps = lapply(c("spatial_network", "spatial_genes"), function(k) list(step = k)))
+
+.template_coexpression <- function() list(id = "coexpression",
+    label = "Spatial co-expression modules",
+    brief = "Modules of spatial genes expressed together, and where each module is high.",
+    steps = list(list(step = "spatial_network"),
+        list(step = "spatial_genes", params = list(method = "binspect")),
+        list(step = "coexpression")))
+
+.template_niches <- function() list(id = "niches", label = "Niches",
+    brief = "Groups the cells by the mix of cell types around them.",
+    steps = lapply(c("spatial_network", "composition", "niches"), function(k) list(step = k)))
+
+.template_icf <- function() list(id = "icf", label = "Interaction-changed genes",
+    brief = "Genes whose expression in one cell type changes next to another cell type.",
+    steps = lapply(c("spatial_network", "icf"), function(k) list(step = k)))

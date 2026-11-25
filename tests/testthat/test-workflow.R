@@ -26,10 +26,10 @@ test_that("items name what a step reads; an empty one takes a preferred or the l
 # A workflow over the analysis fixture in this session, with steps `steps` besides
 # the library's. `ran()` and `rebased()` list the steps the worker ran or put
 # on a new object since `clear()`.
-lens_workflow_local <- function(steps = list()) {
+lens_workflow_local <- function(steps = list(), selections = function() list()) {
     fx <- lens_analysis_fixture()
     run <- .local_runner(fx$mem)
-    ch <- .LensWorkflow$new(run, root = "snapshot:test", steps = steps)
+    ch <- .LensWorkflow$new(run, root = "snapshot:test", steps = steps, selections = selections)
     priv <- get("private", ch$.__enclos_env__)
     from <- 0L
     how <- function(h) {
@@ -393,7 +393,7 @@ test_that("the Steps view takes steps dragged in from the library and runs them"
     ch$remove("nn_network")
     expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 0", 30))
 
-    res <- drag("[data-panel=library-flyout] .wf-lib-item:not([data-step])", ".wf-gap[data-at='0']")
+    res <- drag("[data-panel=library-flyout] .wf-lib-item[data-template=interactions]", ".wf-gap[data-at='0']")
     expect_true(res$took)
     expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 2", 30))
     res <- drag("[data-panel=library-flyout] .wf-lib-item[data-step=filter]", ".wf-gap[data-at='0']")
@@ -804,4 +804,128 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-step')", sp)))
     expect_identical(cam()$k, k)
     expect_length(br$errors(), 0L)
+})
+
+
+test_that("steps read saved selections: subset, compare, keyed by their rules", {
+    fx <- lens_analysis_fixture()
+    ids <- as.character(GiottoClass::spatIDs(fx$mem))
+    sels <- list(left = list(key = "rules-1", cells = function() ids[seq_len(length(ids) %/% 2)]),
+        right = list(key = "rules-2", cells = function() ids[-seq_len(length(ids) %/% 2)]))
+    r <- lens_workflow_local(selections = function() sels)
+    ch <- lens_workflow_preprocess(r$ch)
+    # A selection is picked from the saved ones; none picked, the step waits
+    ch$add("compare_selections")
+    expect_match(ch$steps()$message[ch$steps()$id == "compare_selections"], "pick a saved selection")
+    sp <- Filter(function(q) q$id == "a", ch$state()$steps[[length(ch$steps()$id)]]$params)[[1L]]
+    expect_identical(vapply(sp$choices, `[[`, "", "value"), c("", "left", "right"))
+    ch$set("compare_selections", a = "left", b = "right")
+    # The code shown reads the cells from the viewer; the code run gets them as a variable
+    code <- gsub("\\s+", " ", ch$code())
+    expect_match(code, 'viewer$selections("left")', fixed = TRUE)
+    expect_match(code, 'group_1 = "left", group_2 = "right"', fixed = TRUE)
+    expect_false(grepl(".sel_", code, fixed = TRUE))
+    # The Inputs head lists them, from the viewer
+    expect_true(all(c("left", "right") %in% ch$inputs()$name[ch$inputs()$kind == "selection"]))
+    suppressMessages(ch$run())
+    expect_identical(ch$steps()$status[ch$steps()$id == "compare_selections"], "done")
+    expect_match(ch$steps()$message[ch$steps()$id == "compare_selections"], "left vs right")
+    # One against the rest
+    ch$set("compare_selections", b = NULL)
+    expect_match(gsub("\\s+", " ", ch$code()), 'group_2 = "rest"', fixed = TRUE)
+    # A subset to a selection drops the other cells for the steps below
+    ch$add("subset", at = 1L, params = list(selection = "left"))
+    expect_match(gsub("\\s+", " ", ch$code()), 'cell_ids = intersect(viewer$selections("left"),', fixed = TRUE)
+    r$clear()
+    suppressMessages(ch$run(through = "subset"))
+    expect_match(ch$steps()$message[[1L]], sprintf("^%d of %d cells", length(ids) %/% 2, length(ids)))
+    # Its rules changed: the step and those below run again
+    k <- ch$keys()[["subset"]]
+    sels$left$key <- "rules-3"
+    expect_false(identical(ch$keys()[["subset"]], k))
+    # A selection removed blocks the steps reading it
+    sels$left <- NULL
+    expect_match(ch$steps()$message[[1L]], "no saved selection 'left'")
+})
+
+test_that("markers between two groups of a column, or one and the rest", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    ch$add("markers_between", params = list(cluster_column = "leiden_clus"))
+    expect_match(ch$steps()$message[ch$steps()$id == "markers_between"], "name the groups of group 1")
+    ch$set("markers_between", group_1 = "1")
+    expect_match(gsub("\\s+", " ", ch$code()), 'group_2 = setdiff(unique(stats::na.omit(GiottoClass::pDataDT(g)[["leiden_clus"]])), "1")', fixed = TRUE)
+    suppressMessages(ch$run())
+    expect_identical(ch$steps()$status[ch$steps()$id == "markers_between"], "done")
+    expect_match(ch$steps()$message[ch$steps()$id == "markers_between"], "1 vs rest")
+    ch$set("markers_between", group_2 = "1")
+    expect_match(ch$steps()$message[ch$steps()$id == "markers_between"], "in group 1 and group 2: 1")
+})
+
+test_that("spatial genes by Moran's I, Geary's C or binSpect over a spatial network", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    ch$add("spatial_network")
+    ch$add("spatial_genes")
+    sg <- ch$state()$steps[[length(ch$steps()$id)]]
+    menu <- Filter(function(q) q$id == "method", sg$params)[[1L]]
+    expect_identical(vapply(menu$choices, `[[`, "", "value"), c("moran", "geary", "binspect"))
+    expect_match(gsub("\\s+", " ", ch$code()),
+        'g <- Giotto::analyzeData(g, param = Giotto::spatAutoCorParam("moran"', fixed = TRUE)
+    suppressMessages(ch$run())
+    d <- ch$steps()
+    expect_identical(d$status[d$id == "spatial_genes"], "done")
+    expect_match(d$message[d$id == "spatial_genes"], "^\\d+ genes, \\d+ at adjusted p < 0.05 \\(moran\\)")
+    tab <- ch$result("spatial_genes")$spatial_genes
+    expect_identical(names(tab), c("feat", "z", "p_value", "padj"))
+    ch$set("spatial_genes", method = "binspect", bin_method = "rank")
+    expect_match(gsub("\\s+", " ", ch$code()), 'spatAutoCorParam("binspect", adjust_method = "fdr", bin_method = "rank"', fixed = TRUE)
+    suppressMessages(ch$run())
+    expect_identical(ch$steps()$status[ch$steps()$id == "spatial_genes"], "done")
+    # Only the highly variable genes: it reads the hvf column
+    ch$set("spatial_genes", feats = "hvf")
+    expect_match(gsub("\\s+", " ", ch$code()), 'feats = GiottoClass::fDataDT(g)[hvf == "yes", feat_ID]', fixed = TRUE)
+})
+
+test_that("niches: neighborhood composition, then k-means niches over it", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    ch$add("spatial_network")
+    ch$add("composition", params = list(groups = "leiden_clus"))
+    ch$add("niches", params = list(k = 3, nstart = 5))
+    code <- gsub("\\s+", " ", ch$code())
+    expect_match(code, 'g <- GiottoClass::calculateLabelProportions(g, labels = "leiden_clus", group_method = "spatialnetwork", spatial_network_name = "kNN_network", name = "proportions", output = "gobject")', fixed = TRUE)
+    expect_match(code, 'centers = 3L', fixed = TRUE)
+    suppressMessages(ch$run())
+    d <- ch$steps()
+    expect_identical(d$status[d$id %in% c("composition", "niches")], c("done", "done"))
+    expect_match(d$message[d$id == "niches"], "^3 niches: niche 1 \\d+")
+    # The niche column is a cell group for the steps below, and the viewer's
+    expect_true("niche" %in% ch$items()$name[ch$items()$kind == "cell_group"])
+    expect_identical(sort(unique(as.character(ch$meta()$niche))), c("niche 1", "niche 2", "niche 3"))
+})
+
+
+test_that("co-expression modules of the spatial genes, and interaction-changed genes", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    ch$add("spatial_network")
+    # Without spatial genes scored above it, the modules wait for them
+    ch$add("coexpression", params = list(n_modules = 3, padj = 0.1))
+    expect_match(ch$steps()$message[ch$steps()$id == "coexpression"],
+        "needs feature metadata column 'binspect.padj' above it")
+    ch$add("spatial_genes", at = which(ch$steps()$id == "coexpression"),
+        params = list(method = "binspect"))
+    expect_match(gsub("\\s+", " ", ch$code()),
+        'feats = utils::head(GiottoClass::fDataDT(g)[order(binspect.padj, -binspect.z)][binspect.padj < 0.1, feat_ID], 80L)', fixed = TRUE)
+    ch$add("icf", params = list(groups = "leiden_clus", nr_permutations = 20))
+    suppressMessages(ch$run())
+    d <- ch$steps()
+    expect_identical(d$status[d$id %in% c("spatial_genes", "coexpression")], rep("done", 2L))
+    expect_match(d$message[d$id == "coexpression"], "^\\d+ genes in 3 modules")
+    expect_true(all(paste0("spatial_module_", 1:3) %in% names(ch$meta())))
+    if (requireNamespace("edgeicg", quietly = TRUE)) {
+        expect_identical(d$status[d$id == "icf"], "done")
+        expect_match(d$message[d$id == "icf"], "gene x cell type pairs tested")
+    } else expect_match(d$message[d$id == "icf"], "needs the edgeicg package")
 })

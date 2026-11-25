@@ -23,7 +23,8 @@
 #                   `.(method_call)` in the chunk.
 #   fun           : the Giotto function it calls, for help texts
 #   brief         : one sentence
-#   params        : as LensAnalysis steps' (analysis-steps.R), plus item parameters
+#   params        : as LensAnalysis steps' (analysis-steps.R), plus selection
+#                   parameters (`.selection_param()`) and item parameters
 #                   (`.item_param()`), whose R value is the item chosen:
 #                   list(kind, name, ...) (`type` for an nn_network)
 #   chunk         : the code, quoted. `.(x)` is filled with the R value of
@@ -254,6 +255,15 @@
         choices = list(), default = "")
 }
 
+# A parameter naming a saved selection of the viewer (adr/0029): the step is
+# keyed by its rules, the code run gets its cell IDs as a variable (`.()` fills
+# in its symbol) and the code shown reads them from the viewer. `<id>_name` is
+# its name ("" for none); a step using it lists it in `derived`
+.selection_param <- function(id, label, optional = FALSE) {
+    list(id = id, label = label, type = "selection", optional = optional, choices = list(),
+        default = "")
+}
+
 # A parameter holding operations of ids `accepts`, in order (`.operation()`);
 # its R value is the call list(<constructor calls>)
 .operations_param <- function(id, label, accepts) {
@@ -292,7 +302,7 @@
     expression = "expression values", pca = "PCA", umap = "UMAP",
     nn_network = "nearest network", spatial_network = "spatial network",
     spatial_locs = "spatial locations", cell_group = "categorical cell column",
-    feat_meta = "feature metadata column", kind)
+    feat_meta = "feature metadata column", spat_enrich = "spatial enrichment", kind)
 
 # The arguments of the .() and ..() calls in a chunk
 .chunk_fills <- function(x) {
@@ -460,7 +470,7 @@
 # an item parameter is a menu of the items of its kind in `avail`, after
 # "auto", which names the one it takes
 .step_param_schema <- function(par, value, avail, disk, ops = list(), offered = NULL,
-                               wire = NULL) {
+                               wire = NULL, selections = character()) {
     base <- list(id = par$id, label = par$label, help = par$help %||% "",
         help_src = par$help_src, advanced = isTRUE(par$advanced),
         show_if = if (length(par$show_if)) lapply(par$show_if, as.list),
@@ -474,6 +484,13 @@
                 params = lapply(op$params, function(q) .step_param_schema(q,
                     st$values[[q$id]], avail, disk, offered = offered[[st$op]])))
         })))))
+    if (identical(par$type, "selection")) {
+        names <- union(selections, if (nzchar(value %||% "")) value)
+        return(c(base, list(type = "choice", value = value %||% "", default = "",
+            choices = c(list(list(value = "", label = if (isTRUE(par$optional)) "none"
+                else if (length(selections)) "pick a saved selection" else "no saved selections")),
+                lapply(names, function(n) list(value = n, label = n))))))
+    }
     if (identical(par$type, "item")) {
         of <- Filter(function(it) identical(it$kind, par$kind), avail)
         names <- unique(vapply(of, `[[`, "", "name"))
@@ -530,6 +547,8 @@
     for (i in seq_len(NROW(nn))) add("nn_network", nn$name[[i]], type = nn$nn_type[[i]])
     for (n in tryCatch(GiottoClass::list_spatial_networks_names(g, spat_unit = su),
         error = function(e) NULL)) add("spatial_network", n)
+    for (n in tryCatch(GiottoClass::list_spatial_enrichments_names(g, spat_unit = su,
+        feat_type = ft), error = function(e) NULL)) add("spat_enrich", n)
     sl <- q(GiottoClass::list_spatial_locations(g, spat_unit = su))
     for (n in unique(sl$name)) add("spatial_locs", n)
     if (!meta) return(items)
@@ -561,6 +580,8 @@
                 name = it$name, output = "spatialNetworkObj"),
             spatial_locs = GiottoClass::getSpatialLocations(out, spat_unit = su,
                 name = it$name, output = "spatLocsObj"),
+            spat_enrich = GiottoClass::getSpatialEnrichment(out, spat_unit = su, feat_type = ft,
+                name = it$name, output = "spatEnrObj"),
             cell_group = , feat_meta = NULL,
             GiottoClass::getDimReduction(out, spat_unit = su, feat_type = ft,
                 reduction_method = it$kind, name = it$name, output = "dimObj"))
@@ -678,7 +699,7 @@
 # instead. The state keeps the `keep` keys and drops the least recently used
 # others past its cap.
 .cw_card <- function(g, code, object, report, key, okey, parent, p, writes, rebase, alt,
-                     keep, state = NULL) {
+                     keep, state = NULL, inputs = list()) {
     w <- if (is.null(state)) get0(".lens_c", envir = globalenv(), inherits = FALSE) else state
     if (is.null(w)) stop("lens_missing_input")
     before <- if (identical(parent, w$root)) w$base else w$cache[[parent]]
@@ -689,24 +710,30 @@
     how <- "held"
     undeclared <- character()
     res <- w$reports[[key]]
-    if (!object && is.null(res)) {
+    # What the code reads besides `g`: the cell IDs of saved selections
+    run_env <- function() {
         env <- new.env(parent = globalenv())
         env$g <- before
+        for (n in names(inputs)) assign(n, inputs[[n]], envir = env)
+        env
+    }
+    kept <- function(env) mget(setdiff(ls(env), "g"), envir = env)
+    if (!object && is.null(res)) {
+        env <- run_env()
         eval(code[[1L]], env)
-        w$vars[[key]] <- mget(setdiff(ls(env), "g"), envir = env)
+        w$vars[[key]] <- kept(env)
         how <- "ran"
     } else if (object && (is.null(w$cache[[okey]]) || is.null(res))) {
         if (rebase && !is.null(w$taken[[key]]) && !is.null(res)) {
             out <- w$put(before, w$taken[[key]], w$su, w$ft)
             how <- "rebased"
         } else {
-            env <- new.env(parent = globalenv())
-            env$g <- before
+            env <- run_env()
             eval(code[[1L]], env)
             out <- env$g
             if (!inherits(out, "giotto"))
                 stop("the code left `g` as ", class(out)[[1L]], ", not a giotto object")
-            w$vars[[key]] <- mget(setdiff(ls(env), "g"), envir = env)
+            w$vars[[key]] <- kept(env)
             if (rebase) {
                 taken <- w$take(out, before, writes, w$su, w$ft, w$items)
                 undeclared <- taken$undeclared
@@ -792,9 +819,11 @@
     public = list(
         initialize = function(runner, root, spat_unit = "cell", feat_type = "rna",
                               steps = list(), on_change = NULL,
-                              cap_mb = getOption("GiottoLens.analysis_cache_mb", 4096)) {
+                              cap_mb = getOption("GiottoLens.analysis_cache_mb", 4096),
+                              selections = function() list()) {
             private$runner <- runner
             private$on_change <- on_change
+            private$selections <- selections
             private$root <- root
             private$spat_unit <- spat_unit
             private$feat_type <- feat_type
@@ -963,7 +992,7 @@
                 if (identical(par$type, "operations"))
                     stop("[LensWorkflow] ", id, "$", pid, ": set operations with add_operation(), ",
                         "set_operation(), move_operation() and remove_operation()", call. = FALSE)
-                key <- if (identical(par$type, "item")) {
+                key <- if (par$type %in% c("item", "selection")) {
                     if (is.null(v)) "" else if (is.character(v) && length(v) == 1L) v
                         else stop("[LensWorkflow] ", id, "$", pid, " must be one item name",
                             call. = FALSE)
@@ -1196,6 +1225,7 @@
                 templates = templates, ops = ops))
             pl <- private$plan()
             disk <- private$info$disk
+            sel_names <- names(private$selections()) %||% character()
             wire_of <- function(id, pid) {
                 w <- private$wire_at(id, pid)
                 if (is.na(w)) return(NULL)
@@ -1238,7 +1268,7 @@
                         private$spine[[id]]$values[[par$id]], e$avail, disk, private$ops,
                         offered = if (identical(par$type, "operations")) op_offered
                             else if (!is.null(step$methods)) private$offered(step$methods),
-                        wire = wire_of(id, par$id))),
+                        wire = wire_of(id, par$id), selections = sel_names)),
                     tables = unname(tabs))
             }))
             gaps <- c(lapply(pl, function(e) item_list(e$avail)), list(item_list(private$avail_end)))
@@ -1333,6 +1363,8 @@
         ops = NULL,              # operations (.operation_library())
         info = NULL,             # .cw_init(): items of the base object, disk
         spine = list(),             # by id: list(id, step, values (keys by parameter))
+        selections = NULL,       # function() of the viewer's saved selections, by name:
+                                 # list(key (its rules), cells = function() its cell IDs)
         value_nodes = list(),    # value nodes by name: list(name, type, value (R))
         wire_list = list(),      # wires: list(node, step, param, override)
         results = list(),        # by id: list(key, res, secs): done at that key
@@ -1431,6 +1463,7 @@
         # and why it cannot run (`blocked`)
         plan = function() {
             private$init()
+            sels <- private$selections()
             root <- private$root
             avail <- lapply(private$info$items, function(it) c(it, list(src = root)))
             parent <- root
@@ -1451,9 +1484,27 @@
                 p <- list()
                 reads <- list()
                 bound <- list()
+                shown_as <- list()   # by parameter: what the code shown has in its place
+                selected <- list()   # by symbol: the saved selection the worker is given
                 for (par in step$params) {
                     key <- inst$values[[par$id]]
-                    if (identical(par$type, "item")) {
+                    if (identical(par$type, "selection")) {
+                        named <- nzchar(key %||% "")
+                        s <- if (named) sels[[key]]
+                        p[[paste0(par$id, "_name")]] <- if (named) key else ""
+                        if (!named) {
+                            if (!isTRUE(par$optional))
+                                why <- c(why, sprintf("pick a saved selection for %s", par$label))
+                            p[par$id] <- list(NULL)
+                        } else if (is.null(s)) why <- c(why, sprintf("no saved selection '%s'", key))
+                        else {
+                            sym <- paste0(".sel_", substr(.key_hash(key), 1L, 10L))
+                            reads[[length(reads) + 1L]] <- .item("selection", key, src = s$key)
+                            selected[[sym]] <- key
+                            p[par$id] <- list(as.name(sym))
+                            shown_as[[par$id]] <- bquote(viewer$selections(.(key)))
+                        }
+                    } else if (identical(par$type, "item")) {
                         it <- .pick_item(avail, par, key)
                         if (is.null(it) && par$kind %in% blocked_kinds) next
                         if (is.null(it)) {
@@ -1487,9 +1538,16 @@
                     } else p[par$id] <- list(.param_r(par, key))
                 }
                 why <- c(why, private$method_problem(step$methods, inst$values))
-                if (!is.null(step$methods)) p <- .method_fill(step$methods, step$params, p,
-                    inst$values)
-                if (is.null(why) && is.function(step$prepare)) p <- step$prepare(p)
+                # The values as the parameters give them, before what is made of them:
+                # the code shown is made from these, with nodes and selections named
+                p_raw <- p
+                finish <- function(p) {
+                    if (!is.null(step$methods)) p <- .method_fill(step$methods, step$params, p,
+                        inst$values)
+                    if (is.null(why) && is.function(step$prepare)) p <- step$prepare(p)
+                    p
+                }
+                p <- finish(p)
                 if (is.null(why) && is.function(step$check)) why <- step$check(p)
                 if (is.null(why) && is.function(step$reads)) for (r in step$reads(p)) {
                     it <- .find_item(avail, r$kind, r$name)
@@ -1511,11 +1569,21 @@
                     e$code <- .fill_chunk(step$chunk, p)
                     # The code shown names the nodes wired into it
                     e$show <- e$code
-                    if (length(bound)) {
-                        ps <- p
-                        for (pid in names(bound)) ps[[pid]] <- as.name(bound[[pid]]$var)
-                        if (!is.null(step$methods))
-                            ps <- .method_fill(step$methods, step$params, ps, inst$values)
+                    e$selections <- selected
+                    if (length(bound) || length(shown_as)) {
+                        named <- function(ps) {
+                            for (pid in names(bound)) ps[[pid]] <- as.name(bound[[pid]]$var)
+                            for (pid in names(shown_as)) ps[pid] <- list(shown_as[[pid]])
+                            ps
+                        }
+                        # A prepare() that computes with a value cannot take a name in
+                        # its place: the names go into what it made instead
+                        ps <- tryCatch(finish(named(p_raw)), error = function(err) {
+                            ps <- named(p)
+                            if (!is.null(step$methods))
+                                ps <- .method_fill(step$methods, step$params, ps, inst$values)
+                            ps
+                        })
                         e$show <- .fill_chunk(step$chunk, ps)
                     }
                     # Parameters that do not apply (another method's) stay out of the key
@@ -1669,7 +1737,8 @@
             list(code = list(e$code), object = e$object, report = report, key = e$key,
                 okey = e$okey, parent = e$parent, p = e$p, writes = e$writes,
                 rebase = e$declared && !step$changes_cells, alt = e$alt,
-                keep = unique(c(e$keep, private$recent)))
+                keep = unique(c(e$keep, private$recent)),
+                inputs = lapply(e$selections, function(name) private$selections()[[name]]$cells()))
         },
 
         # Takes a job's end (list(result =) or list(error =)) for entry `e`

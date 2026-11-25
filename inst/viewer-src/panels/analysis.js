@@ -732,11 +732,11 @@ function runBar(tab) {
   return bar;
 }
 
-// Steps (the analyses of the catalog) or the workflow (experimental)
+// The catalog's analyses ("analyses"; mode id `steps`) or the workflow (experimental)
 function modeBar() {
   const bar = el('div', 'an-tabs wf-modes');
   for (const [m, label, title] of [
-    ['steps', 'steps', 'the analyses of the catalog, as steps'],
+    ['steps', 'analyses', 'the catalog\'s analyses, being ported to templates of the workflow'],
     ['workflow', 'workflow (experimental)', 'a workflow of analysis steps dragged in from the library']]) {
     const b = el('button', 'an-tab' + (mode === m ? ' an-active' : ''), label);
     b.dataset.mode = m;

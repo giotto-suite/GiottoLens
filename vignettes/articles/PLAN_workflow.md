@@ -169,6 +169,50 @@ GiottoDisk `dev`.
 5. **Step outputs as wire sources**: e.g. a result step's marker list into enrichment's gene sets.
 6. **Tree of workflows**: per-workflow parent selection; several workflows in one viewer.
 
+## Porting the catalog (2026-11-25)
+
+The catalog's analyses (LensAnalysis, the Analysis panel's first tab) become templates of
+workflows, then the tab retires. Their interactions map as agreed: a region becomes a **saved
+selection** read from the viewer (regions are no longer a thing; a selection set under that name
+would be the only "region"), typed cell-type labels a **labels node**, a click on a curve that
+sets a parameter a **decision node** (phase 4), a click on a result that drives the view a step's
+viewer effect.
+
+Slices:
+
+1. **Selections as inputs.** A parameter type `selection` (a saved selection's name), keyed by
+   its rule set; the worker gets its cell IDs, the code shown reads them from the viewer
+   (`viewer$selections("name")`). Steps: *Subset to a selection* (filter kind, drops cells), and
+   *Compare selections* (DE between two saved selections, or one and the rest).
+2. **The remaining analyses as steps, with templates**: spatial genes (binSpect), spatial
+   co-expression (autocorrelation genes, modules), niches (neighborhood composition, niche
+   clusters), interaction-changed genes, markers between groups. Groups are a cell-group item;
+   restricting them to some cells is a Subset step above.
+3. **Plots on steps, and what a click on them does**: a step's report may give panels (the
+   catalog's Vega-Lite views), docked as the catalog's are, and a `pick` mapping a click to
+   colour-by, a feature, a pair, or a parameter value (until decision nodes take that over).
+4. **The labels node**: cell-type labels by cluster, typed or suggested from a marker list, wired
+   into a step that writes `cell_type`.
+5. **Rename the old tab "analyses"**, then retire it once the templates cover it.
+
+Status (2026-11-25, uncommitted):
+- Slice 1 done: `.selection_param()` (value = a saved selection's name, `<id>_name` derived; key =
+  the viewer's hash of its rules; the worker gets the cells as a dot-named variable, evaluated when
+  the step runs; the code shown has `viewer$selections("name")`, also through `prepare()`).
+  LensWorkflow takes `selections = function()`; the viewer gives `workflow_selections()` and tells
+  the page when they change. Steps: Subset to a selection; Compare selections (one findMarkers()
+  call grouping by the two, or one and the rest). The Inputs head lists selections read.
+- Slice 2 done: Spatial genes (object step: `analyzeData(spatAutoCorParam)` writes
+  `<method>.z/.p/.padj`; methods Moran's I, Geary's C, binSpect; none on disk), Co-expression
+  modules (`spatialCoexpression()`, genes from a Spatial genes step's scores, module scores as cell
+  columns), Neighborhood composition (`calculateLabelProportions()`, a new item kind `spat_enrich`),
+  Niche clusters (k-means; k set by hand until decision nodes), Interaction-changed genes (waits
+  without the edgeicg package), Markers between groups. Templates: spatial_genes, coexpression,
+  niches, icf. Not ported: silhouetteRank (no param class), the catalog's auto-k and its
+  view-only filters (ICF), groups restricted to a region (a Subset step above does it).
+- Slice 5 started: the old tab reads "analyses".
+- Next: slice 3 (plots on steps and what clicks on them do), slice 4 (the labels node).
+
 ## Still open from earlier work
 
 - Clicking a gene in a result table to colour cells by it; per-step progress; cancel-on-change for a

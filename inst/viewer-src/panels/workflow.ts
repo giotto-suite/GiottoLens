@@ -121,6 +121,7 @@ const KIND_LABEL: Record<string, string> = {
   expression: 'expression values', pca: 'a PCA', umap: 'a UMAP', nn_network: 'a nearest network',
   spatial_network: 'a spatial network', spatial_locs: 'spatial locations',
   cell_group: 'a categorical cell column', feat_meta: 'a feature metadata column',
+  selection: 'a saved selection', spat_enrich: 'a spatial enrichment',
 };
 
 let wf: WorkflowState | null = null;
@@ -648,7 +649,7 @@ const inputLabel = (x: Input) => `${kindLabel(x.kind)}${x.name ? ` '${x.name}'` 
 const usedBy = (x: Input) => x.used_by.map(id => wf?.steps.find(c => c.id === id)?.label ?? id).join(', ');
 function inputsTitle(): string {
   const xs = wf?.inputs ?? [];
-  return xs.length ? ['from the object:', ...xs.map(x =>
+  return xs.length ? ['inputs, from the object and the viewer:', ...xs.map(x =>
     `${inputLabel(x)}${x.filled ? '' : ' (not in this object)'}: ${usedBy(x)}`)].join('\n')
     : 'the workflow reads nothing from the object yet';
 }
@@ -656,10 +657,10 @@ export function inputsEl(): HTMLElement {
   const box = el('div', 'wf-inputs');
   box.dataset.step = 'inputs';
   const hd = el('div', 'wf-inputs-hd');
-  hd.append(icon('database'), el('span', 'wf-inputs-title', 'From the object'));
+  hd.append(icon('database'), el('span', 'wf-inputs-title', 'Inputs'));
   box.append(hd);
   const xs = wf?.inputs ?? [];
-  if (!xs.length) box.append(el('div', 'wf-inputs-none', 'the steps below read nothing from it yet'));
+  if (!xs.length) box.append(el('div', 'wf-inputs-none', 'the steps below read nothing from the object or the viewer yet'));
   for (const x of xs) {
     const r = el('div', 'wf-input' + (x.filled ? '' : ' wf-input-missing'));
     r.dataset.kind = x.kind;
@@ -676,7 +677,7 @@ function inputsLine(): HTMLElement {
   box.title = inputsTitle();
   box.append(icon('database'));
   const xs = wf?.inputs ?? [];
-  if (!xs.length) box.append(el('span', 'wf-inputs-none', 'from the object: nothing yet'));
+  if (!xs.length) box.append(el('span', 'wf-inputs-none', 'inputs: none yet'));
   for (const x of xs) box.append(chip(x.name || kindLabel(x.kind), x.filled ? 'wf-chip-input' : 'wf-chip-missing',
     inputLabel(x)));
   return box;
@@ -1094,9 +1095,11 @@ function librarySections(keepEmpty = false): Section[] {
   const templates = wf.templates.filter(p => match(p.label, p.brief));
   out.push({ id: 'templates', title: 'templates', ic: 'layers', items: templates.map(p => {
     const names = p.steps.map(id => libStep(id)?.label ?? id).join(' \u2192 ');
-    return libItem(p.label, `${p.brief} ${names}`, { kind: 'template', id: p.id },
+    const it = libItem(p.label, `${p.brief} ${names}`, { kind: 'template', id: p.id },
       () => sendToR('workflow_add', { template: p.id, at: n + 1 }),
       [chip(`${p.steps.length} steps`, '', names)]);
+    it.dataset.template = p.id;
+    return it;
   }) });
   const values: HTMLElement[] = [];
   if (match('value', 'node', 'variable')) {

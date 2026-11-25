@@ -2021,8 +2021,21 @@ LensViewer <- R6::R6Class("LensViewer",
             ft <- private$feat_type %||% if (length(expr)) expr[[1L]]$feat_type else "rna"
             private$lens_workflow <- .LensWorkflow$new(.job_runner(private$analysis_host()),
                 root = paste0("snapshot:", private$snapshot), spat_unit = cat$spat_unit,
-                feat_type = ft, on_change = function(ch) private$workflow_changed())
+                feat_type = ft, on_change = function(ch) private$workflow_changed(),
+                selections = function() private$workflow_selections())
             private$lens_workflow
+        },
+        # The saved selections, as the workflow's steps read them: keyed by their
+        # rules (so a step reruns when they change), their cells evaluated when
+        # a step runs
+        workflow_selections = function() {
+            nm <- names(private$saved_sel) %||% character()
+            stats::setNames(lapply(nm, function(n) {
+                set <- private$saved_sel[[n]]
+                list(key = .key_hash(as.character(jsonlite::toJSON(set, auto_unbox = TRUE,
+                        digits = NA, null = "null"))),
+                    cells = function() private$saved_ids(n, "LensViewer"))
+            }), nm)
         },
         close_workflow = function() {
             ch <- private$lens_workflow
@@ -2152,6 +2165,8 @@ LensViewer <- R6::R6Class("LensViewer",
         send_saved = function(open = FALSE) {
             if (self$connected())
                 private$broadcast(.encode_ws_message("selections", private$saved_msg(open)))
+            # The workflow's steps that read them see the change
+            if (!is.null(private$lens_workflow)) private$workflow_changed()
         },
         # Replace the selection's rules with `rules` (by source) and `combine`:
         # the first message replaces, the rest add, so the page ends with
