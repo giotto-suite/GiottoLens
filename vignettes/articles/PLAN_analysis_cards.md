@@ -1,4 +1,4 @@
-# Plan: analysis cards — spine, wired values, compact tray
+# Plan: the workflow editor (analysis cards) — spine, wired values, compact tray
 
 Branch `exp/analysis-cards` (worktree `GiottoLens-cards`), experimental. Status as of 2026-11-24.
 
@@ -84,16 +84,17 @@ GiottoDisk `dev`.
      `cardsSpace` (camera, spine position). While open, the tray shows the glyphs as its
      outline; a glyph brings its card into view. A drag over the space drops into the nearest
      gap within 80 px.
-   - Since: the space is a module of its own. It takes the dock's place and the controls'
-     tray's, where the card library is, its sections' rail on its left as the tray's rail is
-     (the flyout closes; the Analysis tray keeps the glyph outline). The frame is placed from
-     the dock's left edge at once whenever the Analysis tray changes (`onDrawerLayout()` in
-     `panels/drawer.ts`), not by a ResizeObserver a frame later: in headless Chrome that lag
-     was long enough for clicks placed by position to land on empty space. The library, there
-     and in the flyout, has a section per kind (and presets, values, process steps), each
-     closed by its heading (store `cardsLibClosed`, saved with the config; a search shows
-     every match), and a rail of the sections' glyphs that opens one and scrolls it to the
-     top, marking the section at the top as the list scrolls.
+   - Since (2026-11-25): the **workflow editor**, a real module (`workflow` in `MODULES`,
+     adr/0031) whose view is a dock view (`workflow` in `TYPES`, `module: true`: docked only
+     while the module is on, not in the "+" menus; closing its tab leaves the module). The
+     card library is the tray's controls, one per section (`lib_presets`, `lib_values`, one
+     per kind, `lib_steps`), so the tray's rail, width, fold, dividers, leave button and
+     per-module shown controls work as for any module; `viewer$set_module("workflow")` from
+     R. The search is in the editor's bar. The Analysis tray keeps the glyph outline. The
+     flyout library (outside the editor) keeps its own sections and rail (`cardsLibClosed`).
+     Dockview marks every drag over a panel droppable in the capture phase, so the editor
+     tells a gap's drop by where the pointer is, never `e.defaultPrevented`. User-facing
+     name: "workflow" / "workflow editor"; the code keeps "cards" / "chain".
 2b. **Soft placement and the Inputs card** (2026-11-24, done, uncommitted). Strict refusal did
    not fit objects already partly worked, templates, or workflows continuing from another.
    - Every gap takes every card. During a drag, gaps where the card has what it reads light

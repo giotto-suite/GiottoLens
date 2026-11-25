@@ -1,14 +1,15 @@
-// The Analysis panel's Cards view (experimental): the chain of analysis cards
-// R holds (viewer$chain(), R/cards.R), drawn as a spine of object cards (each
-// makes the object the cards below read) with result cards branching off it
-// (they read the object and pass it on unchanged). The card library is a
-// flyout beside the left tray; its cards and presets are dragged into the
-// gaps of the chain, and cards in the chain are dragged to move them. Every
-// gap takes a card: those where what it reads is made above it (`gaps`, the
-// items the object has there, against the card's `requires`) light up, and
-// over the others faded outlines show the cards it would need above it. A card
-// placed where it lacks something waits (R: blocked) and offers to add the
-// card that makes it above, or to move under the card below that does.
+// The Analysis panel's workflow view (experimental; "cards" in the code): the
+// chain of analysis cards R holds (viewer$chain(), R/cards.R), drawn as a
+// spine of object cards (each makes the object the cards below read) with
+// result cards branching off it (they read the object and pass it on
+// unchanged). The card library is a flyout beside the left tray; its cards and
+// presets are dragged into the gaps of the chain, and cards in the chain are
+// dragged to move them. Every gap takes a card: those where what it reads is
+// made above it (`gaps`, the items the object has there, against the card's
+// `requires`) light up, and over the others faded outlines show the cards it
+// would need above it. A card placed where it lacks something waits (R:
+// blocked) and offers to add the card that makes it above, or to move under
+// the card below that does.
 //
 // The Inputs card heads the spine: what the workflow reads from the object,
 // and what its cards need that nothing makes and the object does not have.
@@ -37,10 +38,11 @@
 // takes), opened in place; `symbols`, a glyph each on the spine in a narrow
 // tray (panels/drawer.ts), coloured by status, which a click opens as a line.
 // Order, status and what a card takes read the same in all three, and all
-// three take dragged cards. The expand button opens the cards' space, a
-// module over the views and the controls' tray (panels/chain-space.ts), with
-// the card library in the tray's place; the Analysis tray then shows the
-// glyphs, as its outline, and a glyph brings its card into view.
+// three take dragged cards. The expand button opens the workflow editor
+// (panels/chain-space.ts), a module: its view alone in the data area and the
+// card library in the tray, a control per section (createLibSection()); the
+// Analysis tray then shows the glyphs, as its outline, and a glyph brings its
+// card into view.
 //
 // R sends the whole chain as `chain_state` after every change; the page
 // sends chain_add / chain_move / chain_remove / chain_set / chain_step_add /
@@ -51,10 +53,12 @@
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { CardsLayout } from '../core/store.ts';
-import { spaceOpen, openSpace, closeSpace, renderSpace, focusCard, focusNode } from './chain-space.ts';
+import { spaceOpen, renderWorkflow, focusCard, focusNode } from './chain-space.ts';
+import { setModule } from './modules.ts';
+import type { PanelCtx, PanelHandle } from './dock.ts';
 import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
-import { onMessage, sendToR, isConnected } from '../core/comms.js';
+import { onMessage, sendToR, isConnected, reportError } from '../core/comms.js';
 
 interface Item { kind: string; name: string; by: string }
 interface Need { kind: string; name?: string | null }
@@ -132,14 +136,20 @@ let libFilter = '';
 let reveal: string | null = null;        // the card to scroll to once drawn
 let helpers: ChainHelpers | null = null; // the Analysis panel's, for the space
 let refresh = () => {};
+let refreshPanel = () => {};
+// The Analysis panel drawn again (its outline follows the workflow editor)
+export const refreshTray = (): void => refreshPanel();
 
 const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
 const icon = (name: string) => { const i = el('i'); i.setAttribute('data-lucide', name); return i; };
 const kindIcon = (kind: string) => { const i = icon(KIND_ICON[kind] ?? 'square'); i.classList.add('ch-kind'); return i; };
 
-export function initChain(opts: { refresh: () => void; place: () => void }): void {
-  refresh = opts.refresh;
+export function initChain(opts: { refresh: () => void; place: () => void; helpers: ChainHelpers }): void {
+  helpers = opts.helpers;
+  refreshPanel = opts.refresh;
+  // The Analysis panel's view and the workflow editor follow the chain alike
+  refresh = () => { opts.refresh(); if (spaceOpen()) renderWorkflow(); };
   onMessage('chain_state', ({ open, ...s }: ChainState & { open?: boolean }) => {
     chain = s;
     if (open) { showWanted = true; opts.place(); }
@@ -363,7 +373,7 @@ function nodesStrip(): HTMLElement {
     c.title = ws.length ? `${used} used, ${ws.length - used} overridden: ` +
       ws.map(w => `${chain?.cards.find(x => x.id === w.card)?.label ?? w.card} ${w.param}`).join(', ')
       : 'not wired yet: open the cards\' space to wire it';
-    c.addEventListener('click', () => { openSpace(); focusNode(n.name); refresh(); });
+    c.addEventListener('click', () => { focusNode(n.name); enterEditor(); });
     box.append(c);
   }
   const add = el('button', 'an-btn ch-addvar') as HTMLButtonElement;
@@ -812,20 +822,24 @@ export function spine(cls: string, card: (c: Card) => HTMLElement, emptyText: st
   return list;
 }
 
+// The workflow editor: its module (modules.ts) on
+function enterEditor(): void {
+  if (spaceOpen()) { renderWorkflow(); return; }
+  try { setModule('workflow'); } catch (e) { reportError(e, 'workflow editor'); }
+}
 function expandButton(): HTMLButtonElement {
   const b = el('button', 'an-btn ch-expand') as HTMLButtonElement;
-  b.title = 'open the cards in a space over the views';
+  b.title = 'open the workflow editor';
   b.append(icon('maximize-2'));
-  b.addEventListener('click', () => { openSpace(); refresh(); });
+  b.addEventListener('click', enterEditor);
   return b;
 }
 
-const openChain = () => { if (!opened && isConnected()) { opened = true; sendToR('chain_open', {}); } };
+export const openChain = (): void => { if (!opened && isConnected()) { opened = true; sendToR('chain_open', {}); } };
 
 // The Cards view, for the Analysis panel: in symbols, all the panel shows
 export function chainView(h: ChainHelpers): HTMLElement {
   helpers = h;
-  if (spaceOpen()) renderSpace(h);
   const layout = store.getState().cardsLayout;
   if (layout === 'symbols' || spaceOpen()) return symbolView();
   const root = el('div', 'ch-root');
@@ -855,9 +869,9 @@ function symbolView(): HTMLElement {
   const tools = el('div', 'ch-sym-tools');
   if (spaceOpen()) {
     const shut = el('button', 'an-btn ch-unexpand') as HTMLButtonElement;
-    shut.title = 'close the space';
+    shut.title = 'leave the workflow editor';
     shut.append(icon('minimize-2'));
-    shut.addEventListener('click', () => { closeSpace(); refresh(); });
+    shut.addEventListener('click', () => setModule(null));
     tools.append(shut);
   } else {
     const wide = el('button', 'an-btn') as HTMLButtonElement;
@@ -909,7 +923,6 @@ function libItem(text: string, brief: string, drag: Drag, add: (() => void) | nu
 interface LibView { root: HTMLElement; search: HTMLInputElement; rail: HTMLElement; list: HTMLElement }
 interface Section { id: string; title: string; ic: string; items: HTMLElement[] }
 let flyView: LibView | null = null;
-let sideView: LibView | null = null;
 
 function libView(): LibView {
   const root = el('div', 'ch-libview');
@@ -931,7 +944,7 @@ function libView(): LibView {
 
 function renderLibrary(): void {
   if (flyView) fillLibrary(flyView);
-  if (sideView?.root.isConnected) fillLibrary(sideView);
+  for (const id of libSections.keys()) fillSection(id);
 }
 
 const closedSections = () => store.getState().cardsLibClosed ?? [];
@@ -991,7 +1004,7 @@ function fillLibrary(v: LibView): void {
 
 // The library's sections, with what the search matches: presets, values, a
 // section per kind of card, process steps
-function librarySections(): Section[] {
+function librarySections(keepEmpty = false): Section[] {
   if (!chain) return [];
   const n = chain.cards.length;
   const q = libFilter.trim().toLowerCase();
@@ -1049,15 +1062,46 @@ function librarySections(): Section[] {
     if (none) it.title = 'no method of this step works on this object\'s expression';
     return it;
   }) });
-  return out.filter(sc => sc.items.length);
+  return keepEmpty ? out : out.filter(sc => sc.items.length);
 }
 
-// The library beside the cards' space, kept while it is open
-export function sideLibrary(): HTMLElement {
-  sideView ??= libView();
-  sideView.root.classList.add('ch-libside');
-  fillLibrary(sideView);
-  return sideView.root;
+// The library as the tray's controls while the workflow editor is shown: a
+// control per section (tray.ts CONTROLS `lib_<section>`), so the tray's rail
+// shows and hides them. Each is refilled in place as the chain or the search
+// changes.
+const libSections = new Map<string, { list: HTMLElement; ctx: PanelCtx }>();
+export function createLibSection(id: string, body: HTMLElement, ctx: PanelCtx): PanelHandle {
+  const list = el('div', 'ch-libsec');
+  body.append(list);
+  libSections.set(id, { list, ctx });
+  openChain();
+  fillSection(id);
+  return {
+    destroy() { libSections.delete(id); list.remove(); },
+    show() { fillSection(id); },
+  };
+}
+function fillSection(id: string): void {
+  const e = libSections.get(id);
+  if (!e) return;
+  if (!chain) { e.list.replaceChildren(el('div', 'panel-note', 'waiting for R\u2026')); return; }
+  const sc = librarySections(true).find(x => x.id === id);
+  const items = sc?.items ?? [];
+  e.list.replaceChildren(...items);
+  if (!items.length) e.list.append(el('div', 'panel-note',
+    libFilter.trim() ? 'nothing here matches the search' : 'none for this object'));
+  e.ctx.setTitle(`${sc?.title ?? id} \u00b7 ${items.length}`);
+  createIcons({ icons, root: e.list });
+}
+
+// The search over the library, in the workflow editor's bar
+export function libSearch(): HTMLInputElement {
+  const search = el('input', 'an-sel ch-lib-search ch-space-search') as HTMLInputElement;
+  search.type = 'text'; search.placeholder = 'search the library'; search.spellcheck = false;
+  search.value = libFilter;
+  search.addEventListener('keydown', e => e.stopPropagation());
+  search.addEventListener('input', () => { libFilter = search.value; renderLibrary(); });
+  return search;
 }
 
 // Beside the left tray, level with its top, down to the bottom bar

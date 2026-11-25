@@ -1,12 +1,13 @@
-// The cards' space (experimental): the chain over the views at full size, to
-// pan and zoom, and the room phase 3's value nodes and wires will need.
-// Opened by the Cards view's expand button, it is a module of its own: it
-// takes the dock's place and the controls' tray's, where the card library is
-// (its sections' rail on its left, as the tray's), and the Analysis tray shows
-// the glyphs as its outline; a glyph brings its card into view here. The
-// spine is one node, moved by its head. Cards dragged in drop in its gaps, or
-// beside them into the nearest gap within SNAP. The camera and the spine's
-// place are saved with the config (store `cardsSpace`); R never sees them.
+// The workflow editor (experimental): the chain of cards at full size, to
+// pan and zoom, with its value nodes and wires. A dock view (dock.ts TYPES,
+// `workflow`) shown by the workflow module (modules.ts, adr/0031): the data
+// area shows it alone and the tray offers the card library, a control per
+// section (chain.ts createLibSection()), so the tray's rail, width and fold
+// work as for any module. The Analysis tray shows the glyphs as its outline;
+// a glyph brings its card into view here. The spine is one node, moved by its
+// head. Cards dragged in drop in its gaps, or beside them into the nearest gap
+// within SNAP. The camera and the spine's place are saved with the config
+// (store `cardsSpace`); R never sees them.
 //
 // Value nodes float beside the spine; wires run from a node's output port to
 // the ports of parameter rows (chain.ts), or to a card's header while its
@@ -19,16 +20,16 @@
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { CardsSpace } from '../core/store.ts';
-import { TRAY_WIDTH } from './tray.ts';
-import { onDrawerLayout } from './drawer.ts';
 // @ts-ignore: plain JS module
 import { sendToR, isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
+import type { PanelCtx, PanelHandle } from './dock.ts';
+import { setModule } from './modules.ts';
 import {
   chainModel, chainHelpers, chainDragging, chainDragKind, cardEl, spine, inputsEl, runAllButton,
-  stopButton, gapProblem, dropAt, nextNodeName, closeLibrary, sideLibrary,
+  stopButton, gapProblem, dropAt, nextNodeName, closeLibrary, openChain, libSearch, refreshTray,
 } from './chain.ts';
-import type { ChainHelpers, ValueNode, Wire } from './chain.ts';
+import type { ValueNode, Wire } from './chain.ts';
 
 const K_MIN = 0.25;
 const K_MAX = 2;
@@ -36,8 +37,6 @@ const TOP = 56;          // px above the spine when fitted: the bar
 const GRID = 20;         // px between the background's dots at zoom 1
 const SNAP = 80;         // px on screen: a drop this near a gap goes there
 
-let frame: HTMLElement | null = null;     // the space and the library beside it
-let side: HTMLElement | null = null;      // the library's column
 let host: HTMLElement | null = null;      // the space
 let world: HTMLElement | null = null;
 let node: HTMLElement | null = null;      // the spine
@@ -46,8 +45,8 @@ let cam: CardsSpace = { x: 0, y: 0, k: 1, spine: [0, 0] };
 let saveTimer = 0;
 let pendingFocus: string | null = null;
 let pendingNode: string | null = null;
-let unfollow = () => {};
-let place_frame = () => {};
+let fitWanted = false;                    // fit once it has a size: no camera saved
+let sized: ResizeObserver | null = null;
 let svg: SVGSVGElement | null = null;
 let resize: ResizeObserver | null = null;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -59,53 +58,50 @@ const icon = (name: string) => { const i = el('i'); i.setAttribute('data-lucide'
 const clampK = (k: number) => Math.min(K_MAX, Math.max(K_MIN, k));
 const typing = (t: Element | null) => !!t?.matches('input:not([type=checkbox]):not([type=range]), textarea');
 
+// Whether the workflow editor is shown
 export const spaceOpen = (): boolean => !!host;
 
-export function openSpace(): void {
-  const dock = document.getElementById('dock');
-  const area = dock?.parentElement;
-  if (host || !dock || !area) return;
-  closeLibrary();   // the library is beside the space while it is open
-  frame = el('div', 'ch-space-frame');
+// The dock view; the workflow module adds it and removes it on leaving
+export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHandle {
+  closeLibrary();   // the library is the tray's while the editor is shown
   host = el('div', 'ch-space');
-  host.dataset.panel = 'cards-space';   // a hook for tests
   world = el('div', 'ch-space-world');
   host.append(world, el('div', 'ch-space-bar'));
-  side = el('div', 'ch-space-side');
-  side.style.setProperty('--side-width', `${store.getState().trayWidth ?? TRAY_WIDTH}px`);
-  frame.append(host, side);
-  area.append(frame);
-  // Over the dock and the controls' tray: from the dock's left edge, moved at
-  // once as the Analysis tray changes, so nothing is clicked where it was
-  place_frame = () => { if (frame) frame.style.left = `${dock.offsetLeft}px`; };
-  place_frame();
-  unfollow = onDrawerLayout(place_frame);
-  window.addEventListener('resize', place_frame);
+  body.append(host);
+  ctx.setTitle('workflow editor');
   bindPan(host);
   bindWheel(host);
   bindDrop(host);
-  document.addEventListener('keydown', onKey);
+  host.addEventListener('pointerdown', onPortDown);
   const saved = store.getState().cardsSpace;
   cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes } }
     : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {} };
   host.classList.toggle('ch-hide-over', !!cam.hide);
-  host.addEventListener('pointerdown', onPortDown);
-  const h = chainHelpers();
-  if (h) renderSpace(h);
-  if (!saved) fit();
+  // Fitted once laid out, when no camera was saved
+  fitWanted = !saved;
+  sized = new ResizeObserver(() => { if (fitWanted && host?.clientWidth) { fitWanted = false; fit(); } });
+  sized.observe(host);
+  openChain();
+  renderWorkflow();
+  refreshTray();
+  return {
+    destroy() {
+      save(true);
+      host?.remove();
+      resize?.disconnect();
+      sized?.disconnect();
+      host = world = node = zoomLabel = svg = resize = sized = null;
+      refreshTray();
+    },
+    show: renderWorkflow,
+  };
 }
 
-export function closeSpace(): void {
-  if (!host) return;
-  save(true);
-  frame?.remove();
-  resize?.disconnect();
-  unfollow();
-  window.removeEventListener('resize', place_frame);
-  frame = side = host = world = node = zoomLabel = svg = resize = null;
-  document.removeEventListener('keydown', onKey);
+// Drawn again from the chain R sent last
+export function renderWorkflow(): void {
+  const h = chainHelpers();
+  if (h) renderSpace(h);
 }
-const closeAndRefresh = () => { closeSpace(); chainHelpers()?.refresh(); };
 
 // Bring a card into view: centred, its top below the bar (once drawn)
 export function focusCard(id: string): void {
@@ -116,18 +112,13 @@ export function focusNode(name: string): void {
   pendingNode = name;
 }
 
-export function renderSpace(h: ChainHelpers): void {
-  if (!host || !world) return;
-  // Keep the box being typed in
+function renderSpace(h: NonNullable<ReturnType<typeof chainHelpers>>): void {
+  // A redraw during a drag would drop what is dragged; chain.ts redraws when
+  // it ends. Keep the box being typed in.
+  if (!host || !world || chainDragging()) return;
   if (typing(document.activeElement) && host.contains(document.activeElement)) return;
   const ch = chainModel();
   renderBar();
-  const lib = sideLibrary();
-  if (side && lib.parentElement !== side) {
-    const head = el('div', 'tray-head');
-    head.append(el('span', 'tray-title', 'card library'));
-    side.replaceChildren(head, lib);
-  }
   node = el('div', 'ch-spine-node');
   const hd = el('div', 'ch-node-hd');
   hd.title = 'drag to move the workflow';
@@ -137,7 +128,7 @@ export function renderSpace(h: ChainHelpers): void {
   node.append(hd);
   if (!ch?.ready) node.append(el('div', 'panel-note', ch ? 'setting up the worker…' : 'waiting for R…'));
   else node.append(spine('ch-space-list', c => cardEl(c, h),
-    'drag cards or a preset here from the card library', false, inputsEl()));
+    'drag cards or a preset here from the library in the tray', false, inputsEl()));
   svg = document.createElementNS(SVG_NS, 'svg');
   svg.classList.add('ch-wires');
   const nodes = (ch?.ready ? ch.nodes ?? [] : []).map((n, i) => valueNodeEl(n, i));
@@ -188,7 +179,7 @@ function renderBar(): void {
   };
   zoomLabel = el('span', 'ch-space-zoom');
   bar.replaceChildren(
-    el('span', 'ch-space-title', 'analysis cards'), runAllButton(true), stopButton(),
+    el('span', 'ch-space-title', 'workflow editor'), runAllButton(true), stopButton(), libSearch(),
     el('span', 'ch-space-fill'),
     btn('minus', 'zoom out', () => zoomBy(1 / 1.25)), zoomLabel, btn('plus', 'zoom in', () => zoomBy(1.25)),
     btn('scan', 'fit the workflow in view', fit, 'ch-space-fit'),
@@ -199,7 +190,8 @@ function renderBar(): void {
       renderBar();
       createIcons({ icons, root: host! });
     }, 'ch-space-hide' + (cam.hide ? ' active' : '')),
-    btn('minimize-2', 'close the space (Escape)', closeAndRefresh, 'ch-space-close'));
+    btn('log-out', 'leave the workflow editor: the tray and the panes as they were', () => setModule(null),
+      'ch-space-close'));
 }
 
 function place(): void {
@@ -247,11 +239,6 @@ function fit(): void {
   cam.y = TOP - y0 * k;
   place();
   save();
-}
-
-function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || typing(document.activeElement) || document.activeElement?.matches('select')) return;
-  closeAndRefresh();
 }
 
 // A drag on the background pans, as does the middle button anywhere
@@ -337,7 +324,10 @@ function bindDrop(h: HTMLElement): void {
   let target: HTMLElement | null = null;
   const clear = () => { target?.classList.remove('ch-over'); target = null; };
   h.addEventListener('dragover', e => {
-    if (!chainDragging() || e.defaultPrevented) return;   // a gap took it
+    // Not e.defaultPrevented: dockview marks every drag over a panel
+    // droppable (in the capture phase), so whether a gap took it is told by
+    // where the pointer is
+    if (!chainDragging()) return;
     if (chainDragKind() === 'node') {
       if (!(e.target as HTMLElement).closest?.('.ch-gap')) e.preventDefault();
       return;
@@ -377,8 +367,6 @@ function bindDrop(h: HTMLElement): void {
   });
 }
 
-// Its tray closed, the space goes too
-store.subscribe(s => s.drawer, d => { if (!d) closeSpace(); });
 
 // ── Value nodes and wires ───────────────────────────────────────────────────
 

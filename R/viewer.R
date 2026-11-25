@@ -1142,7 +1142,10 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   it is left (adr/0031). `"registration"`: the register control and
         #'   the spatial view, split into the image's pane and the data's while
         #'   placing points; it needs an image. `register_image()` enters it
-        #'   too. Part of the saved config (`state()$config$module`).
+        #'   too. `"workflow"` (experimental): the workflow editor, the analysis
+        #'   cards of `chain()` with their value nodes and wires, and the card
+        #'   library in the tray; it needs a giotto object. Part of the saved
+        #'   config (`state()$config$module`).
         #' @param module A module's name, or `NULL` to leave the one on
         set_module = function(module = NULL) {
             if (!is.null(module) && (!is.character(module) || length(module) != 1L || !module %in% .lens_modules))
@@ -3733,11 +3736,12 @@ print.lens_description <- function(x, ...) {
 # and scatter-2, ... for charts added in the viewer) are the viewer's, so
 # push_panel() cannot take them. Keep in step with TYPES in panels/dock.ts.
 # The modules (panels/modules.ts MODULES)
-.lens_modules <- "registration"
+.lens_modules <- c("registration", "workflow")
 
 .lens_builtin_panels <- c("spatial", "tools", "scatter", "histogram", "density", "table", "cells",
     "transcripts", "selection", "data", "analysis", "images", "register", "annotations",
-    "layers")
+    "layers", "workflow", "lib_presets", "lib_values", "lib_filter", "lib_process", "lib_reduce",
+    "lib_network", "lib_cluster", "lib_analyze", "lib_steps")
 
 .check_panel_id <- function(id, arg = "id", builtin_ok = FALSE) {
     if (!is.character(id) || length(id) != 1L || !grepl("^[A-Za-z0-9_.-]{1,64}$", id))

@@ -593,7 +593,7 @@ test_that("a value node is wired by dragging in the space, and overridden on the
     ch$rename_node("value_1", "pcs")
 
     br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
-    sp <- "[data-panel=cards-space]"
+    sp <- "[data-panel=workflow] .ch-space"
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-vnode[data-node=pcs] .ch-port-out')", sp), 30))
     # Open UMAP's settings so its ports show
     br$js(sprintf("document.querySelector('%s .ch-card[data-card=umap] .ch-hd').click()", sp))
@@ -684,7 +684,7 @@ test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dr
     expect_length(br$errors(), 0L)
 })
 
-test_that("the cards' space opens over the views, pans and zooms, and takes cards dropped beside the spine", {
+test_that("the workflow editor is a module: pans and zooms, the library in the tray, cards dropped beside the spine", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -698,33 +698,21 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
     ch$add("umap")
     expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
 
-    # The space, a module over the dock and the controls' tray, the card
-    # library in the tray's place; the Analysis tray shows the glyphs
+    # The workflow module: its view alone in the data area, the card library
+    # in the tray, a control per section; the Analysis tray shows the glyphs
     br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
-    sp <- "[data-panel=cards-space]"
+    sp <- "[data-panel=workflow] .ch-space"
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 2", sp), 30))
-    lib <- ".ch-space-side .ch-libside"
-    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-lib-item[data-card=cluster]')", lib)))
-    # Lined up with the dock at once, as the Analysis tray narrows: nothing
-    # moves under a click a frame later
-    expect_true(br$js("(() => { const s = document.querySelector('.ch-space-frame').getBoundingClientRect();
-        const d = document.getElementById('dock').getBoundingClientRect();
-        const t = document.getElementById('tray').getBoundingClientRect();
-        return Math.abs(s.left - d.left) < 1 && s.right >= t.right - 1; })()"))
+    expect_identical(br$js("window.__giottolens.store.getState().module"), "workflow")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=lib_cluster] .ch-lib-item[data-card=cluster]')"))
     expect_true(browser_wait(br, "document.getElementById('drawer').classList.contains('narrow')"))
     expect_identical(br$js("document.querySelectorAll('[data-panel=analysis] .ch-glyph[data-card]:not([data-card=inputs])').length"), 2L)
-
-    # Its sections close by their heading, kept with the config; the rail opens
-    # one and brings it to the top
-    br$js(sprintf("document.querySelector('%s .ch-lib-sec[data-sec=cluster] .ch-lib-h').click()", lib))
-    expect_true(browser_wait(br, sprintf("!document.querySelector('%s .ch-lib-item[data-card=cluster]')", lib)))
-    expect_identical(unlist(br$js("window.__giottolens.store.getState().cardsLibClosed")), "cluster")
-    br$js(sprintf("document.querySelector('%s .ch-lib-railbtn[data-sec=cluster]').click()", lib))
-    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-lib-item[data-card=cluster]')", lib)))
-    expect_length(br$js("window.__giottolens.store.getState().cardsLibClosed"), 0L)
-    expect_true(browser_wait(br, sprintf("(() => { const l = document.querySelector('%s .ch-lib-list');
-        const s = l.querySelector('.ch-lib-sec[data-sec=cluster]'); return Math.abs(l.scrollTop - s.offsetTop) < 2; })()", lib)))
-    expect_true(br$js(sprintf("document.querySelector('%s .ch-lib-railbtn[data-sec=cluster]').classList.contains('active')", lib)))
+    expect_true("workflow" %in% v$panels()$id)
+    # The tray's rail shows and hides a section
+    br$js("document.querySelector('.tray-rail [data-tray=lib_cluster]').click()")
+    expect_true(browser_wait(br, "getComputedStyle(document.querySelector('[data-control=lib_cluster]')).display === 'none'"))
+    br$js("document.querySelector('.tray-rail [data-tray=lib_cluster]').click()")
+    expect_true(browser_wait(br, "getComputedStyle(document.querySelector('[data-control=lib_cluster]')).display !== 'none'"))
 
     # The wheel pans, with Ctrl it zooms; the camera is saved
     cam <- function() br$js("window.__giottolens.store.getState().cardsSpace")
@@ -744,7 +732,7 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
     # card would lack something shows what, and takes it all the same
     over <- function(card, where) br$js(sprintf("(() => {
         const dt = new DataTransfer();
-        const src = document.querySelector('[data-panel=cards] .ch-lib-item[data-card=%s]');
+        const src = document.querySelector('[data-panel^=lib_] .ch-lib-item[data-card=%s]');
         src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
         return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
           const gaps = document.querySelectorAll('%s .ch-gap');
@@ -761,8 +749,10 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
           r(res);
         })));
       })()", card, sp, where, sp))
-    far <- over("hvf", "[g.right + 300, g.top + g.height / 2]")
-    expect_false(far$took)
+    # Far from every gap nothing is added (dockview lets any drag over a panel
+    # drop, so the drop happens; nothing takes it)
+    over("hvf", "[g.right + 300, g.top + g.height / 2]")
+    pump_until(function() FALSE, 1)
     expect_identical(length(ch$cards()$id), 2L)
     res <- over("cluster", "[g.left + g.width / 2, g.top + g.height / 2]")
     expect_true(res$took)
@@ -776,7 +766,7 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
     # A Value dropped on the space is a node where it fell
     br$js(sprintf("(() => {
         const dt = new DataTransfer();
-        const src = document.querySelector('[data-panel=cards] .ch-lib-item[data-node=value]');
+        const src = document.querySelector('[data-panel=lib_values] .ch-lib-item[data-node=value]');
         src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
         return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
           const host = document.querySelector('%s');
@@ -792,11 +782,14 @@ test_that("the cards' space opens over the views, pans and zooms, and takes card
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-vnode[data-node=value_1]')", sp), 30))
     expect_true(browser_wait(br, "!!window.__giottolens.store.getState().cardsSpace.nodes?.value_1"))
 
-    # Escape closes it; it opens again where it was
+    # Left, the panes and the tray are as they were; entered again (from R
+    # too), it opens where it was
     k <- cam()$k
-    br$js("document.body.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
-    expect_true(browser_wait(br, sprintf("!document.querySelector('%s') && !document.getElementById('drawer').classList.contains('narrow')", sp)))
-    br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
+    br$js(sprintf("document.querySelector('%s .ch-space-close').click()", sp))
+    expect_true(browser_wait(br, "!document.querySelector('[data-panel=workflow]') && !document.getElementById('drawer').classList.contains('narrow')"))
+    expect_null(br$js("window.__giottolens.store.getState().module"))
+    expect_false("workflow" %in% v$panels()$id)
+    v$set_module("workflow")
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-card')", sp)))
     expect_identical(cam()$k, k)
     expect_length(br$errors(), 0L)

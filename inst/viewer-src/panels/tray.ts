@@ -27,6 +27,7 @@ import { createLayersPanel } from './layers.ts';
 import { createSelectionPanel } from './selection.ts';
 import { activeModule, moduleControls, moduleOnly, setModule, moduleList } from './modules.ts';
 import { showData } from './tools.ts';
+import { createLibSection } from './chain.ts';
 
 // `icon`: lucide's name. `available`: whether this launch has what the
 // control shows. A control a module offers (panels/modules.ts) is on the rail
@@ -34,9 +35,13 @@ import { showData } from './tools.ts';
 interface Control {
   create(body: HTMLElement, ctx: PanelCtx): PanelHandle;
   icon: string;
+  title?: string;     // its name on the rail and its head; default its kind
   available?(): boolean;
 }
 const hasImages = () => !!state.images?.size;
+function libControl(section: string, title: string, icon: string): Control {
+  return { create: (body, ctx) => createLibSection(section, body, ctx), icon, title, available: hasCatalog };
+}
 // A giotto object shown: R has a catalog to pull from
 const hasCatalog = () => !!state.cells && !!state.manifest?.catalog;
 // In rail order; the first one this launch has is shown until one is picked
@@ -47,6 +52,16 @@ const CONTROLS = {
   selection:   { create: createSelectionPanel, icon: 'square-dashed-mouse-pointer' },
   register:    { create: createRegisterPanel, icon: 'crosshair', available: hasImages },
   annotations: { create: createAnnotationsPanel, icon: 'pen-tool' },
+  // The card library, a section each, offered by the workflow module
+  lib_presets: libControl('presets', 'presets', 'layers'),
+  lib_values:  libControl('values', 'values', 'variable'),
+  lib_filter:  libControl('filter', 'filter', 'funnel'),
+  lib_process: libControl('process', 'process', 'sliders-horizontal'),
+  lib_reduce:  libControl('reduce', 'reduce', 'chart-scatter'),
+  lib_network: libControl('network', 'network', 'waypoints'),
+  lib_cluster: libControl('cluster', 'cluster', 'shapes'),
+  lib_analyze: libControl('analyze', 'analyze', 'microscope'),
+  lib_steps:   libControl('steps', 'process steps', 'list-ordered'),
 } satisfies Record<string, Control>;
 export type ControlKind = keyof typeof CONTROLS;
 const KINDS = Object.keys(CONTROLS) as ControlKind[];
@@ -185,7 +200,7 @@ export function initTray(el0: HTMLElement): void {
   for (const kind of KINDS) {
     const b = el('button', 'tool-btn', '') as HTMLButtonElement;
     b.dataset.tray = kind;
-    b.title = kind;
+    b.title = controlOf(kind)!.title ?? kind;
     b.innerHTML = `<i data-lucide="${controlOf(kind)!.icon}"></i>`;
     // The tray folded or hidden: it opens with this control shown. Open: the
     // control is shown or hidden
@@ -269,7 +284,7 @@ function build(kind: ControlKind): Section {
   const s: Section = {
     el: el('section', 'tray-section'),
     sash: sectionSash(kind),
-    title: el('span', 'tray-title', kind),
+    title: el('span', 'tray-title', controlOf(kind)!.title ?? kind),
     body: el('div', 'tray-body'),
     handle: null,
   };

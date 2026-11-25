@@ -17,7 +17,7 @@ import {
 } from './analysis-model.ts';
 import { categoryPalette } from '../render/colors.ts';
 import { initChain, chainView, closeLibrary, takeShowWanted, chainDragging } from './chain.ts';
-import { spaceOpen, closeSpace } from './chain-space.ts';
+import { spaceOpen } from './chain-space.ts';
 
 const model = emptyModel();
 const mounted = new Set();          // render functions of open panels
@@ -737,7 +737,7 @@ function modeBar() {
   const bar = el('div', 'an-tabs ch-modes');
   for (const [m, label, title] of [
     ['steps', 'steps', 'the analyses of the catalog, as steps'],
-    ['cards', 'cards (experimental)', 'a chain of analysis cards dragged in from the card library']]) {
+    ['cards', 'workflow (experimental)', 'a workflow of analysis cards dragged in from the card library']]) {
     const b = el('button', 'an-tab' + (mode === m ? ' an-active' : ''), label);
     b.dataset.mode = m;
     b.title = title;
@@ -766,9 +766,8 @@ export function createAnalysisPanel(body, ctx) {
     // redraws when it ends
     if (chainDragging()) return;
     if (takeShowWanted()) mode = 'cards';
-    if (mode !== 'cards') closeSpace();
     // The cards as glyphs fill a narrow tray: no header or tabs. So they do
-    // while the cards' space is open, as its outline
+    // while the workflow editor is shown, as its outline
     const narrow = mode === 'cards' && (store.getState().cardsLayout === 'symbols' || spaceOpen());
     ctx?.setNarrow?.(narrow);
     if (narrow) {
@@ -804,7 +803,7 @@ export function createAnalysisPanel(body, ctx) {
       root.append(chainView({ paramsBlock, tableBlock, refresh }));
       createIcons({ icons, root });
       root.scrollTop = top;
-      ctx?.setTitle?.('analysis · cards');
+      ctx?.setTitle?.('analysis · workflow');
       return;
     }
     closeLibrary();
@@ -846,12 +845,11 @@ export function createAnalysisPanel(body, ctx) {
   mounted.add(render);
   render();
   return {
-    destroy() { mounted.delete(render); closeLibrary(); closeSpace(); root.remove(); },
+    destroy() { mounted.delete(render); closeLibrary(); root.remove(); },
     show: render,
     // The drawer's edge dragged past its narrowest, or a strip dragged out
     narrow(on) {
-      if (mode !== 'cards') return false;
-      if (!on) closeSpace();
+      if (mode !== 'cards' || spaceOpen()) return false;
       actions.setCardsLayout(on ? 'symbols' : 'compact');
       return true;
     },
@@ -884,7 +882,8 @@ function applyColor() {
 // schema arrives that R sent unasked (viewer$analysis() from R)
 export function initAnalysis({ place }) {
   ensurePanel = place;
-  initChain({ refresh, place: () => { mode = 'cards'; ensurePanel(); } });
+  initChain({ refresh, place: () => { mode = 'cards'; ensurePanel(); },
+    helpers: { paramsBlock, tableBlock, refresh } });
   let online = null;
   setInterval(() => {
     const now = isConnected();

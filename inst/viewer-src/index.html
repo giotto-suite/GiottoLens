@@ -267,13 +267,9 @@
     .ch-libview .ch-lib-search { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
     .ch-lib-main { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; min-height: 0; }
     .ch-lib-rail { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
-    /* Beside the space, in the controls' tray's place: its rail as the tray's */
-    .ch-libside { flex: 1; min-height: 0; gap: 0; }
-    .ch-libside .ch-lib-rail { width: 36px; align-items: center; gap: 4px; padding: 6px 0; box-sizing: border-box;
-      border-right: 1px solid var(--bg-2); }
-    .ch-libside .ch-lib-railbtn { width: 30px; height: 30px; }
-    .ch-libside .ch-lib-railbtn svg { width: 15px; height: 15px; }
-    .ch-libside .ch-lib-main { padding: 6px; }
+    /* The library's sections as the tray's controls (the workflow module) */
+    .ch-libsec { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; font-size: 11px; color: var(--fg-1); }
+    .ch-space-bar .ch-space-search { flex: 0 1 180px; width: 180px; }
     .ch-lib-railbtn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
       border: 1px solid transparent; border-radius: 4px; background: none; color: var(--fg-3); cursor: pointer; }
     .ch-lib-railbtn:hover { background: var(--bg-2); color: var(--fg-1); }
@@ -441,13 +437,8 @@
     .ch-vnode-value { width: 100%; box-sizing: border-box; font-family: monospace; }
     .ch-vnode-uses { margin-top: 3px; font-size: 10px; color: var(--fg-3); }
     .ch-port.ch-port-out { left: auto; right: -5px; border-color: #f59e0b; background: #f59e0b; width: 10px; height: 10px; margin-top: -5px; }
-    /* The cards' space (panels/chain-space.ts): a module over the dock and the
-       controls' tray, the library in the tray's place */
-    #workarea { position: relative; }
-    .ch-space-frame { position: absolute; top: 0; bottom: 0; right: 0; z-index: 40; display: flex; }
-    .ch-space-side { flex-shrink: 0; width: calc(var(--side-width) + 36px); display: flex; flex-direction: column;
-      background: var(--bg-1); border-left: 1px solid var(--bg-2); color: var(--fg-1); font-size: 11px; }
-    .ch-space { position: relative; flex: 1; min-width: 0; overflow: hidden; background-color: var(--bg-0);
+    /* The workflow editor (panels/chain-space.ts): a dock view, the workflow module's */
+    .ch-space { position: absolute; inset: 0; overflow: hidden; background-color: var(--bg-0);
       background-image: radial-gradient(circle, var(--bg-3) 1px, transparent 1.2px); cursor: grab;
       color: var(--fg-1); font-size: 11px; }
     .ch-space.ch-panning { cursor: grabbing; }

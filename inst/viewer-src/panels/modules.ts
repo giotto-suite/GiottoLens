@@ -12,13 +12,13 @@ import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import type { ControlKind } from './tray.ts';
 import { placeControls, showTray } from './tray.ts';
-import { focusView } from './dock.ts';
+import { focusView, closeView } from './dock.ts';
 
 interface Module {
   label: string;
   icon: string;               // lucide's name
   controls: ControlKind[];    // what the tray offers while it is on, all shown at first
-  view: 'spatial';            // the view the data area shows alone
+  view: string;               // the view the data area shows alone: a single dock panel's kind
   available(): boolean;
   needs: string;              // what it waits for while not available
   enter?(): void;
@@ -34,6 +34,17 @@ export const MODULES = {
     needs: 'an image: add one in the layers panel',
     enter: () => { if (store.getState().registration) actions.setMode('landmark'); },
     exit: () => { if (store.getState().mode === 'landmark') actions.setMode('pan'); },
+  },
+  // The workflow editor (panels/chain-space.ts): the chain of analysis cards
+  // with its value nodes and wires, the card library in the tray, a control
+  // per section. Its view is docked only while it is on.
+  workflow: {
+    label: 'workflow editor', icon: 'workflow', view: 'workflow',
+    controls: ['lib_presets', 'lib_values', 'lib_filter', 'lib_process', 'lib_reduce', 'lib_network',
+      'lib_cluster', 'lib_analyze', 'lib_steps'],
+    available: () => !!state.cells && !!state.manifest?.catalog,
+    needs: 'a giotto object',
+    exit: () => closeView('workflow'),
   },
 } satisfies Record<string, Module>;
 export type ModuleId = keyof typeof MODULES;

@@ -41,6 +41,7 @@ import { setTrayHidden, trayHidden, metadataNote } from './tray.ts';
 import { setDrawerHidden } from './drawer.ts';
 import { moduleView } from './modules.ts';
 import { createSpatialPanel } from '../spatial/view.ts';
+import { createWorkflowPanel } from './chain-space.ts';
 // @ts-ignore: plain JS module
 import { abortAllTiles } from '../data/schedule.js';
 
@@ -53,6 +54,7 @@ interface PanelType {
   create(body: HTMLElement, ctx: PanelCtx): PanelHandle;
   meta?: boolean;
   single?: boolean;
+  module?: boolean;   // a module's view: docked while its module is on, not in the "+" menus
   available?(): boolean;
 }
 const TYPES = {
@@ -62,13 +64,15 @@ const TYPES = {
   histogram:   { create: createHistogramPanel, meta: true },
   density:     { create: createDensityPanel, meta: true },
   table:       { create: createTablePanel, meta: true },
+  workflow:    { create: createWorkflowPanel, single: true, module: true,
+                 available: () => !!state.cells && !!state.manifest?.catalog },
 } satisfies Record<string, PanelType>;
 export type PanelKind = keyof typeof TYPES | 'spec';
 type BuiltinKind = keyof typeof TYPES;
 const typeOf = (kind: string): PanelType | undefined => (TYPES as Record<string, PanelType>)[kind];
 const available = (kind: BuiltinKind) => typeOf(kind)!.available?.() ?? true;
 // What the "+" menus offer
-const builtins = () => (Object.keys(TYPES) as BuiltinKind[]).filter(available);
+const builtins = () => (Object.keys(TYPES) as BuiltinKind[]).filter(k => available(k) && !typeOf(k)!.module);
 const isSingle = (kind: string | undefined) => !!kind && !!typeOf(kind)?.single;
 
 // What a panel gets from its dock slot
@@ -392,6 +396,9 @@ export function initDock(host: HTMLElement): void {
     // A control or the spatial view closed in the viewer or by R stays closed
     // after a reload; a view closed by hand lets go of its tiles
     if (isSingle(p.id)) actions.setPanelClosed(p.id, true);
+    // A module's view closed by hand leaves its module
+    const m = store.getState().module;
+    if (m && typeOf(p.id)?.module && moduleView() === p.id) actions.setModule(null);
     if (p.id === 'spatial') abortAllTiles({ release: true });
     // Closed in the viewer: R stops keeping (and restoring) a pushed panel
     if (!byR.delete(p.id) && payloads.has(p.id)) sendToR('panel_closed', { id: p.id });
@@ -432,6 +439,14 @@ export function focusView(id: string | null): void {
   if (dock.hasMaximizedGroup()) focusView(null);
   unfocused = { group: p.group, width: p.group.api.width };
   dock.maximizeGroup(p);
+}
+
+// A module's view taken out as the module is left: the panes as they were
+export function closeView(id: string): void {
+  if (!dock) return;
+  focusView(null);
+  const p = dock.getPanel(id);
+  if (p) dock.removePanel(p);
 }
 
 // The bottom bar's panels toggle (ui/selbar.js): the spatial view alone, both trays

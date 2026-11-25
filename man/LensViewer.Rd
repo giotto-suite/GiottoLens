@@ -921,7 +921,10 @@ its controls only and the data area shows its view alone, until
 it is left (adr/0031). \code{"registration"}: the register control and
 the spatial view, split into the image's pane and the data's while
 placing points; it needs an image. \code{register_image()} enters it
-too. Part of the saved config (\code{state()$config$module}).
+too. \code{"workflow"} (experimental): the workflow editor, the analysis
+cards of \code{chain()} with their value nodes and wires, and the card
+library in the tray; it needs a giotto object. Part of the saved
+config (\code{state()$config$module}).
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_module(module = NULL)}
