@@ -29,7 +29,7 @@ import { initDrawer, showDrawer, closeDrawer } from './panels/drawer.ts';
 import { initModules, applyModule } from './panels/modules.ts';
 import { initSaved, savedList } from './panels/saved.ts';
 import { initAnalysis, analysisModel } from './panels/analysis.js';
-import { chainModel } from './panels/chain.ts';
+import { workflowModel } from './panels/workflow.ts';
 import { spatialView } from './spatial/current.ts';
 import { saveView } from './spatial/view.ts';
 import { applyTheme } from './ui/theme.ts';
@@ -298,7 +298,7 @@ function showEmpty(project) {
 
 // Handles for tests and debugging from the browser console
 window.__giottolens = { state, store, actions, dataUrl, panel: panelHandle, saved: savedList,
-  analysis: analysisModel, chain: chainModel, get spatial() { return spatialView(); } };
+  analysis: analysisModel, workflow: workflowModel, get spatial() { return spatialView(); } };
 
 main().catch(err => {
   $status('error: ' + err.message);

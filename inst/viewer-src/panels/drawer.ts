@@ -8,7 +8,7 @@
 // The panel is built the first time it opens and keeps its DOM while closed,
 // catching up in show() when opened again.
 //
-// A panel can have a narrow form (the Analysis panel's cards as glyphs): it
+// A panel can have a narrow form (the Analysis panel's workflow as glyphs): it
 // says when it shows it (`ctx.setNarrow()`), and the tray is then a strip
 // without its head. Dragging the edge left past MIN_WIDTH - SNAP asks the
 // panel for it (`handle.narrow(true)`); dragging a strip right by SNAP asks it

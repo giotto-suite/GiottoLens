@@ -35,13 +35,12 @@ export const MODULES = {
     enter: () => { if (store.getState().registration) actions.setMode('landmark'); },
     exit: () => { if (store.getState().mode === 'landmark') actions.setMode('pan'); },
   },
-  // The workflow editor (panels/chain-space.ts): the chain of analysis cards
-  // with its value nodes and wires, the card library in the tray, a control
-  // per section. Its view is docked only while it is on.
+  // The workflow editor (panels/workflow-editor.ts): the workflow's steps with
+  // its value nodes and wires, the library in the tray, one page
+  // whose headers the rail lists. Its view is docked only while it is on.
   workflow: {
     label: 'workflow editor', icon: 'workflow', view: 'workflow',
-    controls: ['lib_presets', 'lib_values', 'lib_filter', 'lib_process', 'lib_reduce', 'lib_network',
-      'lib_cluster', 'lib_analyze', 'lib_steps'],
+    controls: ['library'],
     available: () => !!state.cells && !!state.manifest?.catalog,
     needs: 'a giotto object',
     exit: () => closeView('workflow'),

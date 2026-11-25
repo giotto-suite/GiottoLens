@@ -27,21 +27,29 @@ import { createLayersPanel } from './layers.ts';
 import { createSelectionPanel } from './selection.ts';
 import { activeModule, moduleControls, moduleOnly, setModule, moduleList } from './modules.ts';
 import { showData } from './tools.ts';
-import { createLibSection } from './chain.ts';
+import { createLibPage, libAnchors } from './workflow.ts';
 
 // `icon`: lucide's name. `available`: whether this launch has what the
 // control shows. A control a module offers (panels/modules.ts) is on the rail
 // only while that module is on.
 interface Control {
-  create(body: HTMLElement, ctx: PanelCtx): PanelHandle;
+  create(body: HTMLElement, ctx: TrayCtx): TrayHandle;
   icon: string;
   title?: string;     // its name on the rail and its head; default its kind
   available?(): boolean;
+  // Headers in a control of one long page (the library): the rail lists
+  // them in its place, each scrolling the control to its header
+  anchors?(): { id: string; title: string; icon: string }[];
+}
+// A control with anchors marks the one its page shows at the top
+export interface TrayCtx extends PanelCtx {
+  setAnchor(id: string | null): void;
+}
+export interface TrayHandle extends PanelHandle {
+  scrollTo?(anchor: string): void;
 }
 const hasImages = () => !!state.images?.size;
-function libControl(section: string, title: string, icon: string): Control {
-  return { create: (body, ctx) => createLibSection(section, body, ctx), icon, title, available: hasCatalog };
-}
+
 // A giotto object shown: R has a catalog to pull from
 const hasCatalog = () => !!state.cells && !!state.manifest?.catalog;
 // In rail order; the first one this launch has is shown until one is picked
@@ -52,16 +60,10 @@ const CONTROLS = {
   selection:   { create: createSelectionPanel, icon: 'square-dashed-mouse-pointer' },
   register:    { create: createRegisterPanel, icon: 'crosshair', available: hasImages },
   annotations: { create: createAnnotationsPanel, icon: 'pen-tool' },
-  // The card library, a section each, offered by the workflow module
-  lib_presets: libControl('presets', 'presets', 'layers'),
-  lib_values:  libControl('values', 'values', 'variable'),
-  lib_filter:  libControl('filter', 'filter', 'funnel'),
-  lib_process: libControl('process', 'process', 'sliders-horizontal'),
-  lib_reduce:  libControl('reduce', 'reduce', 'chart-scatter'),
-  lib_network: libControl('network', 'network', 'waypoints'),
-  lib_cluster: libControl('cluster', 'cluster', 'shapes'),
-  lib_analyze: libControl('analyze', 'analyze', 'microscope'),
-  lib_steps:   libControl('steps', 'process steps', 'list-ordered'),
+  // The library, one page with a header per section, offered by the
+  // workflow module
+  library:     { create: createLibPage, icon: 'library-big', title: 'library', available: hasCatalog,
+                 anchors: libAnchors },
 } satisfies Record<string, Control>;
 export type ControlKind = keyof typeof CONTROLS;
 const KINDS = Object.keys(CONTROLS) as ControlKind[];
@@ -78,7 +80,7 @@ interface Section {
   sash: HTMLElement;   // its divider with the control shown above it
   body: HTMLElement;
   title: HTMLElement;
-  handle: PanelHandle | null;
+  handle: TrayHandle | null;
 }
 const sections = new Map<ControlKind, Section>();   // built so far, the ones shown displayed
 let host: HTMLElement | null = null;
@@ -210,6 +212,19 @@ export function initTray(el0: HTMLElement): void {
       setShown(shown.includes(kind) ? shown.filter(k => k !== kind) : [...shown, kind]);
     });
     rail.append(b);
+    // A control of one page: its headers in its place, each scrolling to it
+    for (const a of controlOf(kind)!.anchors?.() ?? []) {
+      const ab = el('button', 'tool-btn tray-anchor', '') as HTMLButtonElement;
+      ab.dataset.tray = kind;
+      ab.dataset.anchor = a.id;
+      ab.title = a.title;
+      ab.innerHTML = `<i data-lucide="${a.icon}"></i>`;
+      ab.addEventListener('click', () => {
+        showControl(kind);
+        sections.get(kind)?.handle?.scrollTo?.(a.id);
+      });
+      rail.append(ab);
+    }
   }
   createIcons({ icons, root: rail });
   selectionBadge(rail.querySelector('[data-tray=selection]') as HTMLElement);
@@ -259,9 +274,14 @@ export function placeControls(): void {
   leave.title = on ? `leave ${on.label}: the tray and the panes as they were` : '';
   const shown = shownControls();
   for (const kind of KINDS) {
-    const b = rail.querySelector(`[data-tray=${kind}]`) as HTMLElement;
-    b.style.display = offered().includes(kind) && available(kind) ? '' : 'none';
+    const b = rail.querySelector(`[data-tray=${kind}]:not([data-anchor])`) as HTMLElement;
+    const on = offered().includes(kind) && available(kind);
+    // A control with anchors is on the rail as its anchors
+    const anchored = !!controlOf(kind)!.anchors;
+    b.style.display = on && !anchored ? '' : 'none';
     b.classList.toggle('active', shown.includes(kind));
+    for (const ab of rail.querySelectorAll<HTMLElement>(`[data-tray=${kind}][data-anchor]`))
+      ab.style.display = on ? '' : 'none';
     const s = sections.get(kind);
     if (s && !shown.includes(kind)) s.el.style.display = 'none';
   }
@@ -305,10 +325,14 @@ function fill(kind: ControlKind, s: Section): void {
   s.handle?.destroy();
   s.handle = null;
   s.body.replaceChildren();
-  const ctx: PanelCtx = {
+  const ctx: TrayCtx = {
     id: kind,
     setTitle: t => { s.title.textContent = t; },
     visible: () => trayOpen() && isShown(kind),
+    setAnchor: id => {
+      for (const ab of rail?.querySelectorAll<HTMLElement>(`[data-tray=${kind}][data-anchor]`) ?? [])
+        ab.classList.toggle('active', ab.dataset.anchor === id);
+    },
   };
   try {
     s.handle = controlOf(kind)!.create(s.body, ctx);

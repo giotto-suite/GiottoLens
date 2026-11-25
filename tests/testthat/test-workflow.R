@@ -1,18 +1,18 @@
-test_that("a card is an object card when its chunk assigns g", {
-    obj <- .card("x", "X", quote(g <- f(g, a = .(a))), kind = "process",
+test_that("a step is an object step when its chunk assigns g", {
+    obj <- .step("x", "X", quote(g <- f(g, a = .(a))), kind = "process",
         params = list(.text_param("a", "a")))
-    res <- .card("y", "Y", quote(out <- f(g, a = .(a$name))), kind = "analyze",
+    res <- .step("y", "Y", quote(out <- f(g, a = .(a$name))), kind = "analyze",
         params = list(.item_param("a", "a", "pca")))
     expect_true(obj$object)
     expect_false(res$object)
-    expect_error(.card("z", "Z", quote(g <- f(g, .(b))), kind = "process", params = list()),
+    expect_error(.step("z", "Z", quote(g <- f(g, .(b))), kind = "process", params = list()),
         "uses b")
-    expect_error(.card("z", "Z", quote(g <- f(g)), kind = "plot"), "kind must be")
+    expect_error(.step("z", "Z", quote(g <- f(g)), kind = "plot"), "kind must be")
     expect_identical(.chunk_text(.fill_chunk(obj$chunk, list(a = "p c"))),
         "g <- f(g, a = \"p c\")")
 })
 
-test_that("items name what a card reads; an empty one takes a preferred or the last", {
+test_that("items name what a step reads; an empty one takes a preferred or the last", {
     av <- list(.item("expression", "raw"), .item("expression", "normalized"),
         .item("expression", "scaled"), .item("pca", "pca"), .item("pca", "pca2"))
     par <- .item_param("v", "v", "expression", c("scaled", "normalized"))
@@ -23,13 +23,13 @@ test_that("items name what a card reads; an empty one takes a preferred or the l
     expect_null(.pick_item(av, .item_param("n", "n", "nn_network"), ""))
 })
 
-# A chain over the analysis fixture in this session, with cards `cards` besides
-# the library's. `ran()` and `rebased()` list the cards the worker ran or put
+# A workflow over the analysis fixture in this session, with steps `steps` besides
+# the library's. `ran()` and `rebased()` list the steps the worker ran or put
 # on a new object since `clear()`.
-lens_chain_local <- function(cards = list()) {
+lens_workflow_local <- function(steps = list()) {
     fx <- lens_analysis_fixture()
     run <- .local_runner(fx$mem)
-    ch <- .LensChain$new(run, root = "snapshot:test", cards = cards)
+    ch <- .LensWorkflow$new(run, root = "snapshot:test", steps = steps)
     priv <- get("private", ch$.__enclos_env__)
     from <- 0L
     how <- function(h) {
@@ -41,22 +41,22 @@ lens_chain_local <- function(cards = list()) {
         clear = function() from <<- length(priv$runs))
 }
 
-lens_chain_preprocess <- function(ch) {
-    ch$add_preset("preprocess")
+lens_workflow_preprocess <- function(ch) {
+    ch$add_template("preprocess")
     ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
     ch$set("pca", feats_to_use = "all", ncp = 10)
     ch
 }
 
-test_that("a chain runs its cards in order and shows the code it ran", {
-    r <- lens_chain_local()
-    ch <- lens_chain_preprocess(r$ch)
+test_that("a workflow runs its steps in order and shows the code it ran", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
     it <- ch$items()
     expect_true(all(c("normalized", "pca", "umap", "sNN.pca", "leiden_clus") %in% it$name))
     expect_identical(it$by[it$name == "sNN.pca"], "nn_network")
-    expect_true(all(ch$cards()$status == "stale"))
+    expect_true(all(ch$steps()$status == "stale"))
     suppressMessages(ch$run())
-    d <- ch$cards()
+    d <- ch$steps()
     expect_identical(d$status, rep("done", 8L))
     expect_identical(d$object, c(rep(TRUE, 6L), FALSE, TRUE))
     expect_true(all(d$declared))
@@ -74,9 +74,9 @@ test_that("a chain runs its cards in order and shows the code it ran", {
     expect_match(code, "nn_network_to_use = \"sNN\", network_name = \"sNN.pca\"", fixed = TRUE)
 })
 
-test_that("a Process card runs its steps as Giotto param objects", {
-    r <- lens_chain_local()
-    ch <- lens_chain_preprocess(r$ch)
+test_that("a Process step runs its steps as Giotto param objects", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
     code <- gsub("\\s+", " ", ch$code())
     expect_match(code, paste0("g <- Giotto::processExpression(g, param = list(Giotto::normParam(",
         "\"library\", scalefactor = 6000), Giotto::normParam(\"log\", base = 2, offset = 1)), ",
@@ -92,39 +92,39 @@ test_that("a Process card runs its steps as Giotto param objects", {
     g <- r$state$cache[[r$priv$plan()$process$okey]]
     expect_equal(val(g), val(ref))
 
-    # The preset's steps: two Normalize steps, by library size then log
-    st <- r$priv$chain$process$values$param
+    # The template's steps: two Normalize steps, by library size then log
+    st <- r$priv$spine$process$values$param
     expect_identical(vapply(st, `[[`, "", "id"), c("normalize", "normalize_2"))
     expect_identical(vapply(st, function(x) x$values$method, ""), c("library", "log"))
 
     r$clear()
-    ch$set_step("process", "normalize_2", base = 10)
+    ch$set_operation("process", "normalize_2", base = 10)
     expect_match(ch$code(), "Giotto::normParam(\"log\", base = 10, offset = 1)", fixed = TRUE)
     suppressMessages(ch$run("pca"))
     expect_identical(r$ran(), c("process", "hvf", "pca"))
-    ch$move_step("process", "normalize_2", 1L)
-    expect_identical(ch$cards()$status[[2L]], "stale")
+    ch$move_operation("process", "normalize_2", 1L)
+    expect_identical(ch$steps()$status[[2L]], "stale")
     # Another method: its own fields, the others' left out of the code
-    ch$set_step("process", "normalize", method = "pearson")
+    ch$set_operation("process", "normalize", method = "pearson")
     expect_match(ch$code(), "Giotto::normParam(\"pearson\", theta = 100)", fixed = TRUE)
     expect_no_match(ch$code(), "normParam(\"pearson\", scalefactor", fixed = TRUE)
-    ch$remove_step("process", "normalize_2")
-    ch$remove_step("process", "normalize")
-    expect_match(ch$cards()$message[[2L]], "add a step")
-    expect_error(ch$add_step("process", "nope"), "takes normalize, scale, threshold")
-    expect_error(ch$set("process", param = list()), "add_step")
-    expect_error(ch$set_step("process", "nope", base = 2), "no step 'nope'")
+    ch$remove_operation("process", "normalize_2")
+    ch$remove_operation("process", "normalize")
+    expect_match(ch$steps()$message[[2L]], "add an operation")
+    expect_error(ch$add_operation("process", "nope"), "takes normalize, scale, threshold")
+    expect_error(ch$set("process", param = list()), "add_operation")
+    expect_error(ch$set_operation("process", "nope", base = 2), "no operation 'nope'")
 })
 
 test_that("a method's fields come from its Giotto param class", {
-    subs <- .subcard_library()
+    subs <- .operation_library()
     expect_setequal(names(subs), c("normalize", "scale", "threshold"))
     ids <- vapply(subs$normalize$params, `[[`, "", "id")
     expect_identical(ids[[1L]], "method")
     expect_true(all(c("scalefactor", "base", "offset", "theta") %in% ids))
     base <- Find(function(q) q$id == "base", subs$normalize$params)
     expect_identical(base$show_if$method, "log")
-    cl <- .card_library()$cluster
+    cl <- .step_library()$cluster
     res <- Find(function(q) q$id == "resolution", cl$params)
     expect_setequal(res$show_if$method %||% c("leiden_igraph", "louvain_community"),
         c("leiden_igraph", "louvain_community"))
@@ -140,11 +140,11 @@ test_that("a method's fields come from its Giotto param class", {
 test_that("the method menus list what the object's expression has a method for", {
     fx <- lens_analysis_fixture()
     menus <- function(g) {
-        ch <- .LensChain$new(.local_runner(g), root = "snapshot:test")
+        ch <- .LensWorkflow$new(.local_runner(g), root = "snapshot:test")
         d <- ch$library()
         priv <- get("private", ch$.__enclos_env__)
         c(stats::setNames(strsplit(d$methods, ", "), d$id),
-            lapply(priv$subs, function(sb) priv$offered(sb$methods)))
+            lapply(priv$ops, function(sb) priv$offered(sb$methods)))
     }
     mem <- menus(fx$mem)
     expect_true(all(c("library", "log", "pearson", "quantile") %in% mem$normalize))
@@ -157,16 +157,16 @@ test_that("the method menus list what the object's expression has a method for",
     expect_setequal(disk$pca, c("auto", "random", "irlba", "exact"))
     expect_setequal(disk$cluster, c("leiden_igraph", "louvain_community"))
 
-    # A method the object has none for blocks the card
-    ch <- .LensChain$new(.local_runner(fx$g), root = "snapshot:test")
+    # A method the object has none for blocks the step
+    ch <- .LensWorkflow$new(.local_runner(fx$g), root = "snapshot:test")
     ch$add("process")
-    ch$add_step("process", "normalize", params = list(method = "quantile"))
-    expect_match(ch$cards()$message, "method 'quantile' has no implementation .* on disk")
+    ch$add_operation("process", "normalize", params = list(method = "quantile"))
+    expect_match(ch$steps()$message, "method 'quantile' has no implementation .* on disk")
 })
 
-test_that("a change reruns the cards that read what it changed", {
-    r <- lens_chain_local()
-    ch <- lens_chain_preprocess(r$ch)
+test_that("a change reruns the steps that read what it changed", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
     ch$move("umap", 5L)
     suppressMessages(ch$run())
     leiden <- ch$result("cluster")
@@ -174,7 +174,7 @@ test_that("a change reruns the cards that read what it changed", {
     # Nothing below reads the UMAP: the network and clusters are put on the new object
     r$clear()
     ch$set("umap", min_dist = 0.2)
-    expect_identical(ch$cards()$status, c(rep("done", 4L), "stale", rep("done", 3L)))
+    expect_identical(ch$steps()$status, c(rep("done", 4L), "stale", rep("done", 3L)))
     suppressMessages(ch$run())
     expect_identical(r$ran(), "umap")
     expect_identical(r$rebased(), c("nn_network", "cluster"))
@@ -206,22 +206,22 @@ test_that("a change reruns the cards that read what it changed", {
     suppressMessages(ch$run())
     expect_identical(r$ran(), c("pca", "umap", "nn_network", "cluster", "markers"))
 
-    # A filter changes the cells every card below works on
+    # A filter changes the cells every step below works on
     r$clear()
     ch$set("filter", expression_threshold = 2)
     suppressMessages(ch$run())
-    expect_identical(r$ran(), ch$cards()$id)
+    expect_identical(r$ran(), ch$steps()$id)
 })
 
-test_that("a card that does not declare its reads reruns on any change above", {
-    tag <- .card("tag", "Tag", kind = "process", quote(g <- GiottoClass::addCellMetadata(g,
+test_that("a step that does not declare its reads reruns on any change above", {
+    tag <- .step("tag", "Tag", kind = "process", quote(g <- GiottoClass::addCellMetadata(g,
         new_metadata = data.frame(cell_ID = GiottoClass::spatIDs(g), tag = "x"),
         by_column = TRUE, column_cell_ID = "cell_ID")))
-    r <- lens_chain_local(list(tag))
-    ch <- lens_chain_preprocess(r$ch)
+    r <- lens_workflow_local(list(tag))
+    ch <- lens_workflow_preprocess(r$ch)
     ch$move("umap", 5L)
     ch$add("tag", at = 8L)
-    expect_false(ch$cards()$declared[ch$cards()$id == "tag"])
+    expect_false(ch$steps()$declared[ch$steps()$id == "tag"])
     suppressMessages(ch$run())
     r$clear()
     ch$set("umap", min_dist = 0.2)
@@ -231,17 +231,17 @@ test_that("a card that does not declare its reads reruns on any change above", {
     expect_identical(r$rebased(), c("nn_network", "cluster"))
 })
 
-test_that("a card that writes what it does not list is treated as undeclared", {
-    extra <- .card("extra", "Extra PCA", kind = "reduce", reads = function(p) list(),
+test_that("a step that writes what it does not list is treated as undeclared", {
+    extra <- .step("extra", "Extra PCA", kind = "reduce", reads = function(p) list(),
         quote(g <- Giotto::runPCA(g, expression_values = "normalized", feats_to_use = NULL,
             ncp = 5, name = "extra")))
-    r <- lens_chain_local(list(extra))
-    ch <- lens_chain_preprocess(r$ch)
+    r <- lens_workflow_local(list(extra))
+    ch <- lens_workflow_preprocess(r$ch)
     ch$move("umap", 5L)
     ch$add("extra", at = 6L)
-    expect_true(ch$cards()$declared[ch$cards()$id == "extra"])
+    expect_true(ch$steps()$declared[ch$steps()$id == "extra"])
     suppressMessages(ch$run())
-    d <- ch$cards()
+    d <- ch$steps()
     expect_false(d$declared[d$id == "extra"])
     expect_true(all(d$status == "done"))
     expect_identical(sum(r$ran() == "extra"), 1L)
@@ -252,61 +252,61 @@ test_that("a card that writes what it does not list is treated as undeclared", {
     expect_identical(r$rebased(), c("nn_network", "cluster"))
 })
 
-test_that("a card reading what nothing above makes is blocked until moved", {
-    r <- lens_chain_local()
+test_that("a step reading what nothing above makes is blocked until moved", {
+    r <- lens_workflow_local()
     ch <- r$ch
     ch$add("cluster")
     # On a small panel PCA reads all features unless asked for the HVFs
     ch$add("pca")
-    fu <- Filter(function(q) q$id == "feats_to_use", ch$state()$cards[[2L]]$params)[[1L]]
+    fu <- Filter(function(q) q$id == "feats_to_use", ch$state()$steps[[2L]]$params)[[1L]]
     expect_identical(fu$value, "all")
     ch$set("pca", feats_to_use = "hvf")
     ch$add("nn_network")
-    d <- ch$cards()
+    d <- ch$steps()
     expect_identical(d$status, rep("blocked", 3L))
     expect_match(d$message[[1L]], "needs a nearest network above it")
-    # An object card that cannot run blocks the cards below
+    # An object step that cannot run blocks the steps below
     expect_match(d$message[[2L]], "'cluster' above cannot run")
     expect_identical(d$message[[3L]], "'cluster' above cannot run")
     # Its network is made below it: its place, not an input of the workflow
-    expect_identical(ch$state()$cards[[1L]]$needs[[1L]]$below, "nn_network")
+    expect_identical(ch$state()$steps[[1L]]$needs[[1L]]$below, "nn_network")
     # PCA reads raw expression from the object, and waits for HVFs it has not
     expect_identical(ch$inputs()$kind, c("expression", "feat_meta"))
     expect_identical(ch$inputs()$filled, c(TRUE, FALSE))
     expect_identical(ch$inputs()$used_by, c("pca", "pca"))
     expect_true(is.na(ch$keys()[["cluster"]]))
     ch$move("cluster", 3L)
-    expect_identical(ch$cards()$id, c("pca", "nn_network", "cluster"))
+    expect_identical(ch$steps()$id, c("pca", "nn_network", "cluster"))
     # PCA of the highly variable features needs them marked above it
-    expect_match(ch$cards()$message[[1L]], "needs feature metadata column 'hvf' above it")
+    expect_match(ch$steps()$message[[1L]], "needs feature metadata column 'hvf' above it")
     ch$add("process", at = 1L)
-    expect_match(ch$cards()$message[[1L]], "add a step")
-    ch$add_step("process", "normalize")
-    ch$add_step("process", "normalize", params = list(method = "log"))
+    expect_match(ch$steps()$message[[1L]], "add an operation")
+    ch$add_operation("process", "normalize")
+    ch$add_operation("process", "normalize", params = list(method = "log"))
     ch$add("hvf", at = 2L)
-    expect_identical(ch$cards()$status, rep("stale", 5L))
+    expect_identical(ch$steps()$status, rep("stale", 5L))
 
     ch$set("cluster", network = "nope")
-    expect_match(ch$cards()$message[[5L]], "no nearest network 'nope' above it")
+    expect_match(ch$steps()$message[[5L]], "no nearest network 'nope' above it")
     ch$set("cluster", network = NULL)
-    expect_identical(ch$cards()$status[[5L]], "stale")
+    expect_identical(ch$steps()$status[[5L]], "stale")
     expect_error(ch$set("cluster", resolution = -1), "cluster\\$resolution")
-    expect_error(ch$add("nope"), "no card 'nope'")
+    expect_error(ch$add("nope"), "no step 'nope'")
 })
 
-test_that("the chain puts back what the worker no longer holds", {
-    r <- lens_chain_local()
-    ch <- lens_chain_preprocess(r$ch)
+test_that("the workflow puts back what the worker no longer holds", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
     suppressMessages(ch$run("pca"))
     r$state$cache[[r$priv$plan()$pca$okey]] <- NULL
     r$clear()
     suppressMessages(ch$run("nn_network"))
     expect_identical(r$rebased(), "pca")
     expect_identical(r$ran(), "nn_network")
-    expect_identical(ch$cards()$status[ch$cards()$id == "nn_network"], "done")
+    expect_identical(ch$steps()$status[ch$steps()$id == "nn_network"], "done")
 })
 
-test_that("cards run as jobs in the viewer's daemon", {
+test_that("steps run as jobs in the viewer's daemon", {
     skip_on_cran()
     # The fixture's expression is on disk: a list of params needs it
     skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
@@ -315,16 +315,16 @@ test_that("cards run as jobs in the viewer's daemon", {
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
     on.exit(suppressMessages(v$close()), add = TRUE)
     priv <- get("private", v$.__enclos_env__)
-    ch <- .LensChain$new(.job_runner(priv$analysis_host()),
+    ch <- .LensWorkflow$new(.job_runner(priv$analysis_host()),
         root = paste0("snapshot:", priv$snapshot))
     for (k in c("process", "pca", "umap", "nn_network", "cluster")) ch$add(k)
-    ch$add_step("process", "normalize")
-    ch$add_step("process", "normalize", params = list(method = "log"))
+    ch$add_operation("process", "normalize")
+    ch$add_operation("process", "normalize", params = list(method = "log"))
     ch$set("pca", feats_to_use = "all", ncp = 10)
-    ch$add_preset("interactions")
+    ch$add_template("interactions")
     ch$set("proximity", number_of_simulations = 50, cell_types = "leiden_clus")
     ch$run()
-    d <- ch$cards()
+    d <- ch$steps()
     expect_identical(d$status, rep("done", 7L))
     expect_match(d$message[d$id == "spatial_network"], "kNN_network")
     expect_setequal(unique(c(ch$result("proximity")$enrichment$type_a,
@@ -338,7 +338,7 @@ test_that("cards run as jobs in the viewer's daemon", {
         "spatial_network:rebased"))
 })
 
-test_that("the Cards view takes cards dragged in from the library and runs them", {
+test_that("the Steps view takes steps dragged in from the library and runs them", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -350,12 +350,12 @@ test_that("the Cards view takes cards dragged in from the library and runs them"
     expect_true(browser_wait(br, "!!document.querySelector('.r-status.connected')"))
     br$js("document.querySelector('[data-panel=tools] [data-act=analysis]').click()")
     expect_true(browser_wait(br,
-        "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=cards]')", 30))
-    br$js("document.querySelector('[data-panel=analysis] [data-mode=cards]').click()")
-    expect_true(pump_until(function() !is.null(priv$lens_chain) && priv$lens_chain$ready(), 60))
-    expect_true(browser_wait(br, "window.__giottolens.chain()?.ready === true", 30))
-    br$js("document.querySelector('[data-panel=analysis] .ch-libbtn').click()")
-    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=cards] .ch-lib-item')"))
+        "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=workflow]')", 30))
+    br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
+    expect_true(pump_until(function() !is.null(priv$lens_workflow) && priv$lens_workflow$ready(), 60))
+    expect_true(browser_wait(br, "window.__giottolens.workflow()?.ready === true", 30))
+    br$js("document.querySelector('[data-panel=analysis] .wf-libbtn').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library-flyout] .wf-lib-item')"))
 
     # A drag from `src` onto `gap` (selectors): whether the gap took it
     drag <- function(src, gap) br$js(sprintf("(() => {
@@ -366,72 +366,72 @@ test_that("the Cards view takes cards dragged in from the library and runs them"
           const gap = document.querySelector(%s);
           const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true });
           gap.dispatchEvent(over);
-          const res = { took: over.defaultPrevented, invalid: gap.classList.contains('ch-invalid') };
+          const res = { took: over.defaultPrevented, invalid: gap.classList.contains('wf-invalid') };
           if (res.took) gap.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true,
             cancelable: true }));
           else src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
           r(res);
         })));
       })()", encodeString(src, quote = "'"), encodeString(gap, quote = "'")))
-    n_cards <- function() length(br$js("window.__giottolens.chain().cards"))
+    n_cards <- function() length(br$js("window.__giottolens.workflow().steps"))
 
     # Nothing above makes a nearest network: the gap takes Leiden all the same,
-    # which waits for one and offers the card that makes it
-    res <- drag("[data-panel=cards] .ch-lib-item[data-card=cluster]", ".ch-gap[data-at='0']")
+    # which waits for one and offers the step that makes it
+    res <- drag("[data-panel=library-flyout] .wf-lib-item[data-step=cluster]", ".wf-gap[data-at='0']")
     expect_true(res$took)
-    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 1", 30))
-    fix <- ".ch-card[data-card=cluster] .ch-fix-btn"
+    expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 1", 30))
+    fix <- ".wf-step[data-step=cluster] .wf-fix-btn"
     expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.textContent === 'add Nearest network above'", fix), 30))
-    expect_true(browser_wait(br, "window.__giottolens.chain().inputs.some(x => x.kind === 'nn_network' && !x.filled)"))
-    expect_true(browser_wait(br, "document.querySelector('.ch-inputs .ch-input-missing')?.dataset.kind === 'nn_network'"))
+    expect_true(browser_wait(br, "window.__giottolens.workflow().inputs.some(x => x.kind === 'nn_network' && !x.filled)"))
+    expect_true(browser_wait(br, "document.querySelector('.wf-inputs .wf-input-missing')?.dataset.kind === 'nn_network'"))
     br$js(sprintf("document.querySelector('%s').click()", fix))
-    ch <- v$chain(open = FALSE)
-    expect_true(pump_until(function() identical(ch$cards()$id, c("nn_network", "cluster")), 10))
-    # The network now waits for a PCA; the cluster card for the network above it
+    ch <- v$workflow(open = FALSE)
+    expect_true(pump_until(function() identical(ch$steps()$id, c("nn_network", "cluster")), 10))
+    # The network now waits for a PCA; the cluster step for the network above it
     expect_identical(ch$inputs()$kind[!ch$inputs()$filled], "pca")
     ch$remove("cluster")
     ch$remove("nn_network")
-    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 0", 30))
+    expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 0", 30))
 
-    res <- drag("[data-panel=cards] .ch-lib-item:not([data-card])", ".ch-gap[data-at='0']")
+    res <- drag("[data-panel=library-flyout] .wf-lib-item:not([data-step])", ".wf-gap[data-at='0']")
     expect_true(res$took)
-    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 2", 30))
-    res <- drag("[data-panel=cards] .ch-lib-item[data-card=filter]", ".ch-gap[data-at='0']")
+    expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 2", 30))
+    res <- drag("[data-panel=library-flyout] .wf-lib-item[data-step=filter]", ".wf-gap[data-at='0']")
     expect_true(res$took)
-    expect_true(browser_wait(br, "window.__giottolens.chain().cards.length === 3", 30))
-    expect_identical(ch$cards()$id, c("filter", "spatial_network", "proximity"))
+    expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 3", 30))
+    expect_identical(ch$steps()$id, c("filter", "spatial_network", "proximity"))
     ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
     ch$set("proximity", number_of_simulations = 50)
-    expect_true(browser_wait(br, "!!document.querySelector('.ch-card.ch-result[data-card=proximity] .ch-chip-result')"))
-    expect_true(browser_wait(br, "!!document.querySelector('.ch-card[data-card=filter] .ch-chip-cells')"))
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-step.wf-result[data-step=proximity] .wf-chip-result')"))
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-step[data-step=filter] .wf-chip-cells')"))
 
-    # Moved above the spatial network it needs, the proximity card waits and
+    # Moved above the spatial network it needs, the proximity step waits and
     # offers to go back under it
-    res <- drag(".ch-card[data-card=proximity] .ch-hd", ".ch-gap[data-at='0']")
+    res <- drag(".wf-step[data-step=proximity] .wf-hd", ".wf-gap[data-at='0']")
     expect_true(res$took)
-    expect_true(pump_until(function() identical(ch$cards()$id, c("proximity", "filter", "spatial_network")), 10))
-    fix <- ".ch-card[data-card=proximity] .ch-fix-btn"
+    expect_true(pump_until(function() identical(ch$steps()$id, c("proximity", "filter", "spatial_network")), 10))
+    fix <- ".wf-step[data-step=proximity] .wf-fix-btn"
     expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.textContent === 'move under Spatial network'", fix), 30))
     expect_false("spatial_network" %in% ch$inputs()$kind)
     br$js(sprintf("document.querySelector('%s').click()", fix))
-    expect_true(pump_until(function() identical(ch$cards()$id, c("filter", "spatial_network", "proximity")), 10))
+    expect_true(pump_until(function() identical(ch$steps()$id, c("filter", "spatial_network", "proximity")), 10))
 
-    br$js("document.querySelector('[data-panel=analysis] .ch-bar .an-run').click()")
-    expect_true(pump_until(function() !ch$busy() && all(ch$cards()$status == "done"), 120))
+    br$js("document.querySelector('[data-panel=analysis] .wf-bar .an-run').click()")
+    expect_true(pump_until(function() !ch$busy() && all(ch$steps()$status == "done"), 120))
     expect_true(browser_wait(br,
-        "document.querySelectorAll('.ch-card.an-done').length === 3", 30))
-    # The cards' cell metadata are columns of the viewer
-    # The filter's pass column, named for the card, and its "colour by"
-    expect_true("filter_pass" %in% priv$owned$chain)
+        "document.querySelectorAll('.wf-step.an-done').length === 3", 30))
+    # The steps' cell metadata are columns of the viewer
+    # The filter's pass column, named for the step, and its "colour by"
+    expect_true("filter_pass" %in% priv$owned$workflow)
     expect_true(browser_wait(br, "window.__giottolens.state.metaInfo?.has('filter_pass')", 30))
     expect_true(browser_wait(br,
-        "!document.querySelector('.ch-card[data-card=filter] .ch-color')?.disabled", 30))
-    br$js("document.querySelector('.ch-card[data-card=filter] .ch-color').click()")
+        "!document.querySelector('.wf-step[data-step=filter] .wf-color')?.disabled", 30))
+    br$js("document.querySelector('.wf-step[data-step=filter] .wf-color').click()")
     expect_true(browser_wait(br, "window.__giottolens.store.getState().colorBy === 'filter_pass'"))
-    expect_true(browser_wait(br, "!!document.querySelector('.ch-card[data-card=proximity] .an-table')"))
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-step[data-step=proximity] .an-table')"))
 })
 
-test_that("steps are dragged into a Process card and run on disk-backed expression", {
+test_that("steps are dragged into a Process step and run on disk-backed expression", {
     skip_on_cran()
     skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
         "needs Giotto with processData(ANY, list)")
@@ -442,11 +442,11 @@ test_that("steps are dragged into a Process card and run on disk-backed expressi
     on.exit(br$close(), add = TRUE)
     expect_true(pump_until(function() v$connected(), 30))
     expect_true(browser_wait(br, "!!document.querySelector('.r-status.connected')"))
-    ch <- v$chain()
+    ch <- v$workflow()
     expect_true(pump_until(function() ch$ready(), 60))
-    expect_true(browser_wait(br, "window.__giottolens.chain()?.ready === true", 30))
-    br$js("document.querySelector('[data-panel=analysis] .ch-libbtn').click()")
-    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=cards] .ch-lib-item[data-step=normalize]')"))
+    expect_true(browser_wait(br, "window.__giottolens.workflow()?.ready === true", 30))
+    br$js("document.querySelector('[data-panel=analysis] .wf-libbtn').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library-flyout] .wf-lib-item[data-op=normalize]')"))
     drag <- function(src, gap) br$js(sprintf("(() => {
         const dt = new DataTransfer();
         const src = document.querySelector(%s);
@@ -463,45 +463,45 @@ test_that("steps are dragged into a Process card and run on disk-backed expressi
         })));
       })()", encodeString(src, quote = "'"), encodeString(gap, quote = "'")))
 
-    expect_true(drag("[data-panel=cards] .ch-lib-item[data-card=process]", ".ch-gap[data-at='0']"))
-    expect_true(browser_wait(br, "!!document.querySelector('.ch-card[data-card=process] .ch-subempty')", 30))
-    expect_match(ch$cards()$message, "add a step")
-    # A step goes inside the card, not between cards
-    norm <- "[data-panel=cards] .ch-lib-item[data-step=normalize]"
-    expect_false(drag(norm, ".ch-gap[data-at='1']"))
-    expect_true(drag(norm, ".ch-subgap[data-card=process]"))
-    expect_true(browser_wait(br, "!!document.querySelector('.ch-step[data-step=normalize]')", 30))
-    expect_true(drag(norm, ".ch-subgap[data-card=process][data-at='1']"))
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card[data-card=process] .ch-step').length === 2", 30))
+    expect_true(drag("[data-panel=library-flyout] .wf-lib-item[data-step=process]", ".wf-gap[data-at='0']"))
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-step[data-step=process] .wf-opempty')", 30))
+    expect_match(ch$steps()$message, "add an operation")
+    # A step goes inside the step, not between steps
+    norm <- "[data-panel=library-flyout] .wf-lib-item[data-op=normalize]"
+    expect_false(drag(norm, ".wf-gap[data-at='1']"))
+    expect_true(drag(norm, ".wf-opgap[data-step=process]"))
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-op[data-op=normalize]')", 30))
+    expect_true(drag(norm, ".wf-opgap[data-step=process][data-at='1']"))
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-step[data-step=process] .wf-op').length === 2", 30))
     # Its method from the step's menu, which lists the methods on disk only
-    expect_setequal(unlist(br$js("[...document.querySelectorAll('.ch-step[data-step=normalize_2] select[data-param=method] option')].map(o => o.value)")),
+    expect_setequal(unlist(br$js("[...document.querySelectorAll('.wf-op[data-op=normalize_2] select[data-param=method] option')].map(o => o.value)")),
         c("library", "log"))
-    br$js("(() => { const s = document.querySelector('.ch-step[data-step=normalize_2] select[data-param=method]');
+    br$js("(() => { const s = document.querySelector('.wf-op[data-op=normalize_2] select[data-param=method]');
         s.value = 'log'; s.dispatchEvent(new Event('change')); })()")
     expect_true(pump_until(function() grepl(paste0("param = list(Giotto::normParam(\"library\", ",
         "scalefactor = 6000), Giotto::normParam(\"log\""), gsub("\\s+", " ", ch$code()),
         fixed = TRUE), 10))
-    expect_true(browser_wait(br, "document.querySelector('.ch-step[data-step=normalize_2] .ch-method')?.textContent === 'log'", 10))
+    expect_true(browser_wait(br, "document.querySelector('.wf-op[data-op=normalize_2] .wf-method')?.textContent === 'log'", 10))
     # Moved by dragging: log first
-    expect_true(drag(".ch-step[data-step=normalize_2] .ch-step-hd", ".ch-subgap[data-card=process][data-at='0']"))
+    expect_true(drag(".wf-op[data-op=normalize_2] .wf-op-hd", ".wf-opgap[data-step=process][data-at='0']"))
     expect_true(pump_until(function() grepl("list(Giotto::normParam(\"log\"",
         gsub("\\s+", " ", ch$code()), fixed = TRUE), 10))
-    ch$move_step("process", "normalize", 1L)
+    ch$move_operation("process", "normalize", 1L)
     # The scale step needs a method for disk-backed expression it may not have
-    expect_true(br$js("(() => { const s = document.querySelector('[data-panel=cards] .ch-lib-item[data-step=scale]'); return !!s && (s.classList.contains('ch-none') === !window.__giottolens.chain().steps.find(x => x.id === 'scale').methods.length); })()"))
+    expect_true(br$js("(() => { const s = document.querySelector('[data-panel=library-flyout] .wf-lib-item[data-op=scale]'); return !!s && (s.classList.contains('wf-none') === !window.__giottolens.workflow().ops.find(x => x.id === 'scale').methods.length); })()"))
 
-    br$js("document.querySelector('[data-panel=analysis] .ch-bar .an-run').click()")
-    expect_true(pump_until(function() !ch$busy() && identical(ch$cards()$status, "done"), 120))
-    expect_match(ch$cards()$message, "writes normalized from raw, 2 steps")
+    br$js("document.querySelector('[data-panel=analysis] .wf-bar .an-run').click()")
+    expect_true(pump_until(function() !ch$busy() && identical(ch$steps()$status, "done"), 120))
+    expect_match(ch$steps()$message, "writes normalized from raw, 2 operations")
     g <- ch$gobject()
     expect_s4_class(GiottoClass::getExpression(g, values = "normalized", output = "exprObj")[],
         "parquetExprStore")
 })
 
 test_that("a value node wired into parameters gives them its value, keyed by it", {
-    r <- lens_chain_local()
-    ch <- lens_chain_preprocess(r$ch)
-    # Untyped until wired: the first wire gives it the port's type and the card's value
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    # Untyped until wired: the first wire gives it the port's type and the step's value
     ch$add_node("pcs")
     expect_identical(ch$nodes()$type, "")
     expect_error(ch$set_node("pcs", "1:8"), "no type until")
@@ -518,12 +518,12 @@ test_that("a value node wired into parameters gives them its value, keyed by it"
     expect_match(code, "createNearestNetwork(g, type = \"sNN\", dim_reduction_to_use = \"pca\", dim_reduction_name = \"pca\", dimensions_to_use = pcs,", fixed = TRUE)
     expect_match(code, "dimensions_to_use = pcs, n_neighbors", fixed = TRUE)
     suppressMessages(ch$run())
-    expect_true(all(ch$cards()$status == "done"))
+    expect_true(all(ch$steps()$status == "done"))
     g <- ch$gobject()
     expect_identical(ncol(GiottoClass::getDimReduction(g, reduction_method = "umap",
         name = "umap", output = "matrix")), 2L)
 
-    # A new value: the cards wired to it and those reading what they made rerun
+    # A new value: the steps wired to it and those reading what they made rerun
     r$clear()
     ch$set_node("pcs", 1:6)
     suppressMessages(ch$run())
@@ -558,7 +558,7 @@ test_that("a value node wired into parameters gives them its value, keyed by it"
     ch$connect("k", "nn_network", "k")
     expect_match(gsub("\\s+", " ", ch$code()), "k = k,", fixed = TRUE)
     ch$set_node("k", 1)
-    expect_match(ch$cards()$message[ch$cards()$id == "nn_network"], "value 'k' does not fit k: must be at least 2")
+    expect_match(ch$steps()$message[ch$steps()$id == "nn_network"], "value 'k' does not fit k: must be at least 2")
     ch$set_node("k", 15)
     # Renamed, its wires follow; removed, they go
     ch$rename_node("k", "neighbours")
@@ -566,7 +566,7 @@ test_that("a value node wired into parameters gives them its value, keyed by it"
     ch$remove_node("neighbours")
     expect_identical(ch$wires()$node, c("pcs", "pcs"))
     ch$disconnect("umap", "dimensions_to_use")
-    expect_identical(ch$wires()$card, "nn_network")
+    expect_identical(ch$wires()$step, "nn_network")
     ch$remove("nn_network")
     expect_identical(nrow(ch$wires()), 0L)
     expect_error(ch$add_node("g"), "giotto object")
@@ -574,7 +574,7 @@ test_that("a value node wired into parameters gives them its value, keyed by it"
     expect_error(ch$add_node("2x"), "not a name")
 })
 
-test_that("a value node is wired by dragging in the space, and overridden on the card", {
+test_that("a value node is wired by dragging in the space, and overridden on the step", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -582,22 +582,22 @@ test_that("a value node is wired by dragging in the space, and overridden on the
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
     expect_true(pump_until(function() v$connected(), 30))
-    ch <- v$chain()
+    ch <- v$workflow()
     expect_true(pump_until(function() ch$ready(), 60))
     ch$add("pca", params = list(feats_to_use = "all"))
     ch$add("umap")
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-step').length === 2", 30))
     # "+ value" in the strip
-    br$js("document.querySelector('[data-panel=analysis] .ch-addvar').click()")
+    br$js("document.querySelector('[data-panel=analysis] .wf-addvar').click()")
     expect_true(pump_until(function() identical(ch$nodes()$name, "value_1"), 10))
     ch$rename_node("value_1", "pcs")
 
-    br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
-    sp <- "[data-panel=workflow] .ch-space"
-    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-vnode[data-node=pcs] .ch-port-out')", sp), 30))
+    br$js("document.querySelector('[data-panel=analysis] .wf-expand').click()")
+    sp <- "[data-panel=workflow] .wf-space"
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-vnode[data-node=pcs] .wf-port-out')", sp), 30))
     # Open UMAP's settings so its ports show
-    br$js(sprintf("document.querySelector('%s .ch-card[data-card=umap] .ch-hd').click()", sp))
-    port <- sprintf("%s .ch-card[data-card=umap] .ch-port[data-param=dimensions_to_use]", sp)
+    br$js(sprintf("document.querySelector('%s .wf-step[data-step=umap] .wf-hd').click()", sp))
+    port <- sprintf("%s .wf-step[data-step=umap] .wf-port[data-param=dimensions_to_use]", sp)
     expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.getClientRects().length > 0", port), 10))
     centre <- function(sel) unlist(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
         return [r.x + r.width / 2, r.y + r.height / 2]; })()", sel)))
@@ -609,37 +609,37 @@ test_that("a value node is wired by dragging in the space, and overridden on the
         input$dispatchMouseEvent(type = "mouseMoved", x = to[[1]], y = to[[2]], button = "left", buttons = 1)
         input$dispatchMouseEvent(type = "mouseReleased", x = to[[1]], y = to[[2]], button = "left", clickCount = 1)
     }
-    drag_to(centre(sprintf("%s .ch-vnode[data-node=pcs] .ch-port-out", sp)), centre(port))
-    expect_true(pump_until(function() identical(ch$wires()$card, "umap"), 10))
+    drag_to(centre(sprintf("%s .wf-vnode[data-node=pcs] .wf-port-out", sp)), centre(port))
+    expect_true(pump_until(function() identical(ch$wires()$step, "umap"), 10))
     expect_identical(ch$nodes()$type, "range")
-    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-wires .ch-wire-used').length === 1", sp), 30))
-    expect_true(browser_wait(br, sprintf("document.querySelector('%s .ch-vnode[data-node=pcs] .ch-vnode-value')?.value === '1:10'", sp), 30))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-wires .wf-wire-used').length === 1", sp), 30))
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s .wf-vnode[data-node=pcs] .wf-vnode-value')?.value === '1:10'", sp), 30))
 
     # The node's value, typed in the node
-    br$js(sprintf("(() => { const i = document.querySelector('%s .ch-vnode[data-node=pcs] .ch-vnode-value');
+    br$js(sprintf("(() => { const i = document.querySelector('%s .wf-vnode[data-node=pcs] .wf-vnode-value');
         i.value = '2:9'; i.dispatchEvent(new Event('change')); })()", sp))
     expect_true(pump_until(function() identical(ch$nodes()$value, "2:9"), 10))
-    wv <- sprintf("%s .ch-card[data-card=umap] .ch-wireval", sp)
+    wv <- sprintf("%s .wf-step[data-step=umap] .wf-wireval", sp)
     expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.textContent === 'pcs = 2:9'", wv), 30))
 
-    # Overridden on the card: the wire stays, faded; "use" takes the node again
-    br$js(sprintf("document.querySelector('%s .ch-card[data-card=umap] .ch-wirebtn').click()", sp))
+    # Overridden on the step: the wire stays, faded; "use" takes the node again
+    br$js(sprintf("document.querySelector('%s .wf-step[data-step=umap] .wf-wirebtn').click()", sp))
     expect_true(pump_until(function() isTRUE(ch$wires()$override), 10))
-    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-wires .ch-wire-over').length === 1", sp), 30))
-    br$js(sprintf("document.querySelector('%s .ch-space-hide').click()", sp))
-    expect_true(browser_wait(br, sprintf("getComputedStyle(document.querySelector('%s .ch-wire-over')).display === 'none'", sp)))
-    br$js(sprintf("document.querySelector('%s .ch-card[data-card=umap] .ch-wirebtn').click()", sp))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-wires .wf-wire-over').length === 1", sp), 30))
+    br$js(sprintf("document.querySelector('%s .wf-space-hide').click()", sp))
+    expect_true(browser_wait(br, sprintf("getComputedStyle(document.querySelector('%s .wf-wire-over')).display === 'none'", sp)))
+    br$js(sprintf("document.querySelector('%s .wf-step[data-step=umap] .wf-wirebtn').click()", sp))
     expect_true(pump_until(function() identical(ch$wires()$override, FALSE), 10))
 
     # The wire's end dragged off its port removes it
-    expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.classList.contains('ch-port-used')", port), 30))
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s')?.classList.contains('wf-port-used')", port), 30))
     p <- centre(port)
     drag_to(p, c(p[[1]] + 300, p[[2]] + 200))
     expect_true(pump_until(function() nrow(ch$wires()) == 0L, 10))
     expect_length(br$errors(), 0L)
 })
 
-test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dragged to", {
+test_that("the steps show as lines, or as glyphs in a narrow tray its edge is dragged to", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -647,21 +647,21 @@ test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dr
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
     expect_true(pump_until(function() v$connected(), 30))
-    ch <- v$chain()
+    ch <- v$workflow()
     expect_true(pump_until(function() ch$ready(), 60))
     ch$add("pca", params = list(feats_to_use = "all"))
     ch$add("umap")
     ch$add_node("pcs", "2:9", "range")
     ch$connect("pcs", "umap", "dimensions_to_use")
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-step').length === 2", 30))
 
-    # A line per card; the value a card takes is a badge on its line
-    br$js("document.querySelector('.ch-layouts [data-layout=compact]').click()")
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-line').length === 2", 30))
-    expect_identical(br$js("document.querySelector('.ch-line[data-card=umap] .ch-wire')?.textContent"), "pcs")
-    expect_false(br$js("!!document.querySelector('.ch-line[data-card=umap] .an-step-body')"))
+    # A line per step; the value a step takes is a badge on its line
+    br$js("document.querySelector('.wf-layouts [data-layout=compact]').click()")
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-line').length === 2", 30))
+    expect_identical(br$js("document.querySelector('.wf-line[data-step=umap] .wf-wire')?.textContent"), "pcs")
+    expect_false(br$js("!!document.querySelector('.wf-line[data-step=umap] .an-step-body')"))
 
-    # The tray's edge dragged past its narrowest: a glyph per card in a strip
+    # The tray's edge dragged past its narrowest: a glyph per step in a strip
     r <- br$js("(() => { const r = document.querySelector('#drawer .drawer-sash').getBoundingClientRect();
         return [r.x + r.width / 2, r.y + r.height / 2]; })()")
     input <- br$session$Input
@@ -669,22 +669,22 @@ test_that("the cards show as lines, or as glyphs in a narrow tray its edge is dr
     input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 150, y = r[[2]], button = "left", buttons = 1)
     input$dispatchMouseEvent(type = "mouseMoved", x = r[[1]] - 300, y = r[[2]], button = "left", buttons = 1)
     input$dispatchMouseEvent(type = "mouseReleased", x = r[[1]] - 300, y = r[[2]], button = "left", clickCount = 1)
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-glyph:not([data-card=inputs])').length === 2", 30))
-    expect_identical(br$js("window.__giottolens.store.getState().cardsLayout"), "symbols")
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-glyph:not([data-step=inputs])').length === 2", 30))
+    expect_identical(br$js("window.__giottolens.store.getState().workflowLayout"), "symbols")
     expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 48L)
     expect_null(br$js("window.__giottolens.store.getState().drawerWidth"))
-    expect_identical(br$js("document.querySelectorAll('.ch-glyph[data-card=umap] .ch-wire-dot').length"), 1L)
-    expect_match(br$js("document.querySelector('.ch-glyph[data-card=umap]').title"), "takes pcs = 2:9")
+    expect_identical(br$js("document.querySelectorAll('.wf-glyph[data-step=umap] .wf-wire-dot').length"), 1L)
+    expect_match(br$js("document.querySelector('.wf-glyph[data-step=umap]').title"), "takes pcs = 2:9")
 
-    # A glyph opens its card as a line, in the tray's own width again
-    br$js("document.querySelector('.ch-glyph[data-card=umap]').click()")
+    # A glyph opens its step as a line, in the tray's own width again
+    br$js("document.querySelector('.wf-glyph[data-step=umap]').click()")
     expect_true(browser_wait(br,
-        "!!document.querySelector('.ch-line.ch-open[data-card=umap] .an-step-body') && !document.getElementById('drawer').classList.contains('narrow')", 30))
+        "!!document.querySelector('.wf-line.wf-open[data-step=umap] .an-step-body') && !document.getElementById('drawer').classList.contains('narrow')", 30))
     expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 360L)
     expect_length(br$errors(), 0L)
 })
 
-test_that("the workflow editor is a module: pans and zooms, the library in the tray, cards dropped beside the spine", {
+test_that("the workflow editor is a module: pans and zooms, the library in the tray, steps dropped beside the spine", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -692,63 +692,65 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
     expect_true(pump_until(function() v$connected(), 30))
-    ch <- v$chain()
+    ch <- v$workflow()
     expect_true(pump_until(function() ch$ready(), 60))
     ch$add("pca", params = list(feats_to_use = "all"))
     ch$add("umap")
-    expect_true(browser_wait(br, "document.querySelectorAll('.ch-card').length === 2", 30))
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-step').length === 2", 30))
 
     # The workflow module: its view alone in the data area (a pane of its own,
-    # no tab bar), the card library in the tray, a control per section; the
+    # no tab bar), the step library in the tray, a control per section; the
     # Analysis tray shows the glyphs
     sizes <- "JSON.stringify([...document.querySelectorAll('#dock .dv-groupview')].map(g => [Math.round(g.getBoundingClientRect().width), Math.round(g.getBoundingClientRect().height)]))"
     before <- br$js(sizes)
-    br$js("document.querySelector('[data-panel=analysis] .ch-expand').click()")
-    sp <- "[data-panel=workflow] .ch-space"
-    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 2", sp), 30))
+    br$js("document.querySelector('[data-panel=analysis] .wf-expand').click()")
+    sp <- "[data-panel=workflow] .wf-space"
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 2", sp), 30))
     expect_true(browser_wait(br, "(() => { const g = document.querySelector('#dock .lens-module-view');
         return !!g && g.querySelectorAll('.dv-tab').length === 1 &&
           getComputedStyle(g.querySelector('.dv-tabs-and-actions-container')).display === 'none'; })()"))
     expect_identical(br$js("window.__giottolens.store.getState().module"), "workflow")
-    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=lib_cluster] .ch-lib-item[data-card=cluster]')"))
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library] .wf-lib-item[data-step=cluster]')"))
     expect_true(browser_wait(br, "document.getElementById('drawer').classList.contains('narrow')"))
-    expect_identical(br$js("document.querySelectorAll('[data-panel=analysis] .ch-glyph[data-card]:not([data-card=inputs])').length"), 2L)
+    expect_identical(br$js("document.querySelectorAll('[data-panel=analysis] .wf-glyph[data-step]:not([data-step=inputs])').length"), 2L)
     expect_true("workflow" %in% v$panels()$id)
-    # The tray's rail shows and hides a section
-    br$js("document.querySelector('.tray-rail [data-tray=lib_cluster]').click()")
-    expect_true(browser_wait(br, "getComputedStyle(document.querySelector('[data-control=lib_cluster]')).display === 'none'"))
-    br$js("document.querySelector('.tray-rail [data-tray=lib_cluster]').click()")
-    expect_true(browser_wait(br, "getComputedStyle(document.querySelector('[data-control=lib_cluster]')).display !== 'none'"))
+    # One page; the tray's rail lists its headers and scrolls to one, marking
+    # the header at the top
+    expect_false(br$js("getComputedStyle(document.querySelector('.tray-rail [data-tray=library]:not([data-anchor])')).display !== 'none'"))
+    br$js("document.querySelector('.tray-rail [data-tray=library][data-anchor=cluster]').click()")
+    expect_true(browser_wait(br, "(() => { const l = document.querySelector('[data-panel=library] .wf-libpage');
+        const h = l.querySelector('.wf-lib-anchor[data-sec=cluster]'); return Math.abs(l.scrollTop - h.offsetTop) < 2; })()"))
+    expect_true(browser_wait(br, "document.querySelector('.tray-rail [data-anchor=cluster]').classList.contains('active')"))
 
     # The wheel pans, with Ctrl it zooms; the camera is saved
-    cam <- function() br$js("window.__giottolens.store.getState().cardsSpace")
-    expect_true(browser_wait(br, "!!window.__giottolens.store.getState().cardsSpace", 10))
+    cam <- function() br$js("window.__giottolens.store.getState().workflowSpace")
+    expect_true(browser_wait(br, "!!window.__giottolens.store.getState().workflowSpace", 10))
     y0 <- cam()$y
     wheel <- function(dy, ctrl = FALSE) br$js(sprintf("document.querySelector('%s').dispatchEvent(new WheelEvent('wheel',
         { deltaY: %d, ctrlKey: %s, clientX: 700, clientY: 400, bubbles: true, cancelable: true }))",
         sp, dy, tolower(ctrl)))
     wheel(100)
-    expect_true(browser_wait(br, sprintf("window.__giottolens.store.getState().cardsSpace.y === %s", y0 - 100), 10))
+    expect_true(browser_wait(br, sprintf("window.__giottolens.store.getState().workflowSpace.y === %s", y0 - 100), 10))
     wheel(-50, ctrl = TRUE)
-    expect_true(browser_wait(br, "window.__giottolens.store.getState().cardsSpace.k > 1.5", 10))
-    br$js(sprintf("document.querySelector('%s .ch-space-fit').click()", sp))
-    expect_true(browser_wait(br, "window.__giottolens.store.getState().cardsSpace.k <= 1", 10))
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().workflowSpace.k > 1.5", 10))
+    br$js(sprintf("document.querySelector('%s .wf-space-fit').click()", sp))
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().workflowSpace.k <= 1", 10))
 
     # Dragged over the space: the nearest gap, near it only; a gap where the
-    # card would lack something shows what, and takes it all the same
+    # step would lack something shows what, and takes it all the same
     over <- function(card, where) br$js(sprintf("(() => {
         const dt = new DataTransfer();
-        const src = document.querySelector('[data-panel^=lib_] .ch-lib-item[data-card=%s]');
+        const src = document.querySelector('[data-panel=library] .wf-lib-item[data-step=%s]');
         src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
         return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
-          const gaps = document.querySelectorAll('%s .ch-gap');
+          const gaps = document.querySelectorAll('%s .wf-gap');
           const g = gaps[gaps.length - 1].getBoundingClientRect();
           const at = %s;
           const t = document.elementFromPoint(at[0], at[1]);
           const ev = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true,
             clientX: at[0], clientY: at[1] });
           t.dispatchEvent(ev);
-          const res = { took: ev.defaultPrevented, needs: [...document.querySelectorAll('%s .ch-gap.ch-needs')].map(x => x.textContent) };
+          const res = { took: ev.defaultPrevented, needs: [...document.querySelectorAll('%s .wf-gap.wf-needs')].map(x => x.textContent) };
           if (res.took) t.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true,
             clientX: at[0], clientY: at[1] }));
           else src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
@@ -759,20 +761,20 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     # drop, so the drop happens; nothing takes it)
     over("hvf", "[g.right + 300, g.top + g.height / 2]")
     pump_until(function() FALSE, 1)
-    expect_identical(length(ch$cards()$id), 2L)
+    expect_identical(length(ch$steps()$id), 2L)
     res <- over("cluster", "[g.left + g.width / 2, g.top + g.height / 2]")
     expect_true(res$took)
     expect_match(res$needs[[1L]], "after Nearest network", fixed = TRUE)
-    expect_true(pump_until(function() identical(ch$cards()$id, c("pca", "umap", "cluster")), 10))
+    expect_true(pump_until(function() identical(ch$steps()$id, c("pca", "umap", "cluster")), 10))
     res <- over("hvf", "[g.right + 30, g.top + g.height / 2]")
     expect_true(res$took)
-    expect_true(pump_until(function() identical(ch$cards()$id, c("pca", "umap", "cluster", "hvf")), 10))
-    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .ch-card').length === 4", sp), 30))
-    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-inputs .ch-input-missing')", sp)))
+    expect_true(pump_until(function() identical(ch$steps()$id, c("pca", "umap", "cluster", "hvf")), 10))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 4", sp), 30))
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-inputs .wf-input-missing')", sp)))
     # A Value dropped on the space is a node where it fell
     br$js(sprintf("(() => {
         const dt = new DataTransfer();
-        const src = document.querySelector('[data-panel=lib_values] .ch-lib-item[data-node=value]');
+        const src = document.querySelector('[data-panel=library] .wf-lib-item[data-node=value]');
         src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
         return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
           const host = document.querySelector('%s');
@@ -785,13 +787,13 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
         })));
       })()", sp))
     expect_true(pump_until(function() identical(ch$nodes()$name, "value_1"), 10))
-    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-vnode[data-node=value_1]')", sp), 30))
-    expect_true(browser_wait(br, "!!window.__giottolens.store.getState().cardsSpace.nodes?.value_1"))
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-vnode[data-node=value_1]')", sp), 30))
+    expect_true(browser_wait(br, "!!window.__giottolens.store.getState().workflowSpace.nodes?.value_1"))
 
     # Left, the panes and the tray are as they were; entered again (from R
     # too), it opens where it was
     k <- cam()$k
-    br$js(sprintf("document.querySelector('%s .ch-space-close').click()", sp))
+    br$js(sprintf("document.querySelector('%s .wf-space-close').click()", sp))
     expect_true(browser_wait(br, "!document.querySelector('[data-panel=workflow]') && !document.getElementById('drawer').classList.contains('narrow')"))
     expect_null(br$js("window.__giottolens.store.getState().module"))
     expect_false("workflow" %in% v$panels()$id)
@@ -799,7 +801,7 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     expect_true(browser_wait(br, sprintf("%s === %s", sizes, encodeString(before, quote = "'"))))
     expect_false(br$js("!!document.querySelector('#dock .lens-module-view')"))
     v$set_module("workflow")
-    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .ch-card')", sp)))
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-step')", sp)))
     expect_identical(cam()$k, k)
     expect_length(br$errors(), 0L)
 })

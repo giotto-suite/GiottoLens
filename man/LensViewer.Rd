@@ -92,7 +92,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-compare_selections}{\code{LensViewer$compare_selections()}}
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
     \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
-    \item \href{#method-LensViewer-chain}{\code{LensViewer$chain()}}
+    \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
     \item \href{#method-LensViewer-push_panel}{\code{LensViewer$push_panel()}}
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
     \item \href{#method-LensViewer-panels}{\code{LensViewer$panels()}}
@@ -921,10 +921,10 @@ its controls only and the data area shows its view alone, until
 it is left (adr/0031). \code{"registration"}: the register control and
 the spatial view, split into the image's pane and the data's while
 placing points; it needs an image. \code{register_image()} enters it
-too. \code{"workflow"} (experimental): the workflow editor, the analysis
-cards of \code{chain()} with their value nodes and wires, and the card
-library in the tray; it needs a giotto object. Part of the saved
-config (\code{state()$config$module}).
+too. \code{"workflow"} (experimental): the workflow editor, the steps of
+\code{workflow()} with their value nodes and wires, and the library in
+the tray; it needs a giotto object. Part of the saved config
+(\code{state()$config$module}).
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_module(module = NULL)}
@@ -1563,32 +1563,34 @@ only. Default: option \code{GiottoLens.network_dir}, else preference
 }
 
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-LensViewer-chain"></a>}}
-\if{latex}{\out{\hypertarget{method-LensViewer-chain}{}}}
-\subsection{\code{LensViewer$chain()}}{
-  Experimental: the chain of analysis cards over the
-object shown, made by the first call and kept until another object
-is shown. Each card is a chunk of Giotto code with parameters; the
-Analysis panel's Cards view shows the chain, and cards are dragged
-into it from its library. Nothing runs until the chain is run.
-The cell metadata the cards report (QC, clusters, UMAP) is shown
-as columns of the viewer.
+\if{html}{\out{<a id="method-LensViewer-workflow"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-workflow}{}}}
+\subsection{\code{LensViewer$workflow()}}{
+  Experimental: the workflow over the object shown, made
+by the first call and kept until another object is shown. Each
+step is a chunk of Giotto code with parameters, and value nodes
+wired into their parameters give several steps one value; the
+Analysis panel's workflow view and the workflow editor
+(\code{set_module("workflow")}) show it, and steps are dragged into it
+from the library. Nothing runs until the workflow is run. The
+cell metadata the steps report (QC, clusters, UMAP) is shown as
+columns of the viewer.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$chain(open = TRUE)}
+    \preformatted{LensViewer$workflow(open = TRUE)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{open}}{Whether the page shows the Cards view}
+      \item{\code{open}}{Whether the page shows the workflow view}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    The chain (an internal R6 object: \code{add()}, \code{add_preset()},
-\code{set()}, \code{move()}, \code{remove()}, \code{run()}, \code{start()}, \code{code()},
-\code{gobject()})
+    The workflow (an internal R6 object: \code{add()},
+\code{add_template()}, \code{set()}, \code{move()}, \code{remove()}, \code{add_node()},
+\code{connect()}, \code{run()}, \code{start()}, \code{code()}, \code{gobject()})
   }
 }
 

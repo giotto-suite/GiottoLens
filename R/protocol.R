@@ -12,10 +12,10 @@
     "analysis_param", "analysis_labels",
     "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
     "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
-    "chain_open", "chain_add", "chain_move", "chain_remove", "chain_set", "chain_run",
-    "chain_cancel", "chain_step_add", "chain_step_move", "chain_step_remove", "chain_step_set",
-    "chain_node_add", "chain_node_set", "chain_node_rename", "chain_node_remove", "chain_connect",
-    "chain_disconnect", "chain_override",
+    "workflow_open", "workflow_add", "workflow_move", "workflow_remove", "workflow_set", "workflow_run",
+    "workflow_cancel", "workflow_op_add", "workflow_op_move", "workflow_op_remove", "workflow_op_set",
+    "workflow_node_add", "workflow_node_set", "workflow_node_rename", "workflow_node_remove", "workflow_connect",
+    "workflow_disconnect", "workflow_override",
     "preferences_set", "choose_image")
 .lens_callback_types <- c("cell_selection", "annotations_update")
 
@@ -26,10 +26,10 @@
     "analysis_param", "analysis_labels",
     "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
     "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
-    "chain_open", "chain_add", "chain_move", "chain_remove", "chain_set", "chain_run",
-    "chain_cancel", "chain_step_add", "chain_step_move", "chain_step_remove", "chain_step_set",
-    "chain_node_add", "chain_node_set", "chain_node_rename", "chain_node_remove", "chain_connect",
-    "chain_disconnect", "chain_override",
+    "workflow_open", "workflow_add", "workflow_move", "workflow_remove", "workflow_set", "workflow_run",
+    "workflow_cancel", "workflow_op_add", "workflow_op_move", "workflow_op_remove", "workflow_op_set",
+    "workflow_node_add", "workflow_node_set", "workflow_node_rename", "workflow_node_remove", "workflow_connect",
+    "workflow_disconnect", "workflow_override",
     "choose_image")
 
 # `ask` ops about the object a page shows, refused to a page that has not

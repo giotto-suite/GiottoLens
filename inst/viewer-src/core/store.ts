@@ -36,11 +36,11 @@ export interface OutlineStyle {
 import type { Theme } from '../ui/theme.ts';
 export type Mode = 'pan' | 'ruler' | 'txlasso' | 'poly' | 'rect' | 'freehand' | 'lasso' | 'brush' | 'landmark';
 export type Combine = 'or' | 'and';
-export type CardsLayout = 'cards' | 'compact' | 'symbols';
-// The cards' space (panels/chain-space.ts): its camera (screen = world * k +
+export type WorkflowLayout = 'full' | 'compact' | 'symbols';
+// The workflow editor (panels/workflow-editor.ts): its camera (screen = world * k +
 // [x, y]), where the spine and the value nodes are, in world px, and whether
 // overridden wires are hidden
-export interface CardsSpace {
+export interface WorkflowSpace {
   x: number; y: number; k: number; spine: [number, number];
   nodes?: Record<string, [number, number]>; hide?: boolean;
 }
@@ -84,9 +84,9 @@ export interface Config {
   trayCollapsed: boolean;       // the tray folded to its rail (its arrow)
   drawer: string | null;        // the panel open in the left tray (panels/drawer.ts, adr/0032); null: closed
   drawerWidth: number | null;   // px, the left tray as dragged; null: DRAWER_WIDTH
-  cardsLayout: CardsLayout;     // the Analysis panel's cards (panels/chain.ts): in full, a line each, or glyphs in a narrow tray
-  cardsSpace: CardsSpace | null;   // the cards' space as panned and zoomed; null: fitted when opened
-  cardsLibClosed: string[];     // the card library's sections closed by hand (panels/chain.ts)
+  workflowLayout: WorkflowLayout;   // the Analysis panel's workflow (panels/workflow.ts): steps in full, a line each, or glyphs in a narrow tray
+  workflowSpace: WorkflowSpace | null;   // the workflow editor as panned and zoomed; null: fitted when opened
+  libraryClosed: string[];      // the library flyout's sections closed by hand (panels/workflow.ts)
   layerSections: Record<string, boolean>;   // the layers panel's sections opened or closed by hand (panels/layers.ts)
   registration: Registration | null;  // an image being registered (data/registration.ts)
   view: SavedView | null;       // the camera; null: fitted to the data
@@ -144,9 +144,9 @@ export const initialConfig = (): Config => ({
   trayCollapsed: false,
   drawer: null,
   drawerWidth: null,
-  cardsLayout: 'cards',
-  cardsSpace: null,
-  cardsLibClosed: [],
+  workflowLayout: 'full',
+  workflowSpace: null,
+  libraryClosed: [],
   layerSections: {},
   registration: null,
   view: null,
@@ -353,9 +353,9 @@ export const actions = {
   setTrayCollapsed(on: boolean) { set({ trayCollapsed: on }); },
   setDrawer(id: string | null) { set({ drawer: id }); },
   setDrawerWidth(width: number | null) { set({ drawerWidth: width }); },
-  setCardsLayout(layout: CardsLayout) { set({ cardsLayout: layout }); },
-  setCardsSpace(space: CardsSpace | null) { set({ cardsSpace: space }); },
-  setCardsLibClosed(ids: string[]) { set({ cardsLibClosed: ids }); },
+  setWorkflowLayout(layout: WorkflowLayout) { set({ workflowLayout: layout }); },
+  setWorkflowSpace(space: WorkflowSpace | null) { set({ workflowSpace: space }); },
+  setLibraryClosed(ids: string[]) { set({ libraryClosed: ids }); },
   setLayerSection(id: string, open: boolean) {
     if (get().layerSections[id] !== open) set(s => ({ layerSections: { ...s.layerSections, [id]: open } }));
   },

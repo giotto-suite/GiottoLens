@@ -41,7 +41,7 @@ import { setTrayHidden, trayHidden, metadataNote } from './tray.ts';
 import { setDrawerHidden } from './drawer.ts';
 import { moduleView } from './modules.ts';
 import { createSpatialPanel } from '../spatial/view.ts';
-import { createWorkflowPanel } from './chain-space.ts';
+import { createWorkflowPanel } from './workflow-editor.ts';
 // @ts-ignore: plain JS module
 import { abortAllTiles } from '../data/schedule.js';
 

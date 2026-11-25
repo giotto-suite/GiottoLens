@@ -1142,10 +1142,10 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   it is left (adr/0031). `"registration"`: the register control and
         #'   the spatial view, split into the image's pane and the data's while
         #'   placing points; it needs an image. `register_image()` enters it
-        #'   too. `"workflow"` (experimental): the workflow editor, the analysis
-        #'   cards of `chain()` with their value nodes and wires, and the card
-        #'   library in the tray; it needs a giotto object. Part of the saved
-        #'   config (`state()$config$module`).
+        #'   too. `"workflow"` (experimental): the workflow editor, the steps of
+        #'   `workflow()` with their value nodes and wires, and the library in
+        #'   the tray; it needs a giotto object. Part of the saved config
+        #'   (`state()$config$module`).
         #' @param module A module's name, or `NULL` to leave the one on
         set_module = function(module = NULL) {
             if (!is.null(module) && (!is.character(module) || length(module) != 1L || !module %in% .lens_modules))
@@ -1680,22 +1680,24 @@ LensViewer <- R6::R6Class("LensViewer",
             a
         },
 
-        #' @description Experimental: the chain of analysis cards over the
-        #'   object shown, made by the first call and kept until another object
-        #'   is shown. Each card is a chunk of Giotto code with parameters; the
-        #'   Analysis panel's Cards view shows the chain, and cards are dragged
-        #'   into it from its library. Nothing runs until the chain is run.
-        #'   The cell metadata the cards report (QC, clusters, UMAP) is shown
-        #'   as columns of the viewer.
-        #' @param open Whether the page shows the Cards view
-        #' @returns The chain (an internal R6 object: `add()`, `add_preset()`,
-        #'   `set()`, `move()`, `remove()`, `run()`, `start()`, `code()`,
-        #'   `gobject()`)
-        chain = function(open = TRUE) {
-            if (is.null(private$lens_chain)) private$start_chain("LensViewer$chain")
+        #' @description Experimental: the workflow over the object shown, made
+        #'   by the first call and kept until another object is shown. Each
+        #'   step is a chunk of Giotto code with parameters, and value nodes
+        #'   wired into their parameters give several steps one value; the
+        #'   Analysis panel's workflow view and the workflow editor
+        #'   (`set_module("workflow")`) show it, and steps are dragged into it
+        #'   from the library. Nothing runs until the workflow is run. The
+        #'   cell metadata the steps report (QC, clusters, UMAP) is shown as
+        #'   columns of the viewer.
+        #' @param open Whether the page shows the workflow view
+        #' @returns The workflow (an internal R6 object: `add()`,
+        #'   `add_template()`, `set()`, `move()`, `remove()`, `add_node()`,
+        #'   `connect()`, `run()`, `start()`, `code()`, `gobject()`)
+        workflow = function(open = TRUE) {
+            if (is.null(private$lens_workflow)) private$start_workflow("LensViewer$workflow")
             if (isTRUE(open) && self$connected())
-                self$send("chain_state", c(private$lens_chain$state(), list(open = TRUE)))
-            private$lens_chain
+                self$send("workflow_state", c(private$lens_workflow$state(), list(open = TRUE)))
+            private$lens_workflow
         },
 
         #' @description Show a Vega-Lite chart as a docked panel, for example
@@ -2006,81 +2008,81 @@ LensViewer <- R6::R6Class("LensViewer",
             a <- private$lens_analysis
             private$lens_analysis <- NULL
             if (!is.null(a)) a$close()
-            private$close_chain()
+            private$close_workflow()
         },
-        # ── Its chain of analysis cards (R/cards.R), experimental ──
-        lens_chain = NULL,
-        chain_meta = NULL,
-        start_chain = function(site) {
+        # ── Its workflow of analysis steps (R/workflow.R), experimental ──
+        lens_workflow = NULL,
+        workflow_meta = NULL,
+        start_workflow = function(site) {
             cat <- private$need_catalog(site)
             if (!requireNamespace("Giotto", quietly = TRUE))
-                stop("[", site, "] analysis cards need the Giotto package", call. = FALSE)
+                stop("[", site, "] workflows need the Giotto package", call. = FALSE)
             expr <- Filter(function(s) s$slot == "expression", cat$sources)
             ft <- private$feat_type %||% if (length(expr)) expr[[1L]]$feat_type else "rna"
-            private$lens_chain <- .LensChain$new(.job_runner(private$analysis_host()),
+            private$lens_workflow <- .LensWorkflow$new(.job_runner(private$analysis_host()),
                 root = paste0("snapshot:", private$snapshot), spat_unit = cat$spat_unit,
-                feat_type = ft, on_change = function(ch) private$chain_changed())
-            private$lens_chain
+                feat_type = ft, on_change = function(ch) private$workflow_changed())
+            private$lens_workflow
         },
-        close_chain = function() {
-            ch <- private$lens_chain
-            private$lens_chain <- NULL
-            private$chain_meta <- NULL
+        close_workflow = function() {
+            ch <- private$lens_workflow
+            private$lens_workflow <- NULL
+            private$workflow_meta <- NULL
             if (!is.null(ch)) ch$cancel()
-            private$owned$chain <- NULL
+            private$owned$workflow <- NULL
         },
-        # Tells the page, and shows the cards' cell metadata as columns
-        chain_changed = function() {
-            ch <- private$lens_chain
+        # Tells the page, and shows the steps' cell metadata as columns
+        workflow_changed = function() {
+            ch <- private$lens_workflow
             if (is.null(ch)) return(invisible())
-            if (self$connected()) private$broadcast(.encode_ws_message("chain_state", ch$state()))
+            if (self$connected()) private$broadcast(.encode_ws_message("workflow_state", ch$state()))
             m <- ch$meta()
-            if (!identical(m, private$chain_meta)) {
-                private$chain_meta <- m
-                private$own_columns("chain", m %||% data.frame(cell_ID = character()))
+            if (!identical(m, private$workflow_meta)) {
+                private$workflow_meta <- m
+                private$own_columns("workflow", m %||% data.frame(cell_ID = character()))
             }
-            # A cluster card that ran: the cells coloured by its column, once the
+            # A cluster step that ran: the cells coloured by its column, once the
             # page has it (as the Analysis panel's steps do)
             col <- ch$take_color()
             if (!is.null(col) && self$connected())
                 private$broadcast(.encode_ws_message("analysis_color", list(column = col)))
             invisible()
         },
-        # A message for the chain from a tab: `chain_open` makes one
-        chain_message = function(ws, type, dat) tryCatch({
-            ch <- private$lens_chain %||% private$start_chain("LensViewer")
+        # A message for the workflow from a tab: `workflow_open` makes one
+        workflow_message = function(ws, type, dat) tryCatch({
+            ch <- private$lens_workflow %||% private$start_workflow("LensViewer")
             one <- function(x) if (is.character(x) && length(x) == 1L) x else
                 stop("[LensViewer] ", type, ": expected one string", call. = FALSE)
             pos <- function(x) if (is.numeric(x) && length(x) == 1L) as.integer(x)
-            if (!identical(type, "chain_open") && !ch$ready())
-                stop("[LensViewer] the analysis cards are still being set up", call. = FALSE)
+            if (!identical(type, "workflow_open") && !ch$ready())
+                stop("[LensViewer] the workflow is still being set up", call. = FALSE)
             switch(type,
-                chain_open = ch$open(),
-                chain_add = if (!is.null(dat$preset)) ch$add_preset(one(dat$preset), at = pos(dat$at))
-                    else ch$add(one(dat$card), at = pos(dat$at)),
-                chain_move = ch$move(one(dat$id), pos(dat$to)),
-                chain_remove = ch$remove(one(dat$id)),
-                chain_set = do.call(ch$set, c(list(one(dat$id)),
+                workflow_open = ch$open(),
+                workflow_add = if (!is.null(dat$template)) ch$add_template(one(dat$template), at = pos(dat$at))
+                    else ch$add(one(dat$step), at = pos(dat$at)),
+                workflow_move = ch$move(one(dat$id), pos(dat$to)),
+                workflow_remove = ch$remove(one(dat$id)),
+                workflow_set = do.call(ch$set, c(list(one(dat$id)),
                     stats::setNames(list(dat$value), one(dat$param)))),
-                chain_step_add = ch$add_step(one(dat$id), one(dat$sub), at = pos(dat$at)),
-                chain_step_move = ch$move_step(one(dat$id), one(dat$step), pos(dat$to)),
-                chain_step_remove = ch$remove_step(one(dat$id), one(dat$step)),
-                chain_step_set = do.call(ch$set_step, c(list(one(dat$id), one(dat$step)),
+                workflow_op_add = ch$add_operation(one(dat$id), one(dat$op), at = pos(dat$at)),
+                workflow_op_move = ch$move_operation(one(dat$id), one(dat$operation), pos(dat$to)),
+                workflow_op_remove = ch$remove_operation(one(dat$id), one(dat$operation)),
+                workflow_op_set = do.call(ch$set_operation, c(list(one(dat$id), one(dat$operation)),
                     stats::setNames(list(dat$value), one(dat$param)))),
-                chain_node_add = ch$add_node(if (!is.null(dat$name)) one(dat$name)),
-                chain_node_set = ch$set_node(one(dat$name), one(dat$value)),
-                chain_node_rename = ch$rename_node(one(dat$name), one(dat$to)),
-                chain_node_remove = ch$remove_node(one(dat$name)),
-                chain_connect = ch$connect(one(dat$node), one(dat$id), one(dat$param)),
-                chain_disconnect = ch$disconnect(one(dat$id), one(dat$param)),
-                chain_override = ch$override(one(dat$id), one(dat$param), isTRUE(dat$on)),
-                chain_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
-                chain_cancel = ch$cancel())
+                workflow_node_add = ch$add_node(if (!is.null(dat$name)) one(dat$name)),
+                workflow_node_set = ch$set_node(one(dat$name), one(dat$value)),
+                workflow_node_rename = ch$rename_node(one(dat$name), one(dat$to)),
+                workflow_node_remove = ch$remove_node(one(dat$name)),
+                workflow_connect = ch$connect(one(dat$node), one(dat$id), one(dat$param)),
+                workflow_disconnect = ch$disconnect(one(dat$id), one(dat$param)),
+                workflow_override = ch$override(one(dat$id), one(dat$param), isTRUE(dat$on)),
+                workflow_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
+                workflow_cancel = ch$cancel())
         }, error = function(e) {
             private$add_log("error", list(where = type, message = conditionMessage(e)))
             warning("[LensViewer] ", .console_text(conditionMessage(e)), call. = FALSE)
             # The page shows what R has, not the change it asked for
-            private$chain_changed()
+            private$workflow_changed()
         }),
         # A message for the analysis from a tab: `analysis_open` makes one
         analysis_message = function(ws, type, dat) tryCatch({
@@ -3543,8 +3545,8 @@ LensViewer <- R6::R6Class("LensViewer",
                             for (j in priv$running_jobs) ws$send(priv$job_json(j, "running"))
                             ws$send(.encode_ws_message("selections", priv$saved_msg()))
                             if (!is.null(priv$lens_analysis)) priv$lens_analysis$on_ready(ws)
-                            if (!is.null(priv$lens_chain))
-                                ws$send(.encode_ws_message("chain_state", priv$lens_chain$state()))
+                            if (!is.null(priv$lens_workflow))
+                                ws$send(.encode_ws_message("workflow_state", priv$lens_workflow$state()))
                             if (length(priv$waiting))
                                 ws$send(.encode_ws_message("claim_request",
                                     list(waiting = length(priv$waiting))))
@@ -3562,12 +3564,12 @@ LensViewer <- R6::R6Class("LensViewer",
                         analysis_region = , analysis_run = , analysis_add = , analysis_remove = ,
                         analysis_history = , analysis_feature = , analysis_open =
                             priv$analysis_message(ws, parsed$type, dat),
-                        chain_open = , chain_add = , chain_move = , chain_remove = , chain_set = ,
-                        chain_step_add = , chain_step_move = , chain_step_remove = ,
-                        chain_step_set = , chain_node_add = , chain_node_set = ,
-                        chain_node_rename = , chain_node_remove = , chain_connect = ,
-                        chain_disconnect = , chain_override = , chain_run = , chain_cancel =
-                            priv$chain_message(ws, parsed$type, dat),
+                        workflow_open = , workflow_add = , workflow_move = , workflow_remove = , workflow_set = ,
+                        workflow_op_add = , workflow_op_move = , workflow_op_remove = ,
+                        workflow_op_set = , workflow_node_add = , workflow_node_set = ,
+                        workflow_node_rename = , workflow_node_remove = , workflow_connect = ,
+                        workflow_disconnect = , workflow_override = , workflow_run = , workflow_cancel =
+                            priv$workflow_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear)
                         preferences_set = tryCatch(.lens_pref_from_viewer(dat),
@@ -3740,8 +3742,7 @@ print.lens_description <- function(x, ...) {
 
 .lens_builtin_panels <- c("spatial", "tools", "scatter", "histogram", "density", "table", "cells",
     "transcripts", "selection", "data", "analysis", "images", "register", "annotations",
-    "layers", "workflow", "lib_presets", "lib_values", "lib_filter", "lib_process", "lib_reduce",
-    "lib_network", "lib_cluster", "lib_analyze", "lib_steps")
+    "layers", "workflow", "library")
 
 .check_panel_id <- function(id, arg = "id", builtin_ok = FALSE) {
     if (!is.character(id) || length(id) != 1L || !grepl("^[A-Za-z0-9_.-]{1,64}$", id))

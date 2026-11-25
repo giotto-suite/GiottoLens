@@ -16,8 +16,8 @@ import {
   tableRows, draftParams, paramShown, controlsOthers, progressText, progressFraction,
 } from './analysis-model.ts';
 import { categoryPalette } from '../render/colors.ts';
-import { initChain, chainView, closeLibrary, takeShowWanted, chainDragging } from './chain.ts';
-import { spaceOpen } from './chain-space.ts';
+import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging } from './workflow.ts';
+import { spaceOpen } from './workflow-editor.ts';
 
 const model = emptyModel();
 const mounted = new Set();          // render functions of open panels
@@ -32,7 +32,7 @@ const progressBoxes = new Set();    // progress blocks of running steps
 const tableState = new Map();       // `${step}/${table}` -> { filter, sort, desc }
 const TABLE_ROWS = 500;
 let ensurePanel = () => {};
-let mode = 'steps';                 // 'steps', or 'cards' (the chain of cards, chain.ts)
+let mode = 'steps';                 // 'steps', or 'workflow' (workflow.ts)
 
 const el = (tag, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -732,12 +732,12 @@ function runBar(tab) {
   return bar;
 }
 
-// Steps (the analyses of the catalog) or cards (the chain, experimental)
+// Steps (the analyses of the catalog) or the workflow (experimental)
 function modeBar() {
-  const bar = el('div', 'an-tabs ch-modes');
+  const bar = el('div', 'an-tabs wf-modes');
   for (const [m, label, title] of [
     ['steps', 'steps', 'the analyses of the catalog, as steps'],
-    ['cards', 'workflow (experimental)', 'a workflow of analysis cards dragged in from the card library']]) {
+    ['workflow', 'workflow (experimental)', 'a workflow of analysis steps dragged in from the library']]) {
     const b = el('button', 'an-tab' + (mode === m ? ' an-active' : ''), label);
     b.dataset.mode = m;
     b.title = title;
@@ -762,16 +762,16 @@ export function createAnalysisPanel(body, ctx) {
     refresh();
   };
   const render = () => {
-    // A redraw during a drag would drop the card being dragged; chain.ts
+    // A redraw during a drag would drop the step being dragged; workflow.ts
     // redraws when it ends
-    if (chainDragging()) return;
-    if (takeShowWanted()) mode = 'cards';
-    // The cards as glyphs fill a narrow tray: no header or tabs. So they do
+    if (workflowDragging()) return;
+    if (takeShowWanted()) mode = 'workflow';
+    // The steps as glyphs fill a narrow tray: no header or tabs. So they do
     // while the workflow editor is shown, as its outline
-    const narrow = mode === 'cards' && (store.getState().cardsLayout === 'symbols' || spaceOpen());
+    const narrow = mode === 'workflow' && (store.getState().workflowLayout === 'symbols' || spaceOpen());
     ctx?.setNarrow?.(narrow);
     if (narrow) {
-      root.replaceChildren(chainView({ paramsBlock, tableBlock, refresh }));
+      root.replaceChildren(workflowView({ paramsBlock, tableBlock, refresh }));
       createIcons({ icons, root });
       return;
     }
@@ -786,9 +786,9 @@ export function createAnalysisPanel(body, ctx) {
     root.replaceChildren();
     const hd = el('div', 'an-hd');
     hd.append(el('span', 'an-title', 'Giotto analysis'),
-      el('span', 'an-overall', mode === 'cards' ? '' : overall(model)));
+      el('span', 'an-overall', mode === 'workflow' ? '' : overall(model)));
     const cancel = el('button', 'tool-btn an-cancel');
-    if (mode === 'cards') cancel.style.display = 'none';
+    if (mode === 'workflow') cancel.style.display = 'none';
     cancel.title = 'cancel the running step and the steps waiting to run';
     const ic = el('i'); ic.setAttribute('data-lucide', 'square'); cancel.append(ic);
     cancel.disabled = !Object.values(model.status).some(s => s.status === 'running' || s.status === 'queued');
@@ -799,8 +799,8 @@ export function createAnalysisPanel(body, ctx) {
       'R is not connected: changes are not run. If the viewer was closed or relaunched, ' +
       'open the URL R printed last.'));
     root.append(modeBar());
-    if (mode === 'cards') {
-      root.append(chainView({ paramsBlock, tableBlock, refresh }));
+    if (mode === 'workflow') {
+      root.append(workflowView({ paramsBlock, tableBlock, refresh }));
       createIcons({ icons, root });
       root.scrollTop = top;
       ctx?.setTitle?.('analysis · workflow');
@@ -849,8 +849,8 @@ export function createAnalysisPanel(body, ctx) {
     show: render,
     // The drawer's edge dragged past its narrowest, or a strip dragged out
     narrow(on) {
-      if (mode !== 'cards' || spaceOpen()) return false;
-      actions.setCardsLayout(on ? 'symbols' : 'compact');
+      if (mode !== 'workflow' || spaceOpen()) return false;
+      actions.setWorkflowLayout(on ? 'symbols' : 'compact');
       return true;
     },
   };
@@ -882,7 +882,7 @@ function applyColor() {
 // schema arrives that R sent unasked (viewer$analysis() from R)
 export function initAnalysis({ place }) {
   ensurePanel = place;
-  initChain({ refresh, place: () => { mode = 'cards'; ensurePanel(); },
+  initWorkflow({ refresh, place: () => { mode = 'workflow'; ensurePanel(); },
     helpers: { paramsBlock, tableBlock, refresh } });
   let online = null;
   setInterval(() => {
