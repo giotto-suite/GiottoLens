@@ -485,6 +485,17 @@
     .wf-space-list .wf-step { background: var(--bg-1); }
     .wf-step.wf-focus { animation: wf-focus 1.2s ease-out; }
     @keyframes wf-focus { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
+    /* Detached groups: steps off the spine, which do not run */
+    .wf-loose { position: absolute; width: 400px; cursor: default; }
+    .wf-loose-hd { border-style: dashed; }
+    .wf-loose-list { position: relative; padding-left: 16px; }
+    .wf-loose-list::before { content: ''; position: absolute; left: 6px; top: 6px; bottom: 10px; border-left: 2px dashed var(--bg-3); }
+    .wf-loose .wf-step { background: var(--bg-1); border-left-style: dashed; }
+    .wf-loose .an-badge { color: var(--fg-3); }
+    .wf-wire-loose { stroke-dasharray: 2 4; stroke-opacity: 0.5; }
+    .wf-step.wf-selected, .wf-vnode.wf-selected { box-shadow: 0 0 0 2px var(--accent); }
+    .wf-space-sel { margin-left: 6px; color: var(--accent); cursor: help; }
+    .wf-dragging .wf-space.wf-drop-apart { background-color: var(--bg-1); }
     .an-tabs { display: flex; gap: 2px; margin-bottom: 6px; border-bottom: 1px solid var(--bg-2); }
     .an-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 8px 4px;
       background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-2); font-size: 11px; cursor: pointer; }

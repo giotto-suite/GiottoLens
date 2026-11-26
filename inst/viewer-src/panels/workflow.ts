@@ -44,8 +44,14 @@
 // (createLibPage()); the Analysis tray then shows the glyphs, as its outline,
 // and a glyph brings its step into view.
 //
+// Steps dragged off the spine in the workflow editor are detached: R keeps
+// them in groups beside it (`loose`), with their values and wires, and runs,
+// keys and exports none of them until they are dropped in a gap again. A drag
+// of a selected step there takes every selected step (selectedFor()).
+//
 // R sends the whole workflow as `workflow_state` after every change; the page
-// sends workflow_add / workflow_move / workflow_remove / workflow_set /
+// sends workflow_add / workflow_move / workflow_attach / workflow_detach /
+// workflow_remove / workflow_copy / workflow_paste / workflow_set /
 // workflow_op_add / workflow_op_move / workflow_op_remove / workflow_op_set /
 // workflow_node_add / workflow_node_set / workflow_node_rename /
 // workflow_node_remove / workflow_connect / workflow_disconnect /
@@ -54,7 +60,7 @@
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { WorkflowLayout } from '../core/store.ts';
-import { spaceOpen, renderWorkflow, focusStep, focusNode } from './workflow-editor.ts';
+import { spaceOpen, renderWorkflow, focusStep, focusNode, selectedFor } from './workflow-editor.ts';
 import { setModule } from './modules.ts';
 import type { TrayCtx, TrayHandle } from './tray.ts';
 import { state } from '../core/state.js';
@@ -91,11 +97,16 @@ interface Step {
 // What the workflow reads from the object; `filled` false: what a step needs
 // that nothing above it makes and the object does not have
 interface Input { kind: string; name: string; filled: boolean; used_by: string[] }
+// Detached steps, by group, in order (status `detached`)
+export interface LooseGroup { group: string; steps: Step[] }
 interface WorkflowState {
   ready: boolean; steps: Step[]; gaps: Item[][]; busy: boolean; disk?: boolean; inputs?: Input[];
   library: LibStep[]; templates: Template[]; ops: LibOp[]; nodes?: ValueNode[]; wires?: Wire[];
+  loose?: LooseGroup[]; clip?: number;
 }
-type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string } | { kind: 'move'; id: string }
+// `move`: steps `ids` (from the spine or detached groups) by the step `id` grabbed
+export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string }
+  | { kind: 'move'; id: string; ids: string[] }
   | { kind: 'op'; op: string } | { kind: 'opmove'; step: string; op: string } | { kind: 'node' };
 
 // What analysis.js lends the view: its parameter rows and result tables
@@ -177,6 +188,9 @@ export const workflowHelpers = (): WorkflowHelpers | null => helpers;
 export const workflowModel = (): WorkflowState | null => wf;
 
 const libStep = (id: string) => wf?.library.find(c => c.id === id);
+// A step of the workflow, on the spine or detached
+export const anyStep = (id: string): Step | undefined =>
+  wf?.steps.find(c => c.id === id) ?? wf?.loose?.flatMap(g => g.steps).find(c => c.id === id);
 const kindLabel = (k: string) => KIND_LABEL[k] ?? k;
 
 // The step dragged, from the library or the workflow
@@ -184,7 +198,7 @@ function draggedStep(): LibStep | undefined {
   const d = dragging;
   if (!d || !wf) return undefined;
   if (d.kind === 'step') return libStep(d.step);
-  if (d.kind === 'move') return libStep(wf.steps.find(c => c.id === d.id)?.step ?? '');
+  if (d.kind === 'move') return libStep(anyStep(d.id)?.step ?? '');
   return undefined;
 }
 // What `step` needs that gap `at` does not have above it
@@ -248,11 +262,28 @@ function dragImage(e: DragEvent, step: LibStep): void {
   requestAnimationFrame(() => box.remove());
 }
 
+// The drag image of several steps: their outlines, stacked
+function stepsImage(e: DragEvent, ids: string[]): void {
+  if (!e.dataTransfer) return;
+  const box = el('div', 'wf-ghost');
+  for (const id of ids) {
+    const c = anyStep(id);
+    const o = el('div', 'wf-ghost-step');
+    o.append(kindIcon(c?.kind ?? ''), el('span', 'wf-ghost-label', c?.label ?? id));
+    box.append(o);
+  }
+  document.body.append(box);
+  createIcons({ icons, root: box });
+  e.dataTransfer.setDragImage(box, 14, 12);
+  requestAnimationFrame(() => box.remove());
+}
+
 function startDrag(e: DragEvent, d: Drag): void {
   dragging = d;
   e.dataTransfer?.setData('text/plain', JSON.stringify(d));
   const step = draggedStep();
-  if (step) dragImage(e, step);
+  if (d.kind === 'move' && d.ids.length > 1) stepsImage(e, d.ids);
+  else if (step) dragImage(e, step);
   if (e.dataTransfer) e.dataTransfer.effectAllowed = d.kind === 'move' ? 'move' : 'copy';
   // After the browser took its drag image
   requestAnimationFrame(() => {
@@ -486,7 +517,9 @@ function unshowNeeds(g: HTMLElement): void {
   for (const o of g.querySelectorAll('.wf-ghost-need')) o.remove();
 }
 
-// The step dragged dropped into gap `at`
+// The step dragged dropped into gap `at`. Steps moved go in before the step
+// now below the gap, in workflow order; a run of spine steps dropped beside
+// itself stays
 export function dropAt(at: number): void {
   const d = dragging;
   const why = gapProblem(at);
@@ -495,10 +528,19 @@ export function dropAt(at: number): void {
   if (d.kind === 'step') sendToR('workflow_add', { step: d.step, at: at + 1 });
   else if (d.kind === 'template') sendToR('workflow_add', { template: d.id, at: at + 1 });
   else if (d.kind === 'move') {
-    const from = wf?.steps.findIndex(c => c.id === d.id) ?? -1;
-    if (from < 0 || at === from || at === from + 1) return;
-    sendToR('workflow_move', { id: d.id, to: at < from ? at + 1 : at });
+    const pos = d.ids.map(id => wf?.steps.findIndex(c => c.id === id) ?? -1).sort((a, b) => a - b);
+    const run = pos[0] >= 0 && pos.every((p, i) => p === pos[0] + i);
+    if (run && at >= pos[0] && at <= pos[pos.length - 1] + 1) return;
+    sendToR('workflow_attach', { ids: d.ids, at: at + 1 });
   }
+}
+
+// The drag going on, ended: for a drop the workflow editor takes itself
+// (beside the spine, where the steps dropped are detached)
+export function takeDrag(): Drag | null {
+  const d = dragging;
+  endDrag();
+  return d;
 }
 
 function statusText(c: Step): string {
@@ -519,7 +561,9 @@ function runButton(c: Step): HTMLButtonElement {
   const run = el('button', 'an-btn an-run wf-run') as HTMLButtonElement;
   run.title = 'run this step and the stale steps above it';
   run.append(icon('play'));
-  run.disabled = !isConnected() || wf?.busy || c.status === 'done' || c.status === 'blocked';
+  run.disabled = !isConnected() || wf?.busy || c.status === 'done' || c.status === 'blocked' ||
+    c.status === 'detached';
+  if (c.status === 'detached') run.title = 'detached: drop it in a gap of the workflow to run it';
   run.addEventListener('click', e => { e.stopPropagation(); sendToR('workflow_run', { through: c.id }); });
   return run;
 }
@@ -538,7 +582,8 @@ function stepBox(c: Step, cls: string, handle: HTMLElement): HTMLElement {
   const box = el('div', `wf-step ${cls} an-${c.status} ${c.object ? 'wf-object' : 'wf-result'}`);
   box.dataset.step = c.id;
   handle.draggable = true;
-  handle.addEventListener('dragstart', e => startDrag(e, { kind: 'move', id: c.id }));
+  handle.addEventListener('dragstart', e =>
+    startDrag(e, { kind: 'move', id: c.id, ids: spaceOpen() ? selectedFor(c.id) : [c.id] }));
   handle.addEventListener('dragend', endDrag);
   box.addEventListener('mouseenter', () => { hover = c.id; markSources(); });
   box.addEventListener('mouseleave', () => { if (hover === c.id) { hover = null; markSources(); } });

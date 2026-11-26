@@ -17,6 +17,16 @@
 // port wires it (the ports that take its type light up); dragging a wire's end
 // off a port moves it to another or, dropped elsewhere, removes it; clicking
 // the port of an overridden wire uses it again.
+//
+// Steps dragged off the spine and dropped away from its gaps are detached
+// (workflow.ts): each drop makes a group beside it, moved by its head, whose
+// steps keep their settings and wires but do not run. A step of the library
+// dropped there starts a group. Shift-click selects steps (their headers),
+// value nodes and groups (their heads); a drag of one selected step takes the
+// selected steps, a drag of a selected node or group the selected nodes and
+// groups. Copy, cut and paste (Cmd/Ctrl C, X, V) go through R ($copy(),
+// $paste()), which pastes the steps as a new group at the pointer and the
+// nodes beside it under new names; Delete removes the selection.
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { WorkflowSpace } from '../core/store.ts';
@@ -27,9 +37,9 @@ import type { PanelCtx, PanelHandle } from './dock.ts';
 import { setModule } from './modules.ts';
 import {
   workflowModel, workflowHelpers, workflowDragging, dragKind, stepEl, spine, inputsEl, runAllButton,
-  stopButton, gapProblem, dropAt, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
+  stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
 } from './workflow.ts';
-import type { ValueNode, Wire } from './workflow.ts';
+import type { ValueNode, Wire, LooseGroup } from './workflow.ts';
 
 const K_MIN = 0.25;
 const K_MAX = 2;
@@ -51,6 +61,17 @@ let svg: SVGSVGElement | null = null;
 let resize: ResizeObserver | null = null;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NODE_GAP = 100;    // px between value nodes placed for the first time
+const GROUP_GAP = 60;    // px right of the spine, and between groups, placed for the first time
+
+// Selected: `s:<step id>`, `n:<node name>`
+const selected = new Set<string>();
+let selLabel: HTMLElement | null = null;
+let pointer: [number, number] | null = null;   // the pointer over the space, in client px
+// What the last copy here took, as laid out: where its steps' top left and
+// each node were from the top left of it all, in world px
+let clipLayout: { steps: [number, number]; nodes: Record<string, [number, number]> } | null = null;
+let pendingPaste: { group: string; nodes: string[] } | null = null;
+const fresh = new Set<string>();          // groups placed here that R has not sent yet
 
 const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -73,9 +94,13 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   bindWheel(host);
   bindDrop(host);
   host.addEventListener('pointerdown', onPortDown);
+  host.addEventListener('click', onSelectClick, true);
+  host.addEventListener('pointermove', e => { pointer = [e.clientX, e.clientY]; });
+  // Before the page's own keys (ui/input.js: Delete removes an annotation)
+  window.addEventListener('keydown', onKey, true);
   const saved = store.getState().workflowSpace;
-  cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes } }
-    : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {} };
+  cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups } }
+    : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {}, groups: {} };
   host.classList.toggle('wf-hide-over', !!cam.hide);
   // Fitted once laid out, when no camera was saved
   fitWanted = !saved;
@@ -87,10 +112,11 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   return {
     destroy() {
       save(true);
+      window.removeEventListener('keydown', onKey, true);
       host?.remove();
       resize?.disconnect();
       sized?.disconnect();
-      host = world = node = zoomLabel = svg = resize = sized = null;
+      host = world = node = zoomLabel = svg = resize = sized = selLabel = null;
       refreshTray();
     },
     show: renderWorkflow,
@@ -132,9 +158,15 @@ function renderSpace(h: NonNullable<ReturnType<typeof workflowHelpers>>): void {
   svg = document.createElementNS(SVG_NS, 'svg');
   svg.classList.add('wf-wires');
   const nodes = (ch?.ready ? ch.nodes ?? [] : []).map((n, i) => valueNodeEl(n, i));
-  world.replaceChildren(svg, node, ...nodes);
+  const loose = ch?.ready ? ch.loose ?? [] : [];
+  const groups = loose.map(g => groupEl(g, h));
+  world.replaceChildren(svg, node, ...nodes, ...groups);
   createIcons({ icons, root: host });
   place();
+  if (ch?.ready) {
+    placeGroups(groups);
+    keepSelected(loose);
+  }
   // Wires follow steps opened and closed
   resize?.disconnect();
   resize = new ResizeObserver(() => drawWires());
@@ -154,7 +186,7 @@ function renderSpace(h: NonNullable<ReturnType<typeof workflowHelpers>>): void {
     }
   }
   if (pendingFocus) {
-    const step = world.querySelector<HTMLElement>(`.wf-step[data-step="${CSS.escape(pendingFocus)}"]`);
+    const step = world.querySelector<HTMLElement>(`.wf-space-world .wf-step[data-step="${CSS.escape(pendingFocus)}"]`);
     pendingFocus = null;
     if (step) {
       const r = host.getBoundingClientRect();
@@ -178,9 +210,12 @@ function renderBar(): void {
     return b;
   };
   zoomLabel = el('span', 'wf-space-zoom');
+  selLabel = el('span', 'wf-space-sel');
+  selLabel.title = 'shift-click step headers, values and groups to select them; drag one to move them all.\n' +
+    'Cmd/Ctrl+C copy, Cmd/Ctrl+X cut, Cmd/Ctrl+V paste at the pointer, Delete remove, Escape clear';
   bar.replaceChildren(
     el('span', 'wf-space-title', 'workflow editor'), runAllButton(true), stopButton(), libSearch(),
-    el('span', 'wf-space-fill'),
+    selLabel, el('span', 'wf-space-fill'),
     btn('minus', 'zoom out', () => zoomBy(1 / 1.25)), zoomLabel, btn('plus', 'zoom in', () => zoomBy(1.25)),
     btn('scan', 'fit the workflow in view', fit, 'wf-space-fit'),
     btn(cam.hide ? 'eye-off' : 'eye', cam.hide ? 'show overridden wires' : 'hide overridden wires', () => {
@@ -206,7 +241,8 @@ function place(): void {
 // Saved a moment after the last move, and at once on closing
 function save(now = false): void {
   clearTimeout(saveTimer);
-  const put = () => actions.setWorkflowSpace({ ...cam, spine: [...cam.spine], nodes: { ...cam.nodes } });
+  const put = () => actions.setWorkflowSpace({ ...cam, spine: [...cam.spine], nodes: { ...cam.nodes },
+    groups: { ...cam.groups } });
   if (now) put(); else saveTimer = window.setTimeout(put, 400);
 }
 
@@ -223,12 +259,12 @@ function zoomBy(f: number): void {
   zoomAt(r.width / 2, r.height / 2, f);
 }
 
-// The workflow and its value nodes centred, their top below the bar, at
-// most full size
+// The workflow, its value nodes and detached groups centred, their top below
+// the bar, at most full size
 function fit(): void {
   if (!host || !node || !world) return;
   const r = host.getBoundingClientRect();
-  const boxes = [node, ...world.querySelectorAll<HTMLElement>('.wf-vnode')];
+  const boxes = [node, ...world.querySelectorAll<HTMLElement>('.wf-vnode, .wf-loose')];
   const x0 = Math.min(...boxes.map(b => b.offsetLeft));
   const y0 = Math.min(...boxes.map(b => b.offsetTop));
   const w = Math.max(...boxes.map(b => b.offsetLeft + b.offsetWidth)) - x0;
@@ -241,7 +277,8 @@ function fit(): void {
   save();
 }
 
-// A drag on the background pans, as does the middle button anywhere
+// A drag on the background pans, as does the middle button anywhere; a click
+// on the background clears the selection
 function bindPan(h: HTMLElement): void {
   h.addEventListener('pointerdown', e => {
     const t = e.target as HTMLElement;
@@ -251,8 +288,13 @@ function bindPan(h: HTMLElement): void {
     h.classList.add('wf-panning');
     const x0 = e.clientX - cam.x;
     const y0 = e.clientY - cam.y;
-    const move = (m: PointerEvent) => { cam.x = m.clientX - x0; cam.y = m.clientY - y0; place(); };
+    let moved = false;
+    const move = (m: PointerEvent) => {
+      moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 3;
+      cam.x = m.clientX - x0; cam.y = m.clientY - y0; place();
+    };
     const up = () => {
+      if (!moved && e.button === 0 && !e.shiftKey) setSelection([]);
       h.classList.remove('wf-panning');
       h.removeEventListener('pointermove', move);
       h.removeEventListener('pointerup', up);
@@ -319,10 +361,13 @@ function bindNodeDrag(hd: HTMLElement): void {
   });
 }
 
-// A step dragged over the space, not over a gap: the nearest gap within SNAP
+// A step dragged over the space, not over a gap: the nearest gap within SNAP.
+// Away from the spine, steps and templates dropped are detached
 function bindDrop(h: HTMLElement): void {
   let target: HTMLElement | null = null;
+  let apart = false;
   const clear = () => { target?.classList.remove('wf-over'); target = null; };
+  const setApart = (on: boolean) => { apart = on; host?.classList.toggle('wf-drop-apart', on); };
   h.addEventListener('dragover', e => {
     // Not e.defaultPrevented: dockview marks every drag over a panel
     // droppable (in the capture phase), so whether a gap took it is told by
@@ -332,11 +377,11 @@ function bindDrop(h: HTMLElement): void {
       if (!(e.target as HTMLElement).closest?.('.wf-gap')) e.preventDefault();
       return;
     }
-    // Over a gap, the gap decides; far from every gap, nothing takes it
-    if ((e.target as HTMLElement).closest?.('.wf-gap')) { clear(); return; }
+    // Over a gap, the gap decides; far from every gap, away from the spine
+    if ((e.target as HTMLElement).closest?.('.wf-gap')) { clear(); setApart(false); return; }
     let best: HTMLElement | null = null;
     let bd = SNAP;
-    for (const g of world?.querySelectorAll<HTMLElement>('.wf-gap') ?? []) {
+    for (const g of world?.querySelectorAll<HTMLElement>('.wf-space-list .wf-gap') ?? []) {
       if (gapProblem(Number(g.dataset.at))) continue;
       const r = g.getBoundingClientRect();
       const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right),
@@ -344,12 +389,17 @@ function bindDrop(h: HTMLElement): void {
       if (d < bd) { bd = d; best = g; }
     }
     if (best !== target) clear();
-    if (!best) return;
-    target = best;
-    e.preventDefault();
-    best.classList.add('wf-over');
+    if (best) {
+      target = best;
+      setApart(false);
+      e.preventDefault();
+      best.classList.add('wf-over');
+      return;
+    }
+    setApart(['step', 'template', 'move'].includes(dragKind() ?? '') && !node?.contains(e.target as Node));
+    if (apart) e.preventDefault();
   });
-  h.addEventListener('dragleave', e => { if (e.target === host) clear(); });
+  h.addEventListener('dragleave', e => { if (e.target === host) { clear(); setApart(false); } });
   h.addEventListener('drop', e => {
     if (dragKind() === 'node') {
       e.preventDefault();
@@ -359,12 +409,238 @@ function bindDrop(h: HTMLElement): void {
       sendToR('workflow_node_add', { name });
       return;
     }
-    if (!target) return;
+    if (target) {
+      e.preventDefault();
+      const at = Number(target.dataset.at);
+      clear();
+      dropAt(at);
+      return;
+    }
+    if (!apart) return;
     e.preventDefault();
-    const at = Number(target.dataset.at);
-    clear();
-    dropAt(at);
+    setApart(false);
+    dropApart(e.clientX, e.clientY);
   });
+}
+
+// Steps dropped away from the spine: a new group where they fell, or, all of
+// one group's steps, that group moved there
+function dropApart(cx: number, cy: number): void {
+  const d = takeDrag();
+  if (!d || !isConnected()) return;
+  const [x, y] = toWorld(cx, cy);
+  const at: [number, number] = [x - 16, y - 12];
+  if (d.kind === 'move') {
+    const whole = (workflowModel()?.loose ?? []).find(g =>
+      g.steps.length === d.ids.length && g.steps.every(c => d.ids.includes(c.id)));
+    if (whole) {
+      cam.groups = { ...cam.groups, [whole.group]: at };
+      save(true);
+      renderWorkflow();
+      return;
+    }
+  }
+  const group = nextGroup();
+  cam.groups = { ...cam.groups, [group]: at };
+  fresh.add(group);
+  save(true);
+  if (d.kind === 'step') sendToR('workflow_add', { step: d.step, group });
+  else if (d.kind === 'template') sendToR('workflow_add', { template: d.id, group });
+  else if (d.kind === 'move') sendToR('workflow_detach', { ids: d.ids, group });
+}
+
+// A name for a new group: group_1, group_2, ...
+function nextGroup(): string {
+  const taken = new Set([...(workflowModel()?.loose ?? []).map(g => g.group), ...fresh]);
+  let i = 1;
+  while (taken.has(`group_${i}`)) i++;
+  return `group_${i}`;
+}
+
+
+// ── Detached groups ─────────────────────────────────────────────────────────
+
+function groupEl(g: LooseGroup, h: NonNullable<ReturnType<typeof workflowHelpers>>): HTMLElement {
+  const box = el('div', 'wf-loose');
+  box.dataset.group = g.group;
+  const hd = el('div', 'wf-node-hd wf-loose-hd');
+  hd.title = 'detached: these steps do not run. Drag here to move them; drag a step into a gap ' +
+    'of the workflow to attach it; shift-click to select them all';
+  hd.append(icon('grip-vertical'), el('span', 'wf-node-title', 'detached'),
+    el('span', 'wf-node-count', g.steps.length === 1 ? '1 step' : `${g.steps.length} steps`));
+  bindFloatMove(hd, `g:${g.group}`);
+  const list = el('div', 'wf-loose-list');
+  for (const c of g.steps) list.append(stepEl(c, h));
+  box.append(hd, list);
+  return box;
+}
+
+// Groups where they were put, the others right of the spine, one under
+// another; positions of groups gone are dropped
+function placeGroups(groups: HTMLElement[]): void {
+  const have = new Set(groups.map(b => b.dataset.group!));
+  for (const g of have) fresh.delete(g);
+  for (const g of Object.keys(cam.groups ?? {})) if (!have.has(g) && !fresh.has(g)) delete cam.groups![g];
+  let y = cam.spine[1] + 40;
+  const x = cam.spine[0] + (node?.offsetWidth ?? 400) + GROUP_GAP;
+  for (const b of groups) {
+    const p = cam.groups?.[b.dataset.group!];
+    b.style.left = `${p ? p[0] : x}px`;
+    b.style.top = `${p ? p[1] : y}px`;
+    if (!p) y += b.offsetHeight + GROUP_GAP / 2;
+  }
+}
+
+
+// ── Selection, copy and paste ───────────────────────────────────────────────
+
+// Every step id, the spine's then the detached ones, in order
+function allSteps(): string[] {
+  const ch = workflowModel();
+  return [...(ch?.steps ?? []), ...(ch?.loose ?? []).flatMap(g => g.steps)].map(c => c.id);
+}
+const selSteps = () => allSteps().filter(id => selected.has(`s:${id}`));
+const selNodes = () => (workflowModel()?.nodes ?? []).map(n => n.name).filter(n => selected.has(`n:${n}`));
+
+// The steps a drag of step `id` takes: the selected ones when it is one of them
+export function selectedFor(id: string): string[] {
+  return selected.has(`s:${id}`) ? selSteps() : [id];
+}
+
+function setSelection(keys: string[]): void {
+  selected.clear();
+  for (const k of keys) selected.add(k);
+  showSelection();
+}
+function showSelection(): void {
+  if (!world) return;
+  for (const e of world.querySelectorAll<HTMLElement>('.wf-step[data-step]'))
+    e.classList.toggle('wf-selected', selected.has(`s:${e.dataset.step}`));
+  for (const e of world.querySelectorAll<HTMLElement>('.wf-vnode[data-node]'))
+    e.classList.toggle('wf-selected', selected.has(`n:${e.dataset.node}`));
+  if (selLabel) selLabel.textContent = selected.size ? `${selected.size} selected` : '';
+}
+
+// After a redraw: what is gone leaves the selection; what was just pasted is it
+function keepSelected(loose: LooseGroup[]): void {
+  if (pendingPaste) {
+    const g = loose.find(x => x.group === pendingPaste!.group);
+    const names = new Set((workflowModel()?.nodes ?? []).map(n => n.name));
+    if (g || pendingPaste.nodes.some(n => names.has(n))) {
+      setSelection([...(g?.steps ?? []).map(c => `s:${c.id}`),
+        ...pendingPaste.nodes.filter(n => names.has(n)).map(n => `n:${n}`)]);
+      pendingPaste = null;
+      return;
+    }
+  }
+  const keep = new Set([...allSteps().map(id => `s:${id}`),
+    ...(workflowModel()?.nodes ?? []).map(n => `n:${n.name}`)]);
+  for (const k of [...selected]) if (!keep.has(k)) selected.delete(k);
+  showSelection();
+}
+
+// Shift-click on a step's header, a node's head or a group's head adds it to
+// the selection, or takes it out (before the header's own click opens it)
+function onSelectClick(e: MouseEvent): void {
+  if (!e.shiftKey) return;
+  const t = e.target as HTMLElement;
+  if (t.closest('button, input, select, textarea, .wf-port')) return;
+  let keys: string[] = [];
+  const step = t.closest('.wf-hd, .wf-line-hd')?.closest<HTMLElement>('.wf-step[data-step]');
+  const vnode = t.closest('.wf-vnode-hd')?.closest<HTMLElement>('.wf-vnode[data-node]');
+  const group = t.closest('.wf-loose-hd')?.closest<HTMLElement>('.wf-loose[data-group]');
+  if (step) keys = [`s:${step.dataset.step}`];
+  else if (vnode) keys = [`n:${vnode.dataset.node}`];
+  else if (group) keys = (workflowModel()?.loose ?? []).find(g => g.group === group.dataset.group)
+    ?.steps.map(c => `s:${c.id}`) ?? [];
+  if (!keys.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  window.getSelection()?.removeAllRanges();
+  const on = !keys.every(k => selected.has(k));
+  for (const k of keys) if (on) selected.add(k); else selected.delete(k);
+  showSelection();
+}
+
+function onKey(e: KeyboardEvent): void {
+  if (!host?.isConnected || !host.offsetParent || typing(document.activeElement)) return;
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.toLowerCase();
+  const done = () => { e.preventDefault(); e.stopPropagation(); };
+  if (e.key === 'Escape' && selected.size) { done(); setSelection([]); return; }
+  if (!isConnected()) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !mod && selected.size) { done(); removeSelected(); return; }
+  if (!mod || e.altKey || e.shiftKey) return;
+  if ((key === 'c' || key === 'x') && selected.size && window.getSelection()?.isCollapsed !== false) {
+    done();
+    copySelected();
+    if (key === 'x') removeSelected();
+  } else if (key === 'v' && workflowModel()?.clip) {
+    done();
+    pasteAt();
+  }
+}
+
+function removeSelected(): void {
+  const ids = selSteps();
+  if (ids.length) sendToR('workflow_remove', { ids });
+  for (const name of selNodes()) {
+    if (cam.nodes) delete cam.nodes[name];
+    sendToR('workflow_node_remove', { name });
+  }
+  save(true);
+  setSelection([]);
+}
+
+// R takes the selection as it is now; the page keeps how it was laid out
+function copySelected(): void {
+  if (!world) return;
+  const ids = selSteps();
+  const nodes = selNodes();
+  const at = (e: Element | null): [number, number] | null => {
+    if (!e?.getClientRects().length) return null;
+    const b = e.getBoundingClientRect();
+    return toWorldF(b.left, b.top);
+  };
+  const steps = ids.map(id => at(world!.querySelector(`.wf-step[data-step="${CSS.escape(id)}"]`)))
+    .filter((p): p is [number, number] => !!p);
+  const pos = Object.fromEntries(nodes.map(n =>
+    [n, at(world!.querySelector(`.wf-vnode[data-node="${CSS.escape(n)}"]`)) ?? [0, 0]])) as Record<string, [number, number]>;
+  const all = [...steps, ...Object.values(pos)];
+  const o: [number, number] = all.length ? [Math.min(...all.map(p => p[0])), Math.min(...all.map(p => p[1]))] : [0, 0];
+  const rel = (p: [number, number]): [number, number] => [Math.round(p[0] - o[0]), Math.round(p[1] - o[1])];
+  clipLayout = {
+    steps: steps.length ? rel([Math.min(...steps.map(p => p[0])), Math.min(...steps.map(p => p[1]))]) : [0, 0],
+    nodes: Object.fromEntries(Object.entries(pos).map(([n, p]) => [n, rel(p)])),
+  };
+  sendToR('workflow_copy', { ids, nodes });
+}
+
+// What was copied, at the pointer (or the middle of the space): the steps as a
+// new group, the nodes copied here under new names, laid out as they were
+function pasteAt(): void {
+  if (!host) return;
+  const r = host.getBoundingClientRect();
+  const inside = pointer && pointer[0] >= r.left && pointer[0] <= r.right && pointer[1] >= r.top && pointer[1] <= r.bottom;
+  const [cx, cy] = inside ? pointer! : [r.left + r.width / 2, r.top + r.height / 2];
+  const [x, y] = toWorld(cx, cy);
+  const group = nextGroup();
+  const off = clipLayout?.steps ?? [0, 0];
+  cam.groups = { ...cam.groups, [group]: [x + off[0], y + off[1]] };
+  fresh.add(group);
+  const taken = new Set((workflowModel()?.nodes ?? []).map(n => n.name));
+  const rename: Record<string, string> = {};
+  for (const [name, p] of Object.entries(clipLayout?.nodes ?? {})) {
+    let i = 2;
+    while (taken.has(`${name}_${i}`)) i++;
+    const to = `${name}_${i}`;
+    taken.add(to);
+    rename[name] = to;
+    cam.nodes = { ...cam.nodes, [to]: [x + p[0], y + p[1]] };
+  }
+  save(true);
+  pendingPaste = { group, nodes: Object.values(rename) };
+  sendToR('workflow_paste', { group, rename });
 }
 
 
@@ -414,7 +690,7 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
   });
   const ic = icon('variable');
   hd.append(ic, name, el('span', 'wf-vnode-type', n.type ?? 'no type yet'), rm);
-  bindNodeMove(hd, box, n.name);
+  bindFloatMove(hd, `n:${n.name}`);
   const input = el('input', 'an-sel wf-vnode-value') as HTMLInputElement;
   input.type = 'text';
   input.spellcheck = false;
@@ -438,24 +714,36 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
   return box;
 }
 
-// A node's head moves it. No pointer capture: it would send the double-click
-// that renames the node to the head, not its name; the window follows the drag
-function bindNodeMove(hd: HTMLElement, box: HTMLElement, name: string): void {
+// A node's or group's head moves it, with the selected nodes and groups when
+// it is one of them (a group is when a step of it is selected). No pointer
+// capture: it would send the double-click that renames a node to the head,
+// not its name; the window follows the drag
+function bindFloatMove(hd: HTMLElement, key: string): void {
   hd.addEventListener('pointerdown', e => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
     e.preventDefault();
     e.stopPropagation();
-    const [sx, sy] = [box.offsetLeft, box.offsetTop];
+    const items = floating(key).map(k => {
+      const box = k.startsWith('n:')
+        ? world?.querySelector<HTMLElement>(`.wf-vnode[data-node="${CSS.escape(k.slice(2))}"]`)
+        : world?.querySelector<HTMLElement>(`.wf-loose[data-group="${CSS.escape(k.slice(2))}"]`);
+      return box ? { k, box, x: box.offsetLeft, y: box.offsetTop } : null;
+    }).filter((x): x is NonNullable<typeof x> => !!x);
     const x0 = e.clientX;
     const y0 = e.clientY;
     let moved = false;
     const move = (m: PointerEvent) => {
       moved ||= Math.hypot(m.clientX - x0, m.clientY - y0) > 3;
       if (!moved) return;
-      const p: [number, number] = [Math.round(sx + (m.clientX - x0) / cam.k), Math.round(sy + (m.clientY - y0) / cam.k)];
-      box.style.left = `${p[0]}px`;
-      box.style.top = `${p[1]}px`;
-      cam.nodes = { ...cam.nodes, [name]: p };
+      const dx = (m.clientX - x0) / cam.k;
+      const dy = (m.clientY - y0) / cam.k;
+      for (const it of items) {
+        const p: [number, number] = [Math.round(it.x + dx), Math.round(it.y + dy)];
+        it.box.style.left = `${p[0]}px`;
+        it.box.style.top = `${p[1]}px`;
+        if (it.k.startsWith('n:')) cam.nodes = { ...cam.nodes, [it.k.slice(2)]: p };
+        else cam.groups = { ...cam.groups, [it.k.slice(2)]: p };
+      }
       drawWires();
     };
     const up = () => {
@@ -468,6 +756,14 @@ function bindNodeMove(hd: HTMLElement, box: HTMLElement, name: string): void {
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
   });
+}
+// What a drag of node or group `key` (`n:` / `g:`) moves
+function floating(key: string): string[] {
+  const loose = workflowModel()?.loose ?? [];
+  const groupOn = (g: LooseGroup) => g.steps.some(c => selected.has(`s:${c.id}`));
+  const on = key.startsWith('n:') ? selected.has(key) : loose.some(g => `g:${g.group}` === key && groupOn(g));
+  if (!on) return [key];
+  return [...selNodes().map(n => `n:${n}`), ...loose.filter(groupOn).map(g => `g:${g.group}`)];
 }
 
 // The middle of `e` in world px, or null when it is not shown
@@ -484,7 +780,7 @@ const outPort = (node: string) =>
   world?.querySelector(`.wf-vnode[data-node="${CSS.escape(node)}"] .wf-port-out`) ?? null;
 // A wire's end: its parameter's port, or the step's header while that is closed
 function inAnchor(w: Wire): [number, number] | null {
-  const step = world?.querySelector(`.wf-space-list .wf-step[data-step="${CSS.escape(w.step)}"]`);
+  const step = world?.querySelector(`.wf-step[data-step="${CSS.escape(w.step)}"]`);
   if (!step) return null;
   return anchor(step.querySelector(`.wf-port[data-param="${CSS.escape(w.param)}"]`)) ??
     anchor(step.querySelector('.wf-port-head')) ?? anchor(step.querySelector('.wf-hd'), true);
@@ -509,7 +805,9 @@ function drawWires(): void {
     const a = anchor(outPort(w.node));
     const b = inAnchor(w);
     if (!a || !b) continue;
-    const p = pathEl(curve(a, b), `wf-wire-path ${w.override ? 'wf-wire-over' : 'wf-wire-used'}`);
+    const loose = !!world.querySelector(`.wf-loose .wf-step[data-step="${CSS.escape(w.step)}"]`);
+    const p = pathEl(curve(a, b), `wf-wire-path ${w.override ? 'wf-wire-over' : 'wf-wire-used'}` +
+      (loose ? ' wf-wire-loose' : ''));
     p.dataset.node = w.node;
     p.dataset.step = w.step;
     p.dataset.param = w.param;
@@ -541,7 +839,7 @@ function onPortDown(e: PointerEvent): void {
 function wireDrag(node: string, from: { step: string; param: string } | null, e: PointerEvent): void {
   const nd = workflowModel()?.nodes?.find(n => n.name === node);
   const takes = (p: HTMLElement) => !nd?.type || (p.dataset.types ?? '').split(' ').includes(nd.type);
-  const ports = [...world!.querySelectorAll<HTMLElement>('.wf-space-list .wf-port[data-param]')];
+  const ports = [...world!.querySelectorAll<HTMLElement>('.wf-port[data-param]')];
   for (const p of ports) p.classList.add(takes(p) ? 'wf-port-ok' : 'wf-port-no');
   host!.classList.add('wf-wiring');
   const a = anchor(outPort(node));
@@ -556,7 +854,7 @@ function wireDrag(node: string, from: { step: string; param: string } | null, e:
   let moved = false;
   let over: HTMLElement | null = null;
   const at = (m: PointerEvent) => document.elementFromPoint(m.clientX, m.clientY)
-    ?.closest<HTMLElement>('.wf-space-list .wf-port[data-param]') ?? null;
+    ?.closest<HTMLElement>('.wf-space-world .wf-port[data-param]') ?? null;
   const move = (m: PointerEvent) => {
     moved ||= Math.hypot(m.clientX - x0, m.clientY - y0) > 4;
     if (a && temp) temp.setAttribute('d', curve(a, toWorldF(m.clientX, m.clientY)));

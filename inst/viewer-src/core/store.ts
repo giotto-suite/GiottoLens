@@ -38,11 +38,11 @@ export type Mode = 'pan' | 'ruler' | 'txlasso' | 'poly' | 'rect' | 'freehand' | 
 export type Combine = 'or' | 'and';
 export type WorkflowLayout = 'full' | 'compact' | 'symbols';
 // The workflow editor (panels/workflow-editor.ts): its camera (screen = world * k +
-// [x, y]), where the spine and the value nodes are, in world px, and whether
-// overridden wires are hidden
+// [x, y]), where the spine, the value nodes and the detached groups are, in
+// world px, and whether overridden wires are hidden
 export interface WorkflowSpace {
   x: number; y: number; k: number; spine: [number, number];
-  nodes?: Record<string, [number, number]>; hide?: boolean;
+  nodes?: Record<string, [number, number]>; groups?: Record<string, [number, number]>; hide?: boolean;
 }
 
 export interface Annotation {

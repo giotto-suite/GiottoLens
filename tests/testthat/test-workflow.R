@@ -574,6 +574,72 @@ test_that("a value node wired into parameters gives them its value, keyed by it"
     expect_error(ch$add_node("2x"), "not a name")
 })
 
+test_that("steps detach into groups that do not run, attach again, and copy and paste", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    ch$add_node("pcs")
+    ch$connect("pcs", "umap", "dimensions_to_use")
+    ch$connect("pcs", "nn_network", "dimensions_to_use")
+    # Detached: out of the spine, the code and the keys; values and wires kept
+    expect_identical(ch$detach(c("markers", "cluster")), "group_1")
+    expect_identical(ch$steps()$id, c("filter", "process", "hvf", "pca", "nn_network", "umap"))
+    expect_identical(ch$detached()$id, c("cluster", "markers"))
+    expect_no_match(ch$code(), "findMarkers", fixed = TRUE)
+    expect_error(ch$run("cluster"), "is detached")
+    ch$set("cluster", resolution = 0.5)
+    ch$set("umap", dimensions_to_use = "1:9")
+    st <- ch$state()
+    expect_identical(vapply(st$loose[[1L]]$steps, `[[`, "", "status"), c("detached", "detached"))
+    # Off the end of the spine, detached steps' menus offer what it makes
+    expect_true(any(vapply(st$loose[[1L]]$steps[[2L]]$params, function(p) identical(p$id, "cluster_column"), NA)))
+    # A step out of a group into another; the spine's last step joins them
+    ch$detach("umap", group = "g2")
+    expect_error(ch$detach("pca", group = "g2"), "already")
+    expect_identical(ch$detached()$group, c("group_1", "group_1", "g2"))
+    expect_identical(ch$wires()$step, c("umap", "nn_network"))
+    # Attached before the step at a position, in workflow order; the group goes
+    # when it is empty
+    ch$attach(c("markers", "cluster"), at = 6L)
+    expect_identical(ch$steps()$id, c("filter", "process", "hvf", "pca", "nn_network", "cluster",
+        "markers"))
+    ch$attach("umap")
+    expect_identical(ch$steps()$id[[8L]], "umap")
+    expect_identical(nrow(ch$detached()), 0L)
+    # Moved within the spine, as a group: the spine's order kept
+    ch$attach(c("umap", "nn_network"), at = 1L)
+    expect_identical(ch$steps()$id[1:3], c("nn_network", "umap", "filter"))
+    ch$attach(c("nn_network", "umap"), at = 7L)
+    expect_identical(ch$steps()$id, c("filter", "process", "hvf", "pca", "nn_network", "umap",
+        "cluster", "markers"))
+    expect_identical(ch$steps()$status[ch$steps()$id == "cluster"], "stale")
+
+    # Copied: what the steps are now; pasted as a group, new ids, wires from the
+    # nodes copied to their copies and from the others as they were
+    ch$copy(c("umap", "nn_network"), nodes = "pcs")
+    ch$set("umap", n_neighbors = 20)
+    expect_identical(ch$paste(), "group_1")
+    d <- ch$detached()
+    expect_identical(d$id, c("nn_network_2", "umap_2"))
+    expect_identical(ch$nodes()$name, c("pcs", "pcs_2"))
+    w <- ch$wires()
+    expect_identical(w$node[w$step %in% d$id], c("pcs_2", "pcs_2"))
+    expect_identical(w$override[w$step == "umap_2"], TRUE)
+    s2 <- Find(function(s) s$id == "umap_2", ch$state()$loose[[1L]]$steps)
+    expect_false(identical(Find(function(p) p$id == "n_neighbors", s2$params)$value, 20L))
+    ch$copy("umap")
+    ch$paste("again")
+    w <- ch$wires()
+    expect_identical(w$node[w$step == "umap_3"], "pcs")
+    ch$copy(nodes = "pcs")
+    expect_null(ch$paste(rename = list(pcs = "pcs_copy")))
+    expect_true("pcs_copy" %in% ch$nodes()$name)
+    expect_error(ch$copy(), "nothing to copy")
+    expect_error(ch$detach("nope"), "no step 'nope'")
+    # Detached steps are removed like any other, with their wires
+    ch$remove("umap_3")
+    expect_false("umap_3" %in% c(ch$detached()$id, ch$wires()$step))
+})
+
 test_that("a value node is wired by dragging in the space, and overridden on the step", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
@@ -757,11 +823,14 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
           r(res);
         })));
       })()", card, sp, where, sp))
-    # Far from every gap nothing is added (dockview lets any drag over a panel
-    # drop, so the drop happens; nothing takes it)
-    over("hvf", "[g.right + 300, g.top + g.height / 2]")
-    pump_until(function() FALSE, 1)
+    # Far from every gap and away from the spine: a detached group where it fell
+    res <- over("hvf", "[g.right + 300, g.top + g.height / 2]")
+    expect_true(res$took)
+    expect_true(pump_until(function() identical(ch$detached()$step, "hvf"), 10))
     expect_identical(length(ch$steps()$id), 2L)
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-loose .wf-step[data-step=hvf]')", sp), 30))
+    expect_true(browser_wait(br, "Object.keys(window.__giottolens.store.getState().workflowSpace.groups ?? {}).length === 1"))
+    ch$remove("hvf")
     res <- over("cluster", "[g.left + g.width / 2, g.top + g.height / 2]")
     expect_true(res$took)
     expect_match(res$needs[[1L]], "after Nearest network", fixed = TRUE)
@@ -769,7 +838,7 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     res <- over("hvf", "[g.right + 30, g.top + g.height / 2]")
     expect_true(res$took)
     expect_true(pump_until(function() identical(ch$steps()$id, c("pca", "umap", "cluster", "hvf")), 10))
-    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 4", sp), 30))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 4 && !document.querySelector('%s .wf-loose')", sp, sp), 30))
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-inputs .wf-input-missing')", sp)))
     # A Value dropped on the space is a node where it fell
     br$js(sprintf("(() => {
@@ -806,6 +875,82 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     expect_length(br$errors(), 0L)
 })
 
+
+test_that("in the workflow editor steps are selected, detached together, attached, copied and pasted", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$workflow()
+    expect_true(pump_until(function() ch$ready(), 60))
+    ch$add("pca", params = list(feats_to_use = "all"))
+    ch$add("umap")
+    ch$add("nn_network")
+    v$set_module("workflow")
+    sp <- "[data-panel=workflow] .wf-space"
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 3", sp), 30))
+    shift <- function(id) br$js(sprintf("document.querySelector('%s .wf-step[data-step=%s] .wf-hd .an-step-label')
+        .dispatchEvent(new MouseEvent('click', { shiftKey: true, bubbles: true, cancelable: true }))", sp, id))
+    selected <- function() br$js(sprintf("[...document.querySelectorAll('%s .wf-step.wf-selected')].map(e => e.dataset.step)", sp))
+    key <- function(k, meta = FALSE) br$js(sprintf("(() => {
+        const host = document.querySelector('%s');
+        const b = host.getBoundingClientRect();
+        host.dispatchEvent(new PointerEvent('pointermove', { clientX: b.left + b.width - 300, clientY: b.top + 500, bubbles: true }));
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '%s', metaKey: %s, bubbles: true, cancelable: true }));
+      })()", sp, k, tolower(meta)))
+    # A step's header dragged to `where`: [x, y] from the gaps' or the space's box
+    drag <- function(id, where) br$js(sprintf("(() => {
+        const dt = new DataTransfer();
+        const src = [...document.querySelectorAll('%s .wf-step[data-step=%s] .wf-hd')][0];
+        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const host = document.querySelector('%s').getBoundingClientRect();
+          const gaps = document.querySelectorAll('%s .wf-space-list .wf-gap');
+          const at = %s;
+          const t = document.elementFromPoint(at[0], at[1]);
+          const o = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] };
+          const ev = new DragEvent('dragover', o);
+          t.dispatchEvent(ev);
+          if (ev.defaultPrevented) t.dispatchEvent(new DragEvent('drop', o));
+          src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+          r(ev.defaultPrevented);
+        })));
+      })()", sp, id, sp, sp, where))
+
+    # Shift-click selects, and does not open the step; a click on the background clears
+    shift("umap")
+    shift("nn_network")
+    expect_identical(unlist(selected()), c("umap", "nn_network"))
+    expect_true(br$js(sprintf("document.querySelector('%s .wf-step[data-step=umap]').classList.contains('an-collapsed')", sp)))
+    shift("umap")
+    expect_identical(unlist(selected()), "nn_network")
+    shift("umap")
+    # A selected step dragged away from the spine takes the others: one group
+    expect_true(drag("umap", "[host.right - 300, host.top + 300]"))
+    expect_true(pump_until(function() identical(ch$detached()$id, c("umap", "nn_network")), 10))
+    expect_identical(ch$steps()$id, "pca")
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-loose .wf-step.wf-selected').length === 2", sp), 30))
+
+    # Copied and pasted at the pointer: a new group, which is the selection now
+    key("c", meta = TRUE)
+    expect_true(browser_wait(br, "window.__giottolens && document.querySelector('[data-panel=workflow] .wf-space-sel').textContent === '2 selected'"))
+    pump_until(function() FALSE, 1)
+    key("v", meta = TRUE)
+    expect_true(pump_until(function() identical(ch$detached()$id,
+        c("umap", "nn_network", "umap_2", "nn_network_2")), 10))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-loose').length === 2", sp), 30))
+    expect_true(browser_wait(br, sprintf("JSON.stringify([...document.querySelectorAll('%s .wf-step.wf-selected')].map(e => e.dataset.step)) === '[\"umap_2\",\"nn_network_2\"]'", sp)))
+    # A step of a group dropped in a gap is attached there
+    expect_true(drag("umap", "(() => { const g = gaps[1].getBoundingClientRect(); return [g.left + g.width / 2, g.top + g.height / 2]; })()"))
+    expect_true(pump_until(function() identical(ch$steps()$id, c("pca", "umap")), 10))
+    # Delete removes the selection
+    key("Delete")
+    expect_true(pump_until(function() identical(ch$detached()$id, "nn_network"), 10))
+    expect_length(br$errors(), 0L)
+})
 
 test_that("steps read saved selections: subset, compare, keyed by their rules", {
     fx <- lens_analysis_fixture()

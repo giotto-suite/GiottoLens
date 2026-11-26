@@ -2067,14 +2067,26 @@ LensViewer <- R6::R6Class("LensViewer",
             one <- function(x) if (is.character(x) && length(x) == 1L) x else
                 stop("[LensViewer] ", type, ": expected one string", call. = FALSE)
             pos <- function(x) if (is.numeric(x) && length(x) == 1L) as.integer(x)
+            many <- function(x) if (is.null(x) || (is.list(x) && !length(x))) character()
+                else if (is.character(x) || (is.list(x) && all(vapply(x, is.character, NA))))
+                    as.character(unlist(x))
+                else stop("[LensViewer] ", type, ": expected strings", call. = FALSE)
             if (!identical(type, "workflow_open") && !ch$ready())
                 stop("[LensViewer] the workflow is still being set up", call. = FALSE)
             switch(type,
                 workflow_open = ch$open(),
-                workflow_add = if (!is.null(dat$template)) ch$add_template(one(dat$template), at = pos(dat$at))
-                    else ch$add(one(dat$step), at = pos(dat$at)),
+                workflow_add = {
+                    grp <- if (!is.null(dat$group)) one(dat$group)
+                    if (!is.null(dat$template)) ch$add_template(one(dat$template), at = pos(dat$at), group = grp)
+                    else ch$add(one(dat$step), at = pos(dat$at), group = grp)
+                },
                 workflow_move = ch$move(one(dat$id), pos(dat$to)),
-                workflow_remove = ch$remove(one(dat$id)),
+                workflow_remove = for (id in many(dat$ids %||% dat$id)) ch$remove(id),
+                workflow_detach = ch$detach(many(dat$ids), group = one(dat$group)),
+                workflow_attach = ch$attach(many(dat$ids), at = pos(dat$at)),
+                workflow_copy = ch$copy(many(dat$ids), many(dat$nodes)),
+                workflow_paste = ch$paste(group = if (!is.null(dat$group)) one(dat$group),
+                    rename = lapply(dat$rename %||% list(), one)),
                 workflow_set = do.call(ch$set, c(list(one(dat$id)),
                     stats::setNames(list(dat$value), one(dat$param)))),
                 workflow_op_add = ch$add_operation(one(dat$id), one(dat$op), at = pos(dat$at)),
@@ -3583,7 +3595,8 @@ LensViewer <- R6::R6Class("LensViewer",
                         workflow_op_add = , workflow_op_move = , workflow_op_remove = ,
                         workflow_op_set = , workflow_node_add = , workflow_node_set = ,
                         workflow_node_rename = , workflow_node_remove = , workflow_connect = ,
-                        workflow_disconnect = , workflow_override = , workflow_run = , workflow_cancel =
+                        workflow_disconnect = , workflow_override = , workflow_run = , workflow_cancel = ,
+                        workflow_detach = , workflow_attach = , workflow_copy = , workflow_paste =
                             priv$workflow_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear)

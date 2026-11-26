@@ -858,28 +858,33 @@
         },
 
         # Add step `step` at position `at` (default: the end) with parameter
-        # values `params`; returns its id in the workflow
-        add = function(step, at = NULL, params = list()) {
+        # values `params`, or with `group` to the end of that detached group
+        # (made if new); returns its id in the workflow
+        add = function(step, at = NULL, params = list(), group = NULL) {
             private$init()
             if (!step %in% names(private$lib))
                 stop("[LensWorkflow] no step '", step, "'; steps: ",
                     paste(names(private$lib), collapse = ", "), call. = FALSE)
-            ids <- names(private$spine)
-            id <- step
-            n <- 1L
-            while (id %in% ids) id <- paste0(step, "_", n <- n + 1L)
+            id <- private$new_id(step)
             inst <- list(id = id, step = step, values = private$defaults(private$lib[[step]]))
-            at <- min(max(as.integer(at %||% (length(ids) + 1L)), 1L), length(ids) + 1L)
-            new <- append(private$spine, list(inst), after = at - 1L)
-            names(new)[[at]] <- id
-            private$spine <- new
+            if (!is.null(group)) {
+                private$check_group(group, new = FALSE)
+                private$loose[[id]] <- c(inst, list(group = group))
+            } else {
+                n <- length(private$spine)
+                at <- min(max(as.integer(at %||% (n + 1L)), 1L), n + 1L)
+                new <- append(private$spine, list(inst), after = at - 1L)
+                names(new)[[at]] <- id
+                private$spine <- new
+            }
             if (length(params)) do.call(self$set, c(list(id), params))
             private$notify()
             invisible(id)
         },
 
-        # Add the steps of template `template`; returns their ids
-        add_template = function(template, at = NULL) {
+        # Add the steps of template `template` (or with `group`, as a detached
+        # group); returns their ids
+        add_template = function(template, at = NULL, group = NULL) {
             ps <- .step_templates()[[template]]
             if (is.null(ps)) stop("[LensWorkflow] no template '", template, "'; templates: ",
                 paste(names(.step_templates()), collapse = ", "), call. = FALSE)
@@ -887,7 +892,8 @@
             ids <- character()
             for (k in seq_along(ps$steps)) {
                 cd <- ps$steps[[k]]
-                id <- self$add(cd$step, at = at + k - 1L, params = cd$params %||% list())
+                id <- self$add(cd$step, at = at + k - 1L, params = cd$params %||% list(),
+                    group = group)
                 for (st in cd$operations) self$add_operation(id, st$op, params = st$params %||% list())
                 ids <- c(ids, id)
             }
@@ -906,12 +912,107 @@
         },
 
         remove = function(id) {
-            private$index(id)
-            private$spine[[id]] <- NULL
+            private[[private$home(id)]][[id]] <- NULL
             private$wire_list <- Filter(function(w) !identical(w$step, id), private$wire_list)
             for (k in c("results", "held", "errors", "undeclared")) private[[k]][[id]] <- NULL
             private$notify()
             invisible(self)
+        },
+
+        # Take steps `ids` off the spine (or out of their detached groups) into
+        # detached group `group` (default group_1, group_2, ...), in workflow
+        # order. A detached step keeps its values and wires but does not run,
+        # key or export until attached. Returns the group
+        detach = function(ids, group = NULL) {
+            ids <- private$in_order(ids)
+            group <- group %||% private$new_group()
+            private$check_group(group, new = TRUE)
+            insts <- lapply(ids, private$get)
+            private$spine <- private$spine[setdiff(names(private$spine), ids)]
+            private$loose <- private$loose[setdiff(names(private$loose), ids)]
+            for (inst in insts) private$loose[[inst$id]] <- c(inst[c("id", "step", "values")],
+                list(group = group))
+            private$notify()
+            invisible(group)
+        },
+
+        # Put steps `ids`, from the spine or detached groups, into the spine
+        # before the step now at position `at` (default: the end), in workflow
+        # order
+        attach = function(ids, at = NULL) {
+            ids <- private$in_order(ids)
+            sp <- names(private$spine)
+            at <- min(max(as.integer(at %||% (length(sp) + 1L)), 1L), length(sp) + 1L)
+            # The first step at or below `at` that stays where it is
+            before <- setdiff(sp[seq_along(sp) >= at], ids)[1L]
+            insts <- stats::setNames(lapply(ids, function(id) private$get(id)[c("id", "step", "values")]), ids)
+            private$loose <- private$loose[setdiff(names(private$loose), ids)]
+            rest <- private$spine[setdiff(sp, ids)]
+            k <- if (is.na(before)) length(rest) else match(before, names(rest)) - 1L
+            private$spine <- append(rest, insts, after = k)
+            private$notify()
+            invisible(self)
+        },
+
+        # The detached steps: group, id, step, label, in order
+        detached = function() {
+            ls <- unname(private$loose)
+            data.frame(group = vapply(ls, `[[`, "", "group"), id = vapply(ls, `[[`, "", "id"),
+                step = vapply(ls, `[[`, "", "step"),
+                label = vapply(ls, function(e) private$lib[[e$step]]$label, ""))
+        },
+
+        # Copy steps `ids` and value nodes `nodes`, as they are now, for
+        # `$paste()`: the steps' values, and their wires
+        copy = function(ids = character(), nodes = character()) {
+            ids <- private$in_order(ids)
+            for (nm in nodes) private$node(nm)
+            if (!length(ids) && !length(nodes))
+                stop("[LensWorkflow] nothing to copy", call. = FALSE)
+            private$clip <- list(steps = lapply(ids, function(id) private$get(id)[c("id", "step", "values")]),
+                nodes = unname(private$value_nodes[nodes]),
+                wires = Filter(function(w) w$step %in% ids, private$wire_list))
+            private$notify()
+            invisible(self)
+        },
+
+        # Paste what `$copy()` took: the steps as a new detached group `group`
+        # (default group_1, ...), the nodes under new names (`rename`: old name
+        # = new, else <name>_2, ...). Wires among the copies join the copies;
+        # wires from a node not copied still come from it. Returns the group
+        paste = function(group = NULL, rename = list()) {
+            cl <- private$clip
+            if (is.null(cl)) stop("[LensWorkflow] nothing copied", call. = FALSE)
+            renamed <- character()
+            for (nd in cl$nodes) {
+                to <- rename[[nd$name]] %||% {
+                    n <- 1L
+                    while ((to <- paste0(nd$name, "_", n <- n + 1L)) %in% names(private$value_nodes)) NULL
+                    to
+                }
+                private$check_node_name(to)
+                private$value_nodes[[to]] <- c(list(name = to), nd[c("type", "value")])
+                renamed[[nd$name]] <- to
+            }
+            ids <- character()
+            if (length(cl$steps)) {
+                group <- group %||% private$new_group()
+                private$check_group(group, new = TRUE)
+                for (inst in cl$steps) {
+                    id <- private$new_id(inst$step)
+                    ids[[inst$id]] <- id
+                    private$loose[[id]] <- list(id = id, step = inst$step, values = inst$values,
+                        group = group)
+                }
+            } else group <- NULL
+            for (w in cl$wires) {
+                node <- if (w$node %in% names(renamed)) renamed[[w$node]] else w$node
+                if (is.null(private$value_nodes[[node]])) next
+                private$wire_list[[length(private$wire_list) + 1L]] <- list(node = node,
+                    step = ids[[w$step]], param = w$param, override = w$override)
+            }
+            private$notify()
+            invisible(group)
         },
 
         # The operations that can go in an operations parameter: id, label, brief
@@ -926,7 +1027,8 @@
             if (!op %in% par$accepts)
                 stop("[LensWorkflow] step '", id, "' takes ", paste(par$accepts, collapse = ", "),
                     ", not '", op, "'", call. = FALSE)
-            ops <- private$spine[[id]]$values[[par$id]] %||% list()
+            h <- private$home(id)
+            ops <- private[[h]][[id]]$values[[par$id]] %||% list()
             ids <- vapply(ops, `[[`, "", "id")
             sid <- op
             n <- 1L
@@ -934,7 +1036,7 @@
             vals <- private$defaults(private$ops[[op]])
             at <- min(max(as.integer(at %||% (length(ops) + 1L)), 1L), length(ops) + 1L)
             ops <- append(ops, list(list(id = sid, op = op, values = vals)), after = at - 1L)
-            private$spine[[id]]$values[[par$id]] <- ops
+            private[[h]][[id]]$values[[par$id]] <- ops
             if (length(params)) do.call(self$set_operation, c(list(id, sid), params))
             private$notify()
             invisible(sid)
@@ -943,10 +1045,11 @@
         # Move operation `op` of step `id` to position `to`
         move_operation = function(id, op, to) {
             par <- private$ops_par(id)
-            ops <- private$spine[[id]]$values[[par$id]]
+            h <- private$home(id)
+            ops <- private[[h]][[id]]$values[[par$id]]
             i <- private$op_index(id, op)
             to <- min(max(as.integer(to), 1L), length(ops))
-            private$spine[[id]]$values[[par$id]] <- ops[append(seq_along(ops)[-i], i,
+            private[[h]][[id]]$values[[par$id]] <- ops[append(seq_along(ops)[-i], i,
                 after = to - 1L)]
             private$notify()
             invisible(self)
@@ -955,7 +1058,8 @@
         remove_operation = function(id, op) {
             par <- private$ops_par(id)
             i <- private$op_index(id, op)
-            private$spine[[id]]$values[[par$id]] <- private$spine[[id]]$values[[par$id]][-i]
+            h <- private$home(id)
+            private[[h]][[id]]$values[[par$id]] <- private[[h]][[id]]$values[[par$id]][-i]
             private$notify()
             invisible(self)
         },
@@ -964,7 +1068,8 @@
         set_operation = function(id, op, ...) {
             par <- private$ops_par(id)
             i <- private$op_index(id, op)
-            st <- private$spine[[id]]$values[[par$id]][[i]]
+            h <- private$home(id)
+            st <- private[[h]][[id]]$values[[par$id]][[i]]
             vals <- list(...)
             for (f in names(vals)) {
                 q <- Find(function(x) identical(x$id, f), private$ops[[st$op]]$params)
@@ -974,16 +1079,16 @@
                     error = function(e) stop("[LensWorkflow] ", id, "/", op, "$", f, ": ",
                         conditionMessage(e), call. = FALSE))
             }
-            private$spine[[id]]$values[[par$id]][[i]] <- st
+            private[[h]][[id]]$values[[par$id]][[i]] <- st
             private$notify()
             invisible(self)
         },
 
         # Set parameter values of step `id`, by parameter id
         set = function(id, ...) {
-            private$index(id)
+            h <- private$home(id)
             vals <- list(...)
-            step <- private$lib[[private$spine[[id]]$step]]
+            step <- private$lib[[private[[h]][[id]]$step]]
             for (pid in names(vals)) {
                 par <- Find(function(q) identical(q$id, pid), step$params)
                 if (is.null(par)) stop("[LensWorkflow] step '", id, "' has no parameter '", pid,
@@ -998,7 +1103,7 @@
                             call. = FALSE)
                 } else tryCatch(.param_key(par, v, private$info$disk), error = function(e)
                     stop("[LensWorkflow] ", id, "$", pid, ": ", conditionMessage(e), call. = FALSE))
-                private$spine[[id]]$values[[pid]] <- key
+                private[[h]][[id]]$values[[pid]] <- key
                 w <- private$wire_at(id, pid)
                 if (!is.na(w)) private$wire_list[[w]]$override <- TRUE
             }
@@ -1068,7 +1173,7 @@
                     " takes a ", par$type, call. = FALSE)
             if (is.null(nd$type)) private$value_nodes[[node]]$type <- par$type
             if (is.null(nd$value)) private$value_nodes[[node]]$value <-
-                .param_r(par, private$spine[[id]]$values[[param]])
+                .param_r(par, private$get(id)$values[[param]])
             w <- private$wire_at(id, param)
             wire <- list(node = node, step = id, param = param, override = FALSE)
             if (is.na(w)) private$wire_list[[length(private$wire_list) + 1L]] <- wire
@@ -1236,25 +1341,20 @@
             }
             item_list <- function(av) unname(lapply(av, function(it)
                 list(kind = it$kind, name = it$name, by = it$by %||% "")))
-            steps <- unname(lapply(names(pl), function(id) {
-                e <- pl[[id]]
+            op_offered <- lapply(private$ops, function(sb) private$offered(sb$methods))
+            step_out <- function(id, e, st) {
                 step <- private$lib[[e$step]]
-                st <- private$status_of(id, pl)
-                if (identical(private$running$id, id) && identical(private$running$key, e$key))
-                    st <- list(status = "running", message = "",
-                        elapsed = as.numeric(difftime(Sys.time(), private$running$t0,
-                            units = "secs")))
+                inst <- private$get(id)
                 r <- private$results[[id]]
-                res <- if (identical(r$key, e$key)) r$res
+                res <- if (!is.null(e$key) && identical(r$key, e$key)) r$res
                 tabs <- Filter(Negate(is.null), lapply(setdiff(names(res), "meta"), function(k)
                     if (is.data.frame(res[[k]])) .analysis_table(res[[k]], k, k)))
                 fx <- .kind_effects(step$kind)
                 cols <- private$step_columns(id, res)
-                op_offered <- lapply(private$ops, function(sb) private$offered(sb$methods))
                 list(id = id, step = e$step, label = step$label, fun = step$fun,
                     kind = step$kind, object = step$object, declared = e$declared,
                     method = if (!is.null(step$methods)) {
-                        m <- step$methods$list[[private$spine[[id]]$values$method]]
+                        m <- step$methods$list[[inst$values$method]]
                         m$label %||% m$id
                     },
                     columns = as.list(cols), offer = fx$offer && length(cols) > 0L,
@@ -1265,14 +1365,34 @@
                     needs = lapply(e$needs, function(n) list(kind = n$kind, name = n$name,
                         below = n$below)),
                     params = lapply(step$params, function(par) .step_param_schema(par,
-                        private$spine[[id]]$values[[par$id]], e$avail, disk, private$ops,
+                        inst$values[[par$id]], e$avail, disk, private$ops,
                         offered = if (identical(par$type, "operations")) op_offered
                             else if (!is.null(step$methods)) private$offered(step$methods),
                         wire = wire_of(id, par$id), selections = sel_names)),
                     tables = unname(tabs))
+            }
+            steps <- unname(lapply(names(pl), function(id) {
+                e <- pl[[id]]
+                st <- private$status_of(id, pl)
+                if (identical(private$running$id, id) && identical(private$running$key, e$key))
+                    st <- list(status = "running", message = "",
+                        elapsed = as.numeric(difftime(Sys.time(), private$running$t0,
+                            units = "secs")))
+                step_out(id, e, st)
             }))
+            # Detached steps, by group: their menus offer what the spine's end has
+            loose <- lapply(private$groups(), function(g) {
+                ids <- names(Filter(function(x) identical(x$group, g), private$loose))
+                list(group = g, steps = unname(lapply(ids, function(id) {
+                    step <- private$lib[[private$loose[[id]]$step]]
+                    step_out(id, list(step = step$id, declared = is.function(step$reads),
+                        avail = private$avail_end, from = character(), needs = list()),
+                        list(status = "detached", message = ""))
+                })))
+            })
             gaps <- c(lapply(pl, function(e) item_list(e$avail)), list(item_list(private$avail_end)))
-            list(ready = TRUE, steps = steps, gaps = unname(gaps), busy = self$busy(),
+            list(ready = TRUE, steps = steps, loose = loose, clip = private$clip_size(),
+                gaps = unname(gaps), busy = self$busy(),
                 inputs = lapply(private$inputs_of(pl), function(x)
                     c(x[c("kind", "name", "filled")], list(used_by = as.list(x$used_by)))),
                 disk = disk, library = lib(disk), templates = templates, ops = ops,
@@ -1353,6 +1473,8 @@
                 cat(sprintf("  %d. %s%s [%s]%s\n", i, if (d$object[[i]]) "" else "  ↳ ",
                     d$label[[i]], d$status[[i]],
                     if (nzchar(d$message[[i]])) paste0(" ", d$message[[i]]) else ""))
+            if (length(private$loose)) cat(" ", length(private$loose), "detached in",
+                length(private$groups()), "groups\n")
             invisible(self)
         }
     ),
@@ -1362,7 +1484,9 @@
         lib = NULL,
         ops = NULL,              # operations (.operation_library())
         info = NULL,             # .cw_init(): items of the base object, disk
-        spine = list(),             # by id: list(id, step, values (keys by parameter))
+        spine = list(),          # by id: list(id, step, values (keys by parameter))
+        loose = list(),          # detached steps by id: as spine's, and group; in order
+        clip = NULL,             # what $copy() took: list(steps, nodes, wires)
         selections = NULL,       # function() of the viewer's saved selections, by name:
                                  # list(key (its rules), cells = function() its cell IDs)
         value_nodes = list(),    # value nodes by name: list(name, type, value (R))
@@ -1391,7 +1515,7 @@
             m <- res$meta
             if (!is.data.frame(m) || !"cell_ID" %in% names(m)) return(NULL)
             m$cell_ID <- as.character(m$cell_ID)
-            kind <- private$lib[[private$spine[[id]]$step]]$kind
+            kind <- private$lib[[private$get(id)$step]]$kind
             if (.kind_effects(kind)$prefix) {
                 k <- names(m) != "cell_ID"
                 names(m)[k] <- paste0(id, "_", names(m)[k])
@@ -1405,14 +1529,13 @@
 
         # The operations parameter of step `id`
         ops_par = function(id) {
-            private$index(id)
             par <- Find(function(q) identical(q$type, "operations"),
-                private$lib[[private$spine[[id]]$step]]$params)
+                private$lib[[private$get(id)$step]]$params)
             if (is.null(par)) stop("[LensWorkflow] step '", id, "' has no operations", call. = FALSE)
             par
         },
         op_index = function(id, op) {
-            ops <- private$spine[[id]]$values[[private$ops_par(id)$id]]
+            ops <- private$get(id)$values[[private$ops_par(id)$id]]
             i <- match(op, vapply(ops, `[[`, "", "id"))
             if (is.na(i)) stop("[LensWorkflow] step '", id, "' has no operation '", op, "'",
                 call. = FALSE)
@@ -1453,9 +1576,49 @@
 
         index = function(id) {
             i <- match(id, names(private$spine))
+            if (is.na(i) && id %in% names(private$loose))
+                stop("[LensWorkflow] step '", id, "' is detached; attach it to the spine first",
+                    call. = FALSE)
             if (is.na(i)) stop("[LensWorkflow] no step '", id, "' in the workflow; steps: ",
                 paste(names(private$spine), collapse = ", "), call. = FALSE)
             i
+        },
+
+        # Which list holds step `id`: "spine" or "loose" (detached)
+        home = function(id) {
+            if (!is.character(id) || length(id) != 1L) stop("[LensWorkflow] a step id is one string",
+                call. = FALSE)
+            if (id %in% names(private$spine)) return("spine")
+            if (id %in% names(private$loose)) return("loose")
+            stop("[LensWorkflow] no step '", id, "' in the workflow; steps: ",
+                paste(c(names(private$spine), names(private$loose)), collapse = ", "), call. = FALSE)
+        },
+        get = function(id) private[[private$home(id)]][[id]],
+        # Steps `ids` in workflow order: the spine's, then the detached ones
+        in_order = function(ids) {
+            ids <- unique(as.character(unlist(ids)))
+            for (id in ids) private$home(id)
+            intersect(c(names(private$spine), names(private$loose)), ids)
+        },
+        new_id = function(step) {
+            taken <- c(names(private$spine), names(private$loose))
+            id <- step
+            n <- 1L
+            while (id %in% taken) id <- paste0(step, "_", n <- n + 1L)
+            id
+        },
+        clip_size = function() length(private$clip$steps) + length(private$clip$nodes),
+        groups = function() unique(vapply(unname(private$loose), `[[`, "", "group")),
+        new_group = function() {
+            n <- 1L
+            while ((g <- paste0("group_", n)) %in% private$groups()) n <- n + 1L
+            g
+        },
+        check_group = function(group, new) {
+            if (!is.character(group) || length(group) != 1L || !nzchar(group))
+                stop("[LensWorkflow] a group is named by one string", call. = FALSE)
+            if (new && group %in% private$groups())
+                stop("[LensWorkflow] there is a group '", group, "' already", call. = FALSE)
         },
 
         # Per step, in order: its parameters' R values, filled code, key,
@@ -1679,8 +1842,7 @@
                 call. = FALSE)),
         # Parameter `param` of step `id`, which must take a wire
         port = function(id, param) {
-            private$index(id)
-            step <- private$lib[[private$spine[[id]]$step]]
+            step <- private$lib[[private$get(id)$step]]
             par <- Find(function(q) identical(q$id, param), step$params)
             if (is.null(par)) stop("[LensWorkflow] step '", id, "' has no parameter '", param, "'",
                 call. = FALSE)
