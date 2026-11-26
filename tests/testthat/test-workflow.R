@@ -892,8 +892,15 @@ test_that("in the workflow editor steps are selected, detached together, attache
     v$set_module("workflow")
     sp <- "[data-panel=workflow] .wf-space"
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 3", sp), 30))
-    shift <- function(id) br$js(sprintf("document.querySelector('%s .wf-step[data-step=%s] .wf-hd .an-step-label')
-        .dispatchEvent(new MouseEvent('click', { shiftKey: true, bubbles: true, cancelable: true }))", sp, id))
+    click <- function(id, mod = "shiftKey") br$js(sprintf("document.querySelector('%s .wf-step[data-step=%s] .wf-hd .an-step-label')
+        .dispatchEvent(new MouseEvent('click', { %s: true, bubbles: true, cancelable: true }))", sp, id, mod))
+    # Copy, cut and paste as an IDE's viewer pane sends them: clipboard events
+    clipboard <- function(type) br$js(sprintf("(() => {
+        const host = document.querySelector('%s');
+        const b = host.getBoundingClientRect();
+        host.dispatchEvent(new PointerEvent('pointermove', { clientX: b.left + b.width - 300, clientY: b.top + 500, bubbles: true }));
+        document.body.dispatchEvent(new ClipboardEvent('%s', { bubbles: true, cancelable: true }));
+      })()", sp, type))
     selected <- function() br$js(sprintf("[...document.querySelectorAll('%s .wf-step.wf-selected')].map(e => e.dataset.step)", sp))
     key <- function(k, meta = FALSE) br$js(sprintf("(() => {
         const host = document.querySelector('%s');
@@ -920,14 +927,31 @@ test_that("in the workflow editor steps are selected, detached together, attache
         })));
       })()", sp, id, sp, sp, where))
 
-    # Shift-click selects, and does not open the step; a click on the background clears
-    shift("umap")
-    shift("nn_network")
+    # A marquee over the steps selects those it touches: with the select tool,
+    # or Shift with the pan tool
+    box <- function(from, to, shift = FALSE) br$js(sprintf("(() => {
+        const host = document.querySelector('%s');
+        const r = id => document.querySelector('%s .wf-step[data-step=' + id + ']').getBoundingClientRect();
+        const a = r('%s'), b = r('%s');
+        const o = (x, y) => ({ clientX: x, clientY: y, button: 0, shiftKey: %s, bubbles: true, cancelable: true });
+        host.dispatchEvent(new PointerEvent('pointerdown', o(a.left - 30, a.top + 4)));
+        window.dispatchEvent(new PointerEvent('pointermove', o(a.left + 40, b.top + 4)));
+        window.dispatchEvent(new PointerEvent('pointerup', o(a.left + 40, b.top + 4)));
+      })()", sp, sp, from, to, tolower(shift)))
+    box("umap", "nn_network", shift = TRUE)
+    expect_identical(unlist(selected()), c("umap", "nn_network"))
+    br$js(sprintf("document.querySelector('%s .wf-space-tool[data-tool=select]').click()", sp))
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().workflowSpace?.tool === 'select'"))
+    box("pca", "umap")
+    expect_identical(unlist(selected()), c("pca", "umap"))
+    # Shift-click selects the run from the last one clicked, and does not open
+    # the step; Cmd-click adds or takes out one
+    click("umap", "metaKey")
+    expect_identical(unlist(selected()), "pca")
+    click("umap", "metaKey")
+    click("nn_network")
     expect_identical(unlist(selected()), c("umap", "nn_network"))
     expect_true(br$js(sprintf("document.querySelector('%s .wf-step[data-step=umap]').classList.contains('an-collapsed')", sp)))
-    shift("umap")
-    expect_identical(unlist(selected()), "nn_network")
-    shift("umap")
     # A selected step dragged away from the spine takes the others: one group
     expect_true(drag("umap", "[host.right - 300, host.top + 300]"))
     expect_true(pump_until(function() identical(ch$detached()$id, c("umap", "nn_network")), 10))
@@ -935,10 +959,12 @@ test_that("in the workflow editor steps are selected, detached together, attache
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-loose .wf-step.wf-selected').length === 2", sp), 30))
 
     # Copied and pasted at the pointer: a new group, which is the selection now
-    key("c", meta = TRUE)
-    expect_true(browser_wait(br, "window.__giottolens && document.querySelector('[data-panel=workflow] .wf-space-sel').textContent === '2 selected'"))
-    pump_until(function() FALSE, 1)
-    key("v", meta = TRUE)
+    expect_true(browser_wait(br, "document.querySelector('[data-panel=workflow] .wf-space-sel').textContent === '2 selected'"))
+    clipboard("copy")
+    wp <- get("private", ch$.__enclos_env__)
+    expect_true(pump_until(function() length(wp$clip$steps) == 2L, 10))
+    pump_until(function() FALSE, 0.5)
+    clipboard("paste")
     expect_true(pump_until(function() identical(ch$detached()$id,
         c("umap", "nn_network", "umap_2", "nn_network_2")), 10))
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-loose').length === 2", sp), 30))

@@ -496,6 +496,10 @@
     .wf-step.wf-selected, .wf-vnode.wf-selected { box-shadow: 0 0 0 2px var(--accent); }
     .wf-space-sel { margin-left: 6px; color: var(--accent); cursor: help; }
     .wf-dragging .wf-space.wf-drop-apart { background-color: var(--bg-1); }
+    .wf-space.wf-tool-select { cursor: crosshair; }
+    .wf-space-tools { display: inline-flex; gap: 1px; margin-left: 4px; }
+    .wf-marquee { position: absolute; z-index: 2; pointer-events: none; border: 1px dashed var(--accent);
+      background: var(--accent-bg); opacity: 0.6; }
     .an-tabs { display: flex; gap: 2px; margin-bottom: 6px; border-bottom: 1px solid var(--bg-2); }
     .an-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 8px 4px;
       background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-2); font-size: 11px; cursor: pointer; }

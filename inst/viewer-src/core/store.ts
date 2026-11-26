@@ -39,10 +39,12 @@ export type Combine = 'or' | 'and';
 export type WorkflowLayout = 'full' | 'compact' | 'symbols';
 // The workflow editor (panels/workflow-editor.ts): its camera (screen = world * k +
 // [x, y]), where the spine, the value nodes and the detached groups are, in
-// world px, and whether overridden wires are hidden
+// world px, whether overridden wires are hidden, and the tool a drag on the
+// background uses
 export interface WorkflowSpace {
   x: number; y: number; k: number; spine: [number, number];
   nodes?: Record<string, [number, number]>; groups?: Record<string, [number, number]>; hide?: boolean;
+  tool?: 'pan' | 'select';
 }
 
 export interface Annotation {

@@ -21,12 +21,16 @@
 // Steps dragged off the spine and dropped away from its gaps are detached
 // (workflow.ts): each drop makes a group beside it, moved by its head, whose
 // steps keep their settings and wires but do not run. A step of the library
-// dropped there starts a group. Shift-click selects steps (their headers),
-// value nodes and groups (their heads); a drag of one selected step takes the
-// selected steps, a drag of a selected node or group the selected nodes and
-// groups. Copy, cut and paste (Cmd/Ctrl C, X, V) go through R ($copy(),
+// dropped there starts a group. A marquee on the background selects the steps
+// and nodes it touches (the select tool, or Shift with the pan tool); on step
+// headers Shift-click selects the run from the last one clicked, Cmd/Ctrl-click
+// adds or takes out one, as on node and group heads. A drag of one selected
+// step takes the selected steps, a drag of a selected node or group the
+// selected nodes and groups. Copy, cut and paste go through R ($copy(),
 // $paste()), which pastes the steps as a new group at the pointer and the
-// nodes beside it under new names; Delete removes the selection.
+// nodes beside it under new names; Delete removes the selection. They are
+// taken from the clipboard events as well as the keys: in an IDE's viewer pane
+// (Electron) the menu's shortcuts take Cmd+C, X and V before the page sees them.
 import { createIcons, icons } from 'lucide';
 import { store, actions } from '../core/store.ts';
 import type { WorkflowSpace } from '../core/store.ts';
@@ -71,6 +75,8 @@ let pointer: [number, number] | null = null;   // the pointer over the space, in
 // each node were from the top left of it all, in world px
 let clipLayout: { steps: [number, number]; nodes: Record<string, [number, number]> } | null = null;
 let pendingPaste: { group: string; nodes: string[] } | null = null;
+let anchorStep: string | null = null;     // where a Shift-click's run starts
+let keyAt = 0;                            // when a key copied, cut or pasted: its clipboard event is not again
 const fresh = new Set<string>();          // groups placed here that R has not sent yet
 
 const el = (tag: string, className = '', text = '') =>
@@ -98,10 +104,12 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   host.addEventListener('pointermove', e => { pointer = [e.clientX, e.clientY]; });
   // Before the page's own keys (ui/input.js: Delete removes an annotation)
   window.addEventListener('keydown', onKey, true);
+  for (const t of ['copy', 'cut', 'paste']) document.addEventListener(t, onClipboard as EventListener);
   const saved = store.getState().workflowSpace;
   cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups } }
     : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {}, groups: {} };
   host.classList.toggle('wf-hide-over', !!cam.hide);
+  host.classList.toggle('wf-tool-select', cam.tool === 'select');
   // Fitted once laid out, when no camera was saved
   fitWanted = !saved;
   sized = new ResizeObserver(() => { if (fitWanted && host?.clientWidth) { fitWanted = false; fit(); } });
@@ -113,6 +121,7 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
     destroy() {
       save(true);
       window.removeEventListener('keydown', onKey, true);
+      for (const t of ['copy', 'cut', 'paste']) document.removeEventListener(t, onClipboard as EventListener);
       host?.remove();
       resize?.disconnect();
       sized?.disconnect();
@@ -211,11 +220,25 @@ function renderBar(): void {
   };
   zoomLabel = el('span', 'wf-space-zoom');
   selLabel = el('span', 'wf-space-sel');
-  selLabel.title = 'shift-click step headers, values and groups to select them; drag one to move them all.\n' +
+  selLabel.title = 'drag a box, or Shift-click a run of step headers (Cmd/Ctrl-click one), to select; drag one to move them all.\n' +
     'Cmd/Ctrl+C copy, Cmd/Ctrl+X cut, Cmd/Ctrl+V paste at the pointer, Delete remove, Escape clear';
+  const tool = (t: 'pan' | 'select', ic: string, title: string) => {
+    const b = btn(ic, title, () => {
+      cam.tool = t;
+      host?.classList.toggle('wf-tool-select', t === 'select');
+      save();
+      renderBar();
+      createIcons({ icons, root: host! });
+    }, 'wf-space-tool' + ((cam.tool ?? 'pan') === t ? ' active' : ''));
+    b.dataset.tool = t;
+    return b;
+  };
+  const tools = el('span', 'wf-space-tools');
+  tools.append(tool('pan', 'hand', 'pan: drag the background to move around (Shift-drag selects)'),
+    tool('select', 'square-dashed-mouse-pointer', 'select: drag a box over steps and values to select them'));
   bar.replaceChildren(
     el('span', 'wf-space-title', 'workflow editor'), runAllButton(true), stopButton(), libSearch(),
-    selLabel, el('span', 'wf-space-fill'),
+    tools, selLabel, el('span', 'wf-space-fill'),
     btn('minus', 'zoom out', () => zoomBy(1 / 1.25)), zoomLabel, btn('plus', 'zoom in', () => zoomBy(1.25)),
     btn('scan', 'fit the workflow in view', fit, 'wf-space-fit'),
     btn(cam.hide ? 'eye-off' : 'eye', cam.hide ? 'show overridden wires' : 'hide overridden wires', () => {
@@ -277,13 +300,15 @@ function fit(): void {
   save();
 }
 
-// A drag on the background pans, as does the middle button anywhere; a click
-// on the background clears the selection
+// A drag on the background pans, as does the middle button anywhere; with the
+// select tool, or Shift, it draws a marquee. A click on the background clears
+// the selection
 function bindPan(h: HTMLElement): void {
   h.addEventListener('pointerdown', e => {
     const t = e.target as HTMLElement;
     if (!(e.button === 1 || (e.button === 0 && (t === host || t === world)))) return;
     e.preventDefault();
+    if (e.button === 0 && (cam.tool === 'select' || e.shiftKey)) { marquee(e); return; }
     h.setPointerCapture(e.pointerId);
     h.classList.add('wf-panning');
     const x0 = e.clientX - cam.x;
@@ -494,6 +519,53 @@ function placeGroups(groups: HTMLElement[]): void {
 
 // ── Selection, copy and paste ───────────────────────────────────────────────
 
+// A box dragged from `e`: the steps and nodes it touches are selected, added to
+// the selection with Shift
+function marquee(e: PointerEvent): void {
+  if (!host) return;
+  const r = host.getBoundingClientRect();
+  const box = el('div', 'wf-marquee');
+  host.append(box);
+  const base = e.shiftKey ? [...selected] : [];
+  const x0 = e.clientX;
+  const y0 = e.clientY;
+  let moved = false;
+  const hits = (m: PointerEvent): string[] => {
+    const [l, rt] = [Math.min(x0, m.clientX), Math.max(x0, m.clientX)];
+    const [t, b] = [Math.min(y0, m.clientY), Math.max(y0, m.clientY)];
+    const on = (q: Element) => {
+      const c = q.getBoundingClientRect();
+      return c.width > 0 && c.left < rt && c.right > l && c.top < b && c.bottom > t;
+    };
+    return [
+      ...[...world!.querySelectorAll<HTMLElement>('.wf-step[data-step]')].filter(on).map(q => `s:${q.dataset.step}`),
+      ...[...world!.querySelectorAll<HTMLElement>('.wf-vnode[data-node]')].filter(on).map(q => `n:${q.dataset.node}`),
+    ];
+  };
+  const move = (m: PointerEvent) => {
+    moved ||= Math.hypot(m.clientX - x0, m.clientY - y0) > 3;
+    if (!moved) return;
+    Object.assign(box.style, {
+      left: `${Math.min(x0, m.clientX) - r.left}px`, top: `${Math.min(y0, m.clientY) - r.top}px`,
+      width: `${Math.abs(m.clientX - x0)}px`, height: `${Math.abs(m.clientY - y0)}px`,
+    });
+    setSelection([...base, ...hits(m)]);
+  };
+  const up = (m: PointerEvent) => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    box.remove();
+    if (!moved) { if (!e.shiftKey) setSelection([]); return; }
+    setSelection([...base, ...hits(m)]);
+    const first = allSteps().find(id => selected.has(`s:${id}`));
+    if (first) anchorStep = first;
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
 // Every step id, the spine's then the detached ones, in order
 function allSteps(): string[] {
   const ch = workflowModel();
@@ -539,17 +611,36 @@ function keepSelected(loose: LooseGroup[]): void {
   showSelection();
 }
 
-// Shift-click on a step's header, a node's head or a group's head adds it to
-// the selection, or takes it out (before the header's own click opens it)
+// On a step's header (before its own click opens it): Shift-click selects the
+// steps from the last one clicked to it, in the same list (the spine or a
+// group); Cmd/Ctrl-click adds it or takes it out. On a node's or group's
+// head, either adds it or takes it out
 function onSelectClick(e: MouseEvent): void {
-  if (!e.shiftKey) return;
+  const toggle = e.metaKey || e.ctrlKey;
+  if (!e.shiftKey && !toggle) return;
   const t = e.target as HTMLElement;
   if (t.closest('button, input, select, textarea, .wf-port')) return;
   let keys: string[] = [];
   const step = t.closest('.wf-hd, .wf-line-hd')?.closest<HTMLElement>('.wf-step[data-step]');
   const vnode = t.closest('.wf-vnode-hd')?.closest<HTMLElement>('.wf-vnode[data-node]');
   const group = t.closest('.wf-loose-hd')?.closest<HTMLElement>('.wf-loose[data-group]');
-  if (step) keys = [`s:${step.dataset.step}`];
+  if (step && e.shiftKey && !toggle) {
+    e.preventDefault();
+    e.stopPropagation();
+    window.getSelection()?.removeAllRanges();
+    const id = step.dataset.step!;
+    const list = [...(step.closest('.wf-space-list, .wf-loose-list')
+      ?.querySelectorAll<HTMLElement>('.wf-step[data-step]') ?? [])].map(q => q.dataset.step!);
+    const a = anchorStep ? list.indexOf(anchorStep) : -1;
+    const b = list.indexOf(id);
+    if (a < 0) anchorStep = id;
+    const run = a < 0 ? [id] : list.slice(Math.min(a, b), Math.max(a, b) + 1);
+    for (const k of [...selected]) if (k.startsWith('s:')) selected.delete(k);
+    for (const x of run) selected.add(`s:${x}`);
+    showSelection();
+    return;
+  }
+  if (step) { keys = [`s:${step.dataset.step}`]; anchorStep = step.dataset.step!; }
   else if (vnode) keys = [`n:${vnode.dataset.node}`];
   else if (group) keys = (workflowModel()?.loose ?? []).find(g => g.group === group.dataset.group)
     ?.steps.map(c => `s:${c.id}`) ?? [];
@@ -573,12 +664,31 @@ function onKey(e: KeyboardEvent): void {
   if (!mod || e.altKey || e.shiftKey) return;
   if ((key === 'c' || key === 'x') && selected.size && window.getSelection()?.isCollapsed !== false) {
     done();
+    keyAt = Date.now();
     copySelected();
     if (key === 'x') removeSelected();
   } else if (key === 'v' && workflowModel()?.clip) {
     done();
+    keyAt = Date.now();
     pasteAt();
   }
+}
+
+// Copy, cut and paste as clipboard events: what an IDE's viewer pane sends
+// for its menu's shortcuts
+function onClipboard(e: ClipboardEvent): void {
+  if (!host?.isConnected || !host.offsetParent || typing(document.activeElement) || !isConnected()) return;
+  if (Date.now() - keyAt < 500) return;
+  if (e.type === 'paste') {
+    if (!workflowModel()?.clip) return;
+    e.preventDefault();
+    pasteAt();
+    return;
+  }
+  if (!selected.size || window.getSelection()?.isCollapsed === false) return;
+  e.preventDefault();
+  copySelected();
+  if (e.type === 'cut') removeSelected();
 }
 
 function removeSelected(): void {

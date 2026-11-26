@@ -227,18 +227,23 @@ Status (2026-11-25, uncommitted):
   spine node) is detached where it fell, as is a library step or template; all of one
   group's steps dropped apart move that group. Groups sit right of the spine until moved by
   their head (`workflowSpace.groups`). Wires into detached steps are dotted.
-- **Selection** (page only): shift-click a step's header, a node's head or a group's head.
-  A drag of a selected step takes the selected steps (`selectedFor()`); a drag of a selected
-  node or group moves the selected nodes and groups. A click on the background or Escape
-  clears; Delete removes.
+- **Selection** (page only), mostly runs of steps (user, 2026-11-26): a marquee on the
+  background (the bar's select tool, `workflowSpace.tool`, or Shift-drag with the pan tool);
+  Shift-click on a step header selects the run from the last one clicked in the same list,
+  Cmd/Ctrl-click adds or takes out one (also on node and group heads). A drag of a
+  selected step takes the selected steps (`selectedFor()`); a drag of a selected node or
+  group moves the selected nodes and groups. A click on the background or Escape clears;
+  Delete removes.
 - **Copy and paste** go through R: `copy(ids, nodes)` snapshots the steps' values, the nodes
   and the wires into the steps; `paste(group, rename)` makes a new group with new ids, the
   nodes under new names, wires among copies joined and from other nodes kept. Cmd/Ctrl C,
-  X, V in the editor; paste lands at the pointer, laid out as copied, and is selected.
+  X, V in the editor, also taken as `copy` / `cut` / `paste` events: Positron's viewer pane
+  (Electron) takes the shortcuts for its menu and the page gets only those. Paste lands at
+  the pointer, laid out as copied, and is selected.
 - Messages `workflow_detach`, `workflow_attach`, `workflow_copy`, `workflow_paste`;
   `workflow_remove` takes `ids`. Protocol 11.
 - Not done: dropping steps into a detached group (groups only split and join the spine),
-  a marquee selection, undo.
+  undo.
 
 ## Still open from earlier work
 
