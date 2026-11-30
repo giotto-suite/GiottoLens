@@ -32,6 +32,13 @@ test_that("a snapshot's spatial units and feature types come from its manifest",
     k <- .manifest_keys(f)
     expect_identical(k$spat_units, c("cell", "nucleus", "aggregate"))
     expect_identical(k$feat_types, c("rna", "protein"))
+    # a unit with expression leads "cell" without
+    jsonlite::write_json(list(slots = list(
+        spatial_info = list(list(keys = list(name = "cell"))),
+        spatial_locs = list(list(keys = list(spat_unit = "bin100"))),
+        expression   = list(list(keys = list(spat_unit = "bin100", feat_type = "rna"))))),
+        f, auto_unbox = TRUE)
+    expect_identical(.manifest_keys(f)$spat_units, c("bin100", "cell"))
     jsonlite::write_json(list(slots = list(
         spatial_info = list(list(keys = list(name = "z0"))))), f, auto_unbox = TRUE)
     expect_identical(.manifest_keys(f), list(spat_units = "z0", feat_types = NULL))
@@ -51,9 +58,16 @@ test_that("left-out keys come from the object: preferred, its defaults, its firs
     fx <- lens_image_fixture()
     expect_identical(.default_keys(fx$g, prefer_unit = "nope"),
         list(spat_unit = "cell", feat_type = "rna"))
-    # "cell" leads the object's active unit, as on the start page
+    # a unit with expression leads "cell" without, as on the start page
     g <- sw(GiottoClass::setGiotto(bx$mem, GiottoClass::createSpatLocsObj(
         bx$xy, spat_unit = "cell", name = "raw", verbose = FALSE), verbose = FALSE))
+    GiottoClass::instructions(g, "active_spat_unit", initialize = FALSE) <- "cell"
+    expect_identical(.default_keys(g)$spat_unit, "bin")
+    expect_identical(.default_keys(g, prefer_unit = "cell")$spat_unit, "cell")
+    # "cell" with expression leads the object's active unit
+    m <- GiottoClass::getExpression(bx$mem, spat_unit = "bin", output = "matrix")
+    g <- sw(GiottoClass::setGiotto(g, GiottoClass::createExprObj(m, spat_unit = "cell",
+        feat_type = "rna", name = "raw"), verbose = FALSE))
     GiottoClass::instructions(g, "active_spat_unit", initialize = FALSE) <- "bin"
     expect_identical(.default_keys(g)$spat_unit, "cell")
     expect_identical(.default_keys(g, prefer_unit = "bin")$spat_unit, "bin")

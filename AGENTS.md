@@ -42,7 +42,8 @@ R/
                holds from its sidecars (.object_info())
   import.R     adding a dataset to a project (adr/0034): platforms (Xenium, MERSCOPE), the
                form from Giotto's reader (.import_detect()), its values to reader arguments
-               (.import_form_args()), project checks, the R code, the job (.jw_import())
+               (.import_form_args()), project checks, the R code, the job (.jw_import());
+               the sample's name from the run's files (.import_sample(), adr/0035)
   metadata.R   prep_meta(), .write_metadata()
   bundle.R     saves (adr/0026): the working bundle's layout, listing saves (.lens_saves()),
                finding one by name (.find_save()), copying one (.copy_bundle())
@@ -83,7 +84,9 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
-              import.ts + import-model.ts (the start page's import form),
+              import.ts + import-model.ts (the start page's import form), create.ts +
+              create-model.ts (the new project form, adr/0035), platforms.ts (its technologies
+              and their icons),
               jobs.ts (the tools bar's jobs button and popover; the page's list of jobs),
               info.ts (the tools bar's info button: the snapshot shown, from its sidecars),
               preferences.ts (the tools bar's Preferences dialog)
@@ -444,11 +447,13 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   (adr/0019), and `open_save` (adr/0026); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
   (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,
-  made a GiottoDisk project). The project page's import form: `browse` (purpose `dataset`,
-  `file` or `folder`; the path picked joins private `picked`), `import_detect`, `import_code`,
-  `import_run` (answered when its job ends; adr/0034). Its paths are picked or in the detected
-  form (private `import_picked()`, `import_request()`); it imports into a project without
-  snapshots. An import's `job` messages carry `steps` and `log` (`.lens_step_tracker()` in
+  made a GiottoDisk project; not on the page since adr/0035). The import forms: `browse`
+  (purpose `dataset`, `file` or `folder`; the path picked joins private `picked`),
+  `import_name` (the sample's name and the default folder, adr/0035), `import_detect`,
+  `import_code`, `import_run` (answered when its job ends; adr/0034). Their paths are picked
+  or in the detected form (private `import_picked()`, `import_request()`); they import into a
+  project without snapshots (`project`), or into a new folder `new_project` (`name`, checked,
+  in `parent`, picked or the default folder; private `new_project_path()`). An import's `job` messages carry `steps` and `log` (`.lens_step_tracker()` in
   jobs.R, the plan from `.import_<platform>_steps()`), and `now` (R's clock) for timers. The cell table's: `cell_ids` (also refused to a page on an
   earlier load). The saved selections' `selection` (save, remove, rename, restore; compare, answered
   when its job ends, has no page control at present) is too. An ask is never queued while disconnected.

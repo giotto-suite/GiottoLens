@@ -13,6 +13,7 @@ test_that(".grid_fit recovers the spacing and rotation of a square grid", {
     for (angle in c(0, 7.5, -20, 33)) {
         g   <- square_grid(20, 8, angle, jitter = 0.5)
         fit <- .grid_fit(g$x, g$y, g$row, g$col)
+        expect_identical(fit$shape, "square")
         expect_equal(fit$size, 8, tolerance = 1e-3)
         expect_equal(fit$angle, angle, tolerance = 1e-2)
     }
@@ -24,13 +25,38 @@ test_that(".grid_fit recovers the spacing and rotation of a square grid", {
     expect_equal(.grid_fit(g$x, -g$y, g$row, g$col)$size, 2)
 })
 
-test_that(".grid_fit refuses grids that are not square", {
-    # Visium: spots on a hexagonal grid, columns of even rows even
-    g <- expand.grid(col = 0:20, row = 0:20)
+# Visium-like spots `spacing` apart on a hexagonal grid (columns of even rows
+# even, odd rows odd), turned by `angle` degrees
+hex_grid <- function(n, spacing, angle) {
+    g <- expand.grid(col = 0:(2L * n), row = 0:n)
     g <- g[(g$row + g$col) %% 2 == 0, ]
-    x <- g$col * 50
-    y <- g$row * 50 * sqrt(3)
-    expect_null(.grid_fit(x, y, g$row, g$col))
+    a <- angle * pi / 180
+    cx <- g$col * spacing / 2
+    cy <- g$row * spacing * sqrt(3) / 2
+    list(x = cx * cos(a) - cy * sin(a) + 300, y = cx * sin(a) + cy * cos(a) - 70,
+        row = g$row, col = g$col)
+}
+
+test_that(".grid_fit recovers the spacing and rotation of a hexagonal grid", {
+    for (angle in c(0, 4, -12, 25)) {
+        g   <- hex_grid(15, 100, angle)
+        fit <- .grid_fit(g$x, g$y, g$row, g$col)
+        expect_identical(fit$shape, "hex")
+        expect_equal(fit$size, 100, tolerance = 1e-6)
+        expect_equal(fit$angle, angle, tolerance = 1e-6)
+    }
+    # Turned by more than 30 degrees the hexagon looks the same as turned by less
+    g <- hex_grid(8, 10, 50)
+    expect_equal(.grid_fit(g$x, g$y, g$row, g$col)$angle, -10, tolerance = 1e-6)
+    # Flipped y (images count rows down) is still a hexagonal grid
+    g <- hex_grid(8, 10, 0)
+    expect_identical(.grid_fit(g$x, -g$y, g$row, g$col)$shape, "hex")
+    m <- .cell_mark(g$x, g$y, data.frame(row = g$row, col = g$col))
+    expect_identical(m$shape, "hex")
+    expect_equal(m$size, 10)
+})
+
+test_that(".grid_fit refuses grids that are neither square nor hexagonal", {
     # Rectangular bins
     g <- square_grid(10, 2, 0)
     expect_null(.grid_fit(g$x * 2, g$y, g$row, g$col))

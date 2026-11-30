@@ -54,17 +54,20 @@
 .cell_mark <- function(x, y, grid = NULL, mark = NULL) {
     fit <- if (!is.null(grid)) .grid_fit(x, y, grid$row, grid$col)
     list(
-        shape = mark$shape %||% if (!is.null(fit)) "square" else "circle",
+        shape = mark$shape %||% fit$shape %||% "circle",
         size  = mark$size  %||% fit$size %||% .nn_spacing(x, y),
         angle = mark$angle %||% fit$angle %||% 0
     )
 }
 
-# Bins on a square grid: x and y as linear functions of the array column and
-# row give the bin spacing and the grid's rotation exactly. NULL unless one
-# step along a row and one along a column are equally long, at right angles,
-# and every bin sits within half a bin of the fit (Visium's hexagonal spot
-# grid does not).
+# Bins on a square or hexagonal grid: x and y as linear functions of the
+# array column and row give the bin spacing and the grid's rotation exactly.
+# Square: one step along a row and one along a column are equally long, at
+# right angles; the mark is a square one step across. Hexagonal (Visium's
+# spots: columns of even rows even, odd rows odd): a row step is sqrt(3)
+# times a column step, at right angles; the mark is a hexagon two column
+# steps across its flats, the spot spacing, so neighbouring marks touch.
+# NULL for other grids, or when a bin sits more than half a bin off the fit.
 .grid_fit <- function(x, y, row, col) {
     ok <- is.finite(x) & is.finite(y) & is.finite(row) & is.finite(col)
     if (sum(ok) < 3L) return(NULL)
@@ -76,13 +79,21 @@
     v  <- unname(c(fx$coefficients[3L], fy$coefficients[3L]))  # one row on
     lu <- sqrt(sum(u^2))
     lv <- sqrt(sum(v^2))
-    if (abs(lu - lv) > 0.02 * max(lu, lv) || abs(sum(u * v)) > 0.02 * lu * lv)
-        return(NULL)
-    size <- (lu + lv) / 2
-    if (max(abs(fx$residuals), abs(fy$residuals)) > size / 2) return(NULL)
-    # A square turned by 90 degrees is the same square
+    if (abs(sum(u * v)) > 0.02 * lu * lv) return(NULL)
     angle <- atan2(u[2L], u[1L]) * 180 / pi
-    list(size = size, angle = ((angle + 45) %% 90) - 45)
+    if (abs(lu - lv) <= 0.02 * max(lu, lv)) {
+        size <- (lu + lv) / 2
+        # A square turned by 90 degrees is the same square
+        out <- list(shape = "square", size = size, angle = ((angle + 45) %% 90) - 45)
+    } else if (abs(lv - sqrt(3) * lu) <= 0.02 * lv) {
+        size <- (2 * lu + 2 * lv / sqrt(3)) / 2
+        # A hexagon turned by 60 degrees is the same hexagon
+        out <- list(shape = "hex", size = size, angle = ((angle + 30) %% 60) - 30)
+    } else {
+        return(NULL)
+    }
+    if (max(abs(fx$residuals), abs(fy$residuals)) > size / 2) return(NULL)
+    out
 }
 
 # Median distance from a cell to its nearest neighbour, over up to `n_sample`

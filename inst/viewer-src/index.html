@@ -1023,6 +1023,44 @@
     .imp-col { min-width: 0; }
     .imp-col-name, .imp-col-feat_type { flex: 0 0 150px; }
     .imp-num { flex: 0 0 90px; }
+    .imp-seg { display: inline-flex; border: 1px solid var(--bg-3); border-radius: 6px; overflow: hidden; }
+    .imp-seg-btn {
+      padding: 3px 12px; background: var(--bg-1); border: 0; border-left: 1px solid var(--bg-3);
+      color: var(--fg-1); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap;
+    }
+    .imp-seg-btn:first-child { border-left: 0; }
+    .imp-seg-btn:hover { background: var(--bg-2); color: var(--fg-0); }
+    .imp-seg-btn.active { background: var(--accent-bg); color: var(--fg-0); box-shadow: inset 0 0 0 1px var(--accent); }
+    /* The new project form (ui/create.ts) */
+    .start-section { display: flex; flex-direction: column; gap: 8px; }
+    .start-section > summary { cursor: pointer; color: var(--fg-0); font-size: 13px; list-style: none; }
+    .start-section > summary::-webkit-details-marker { display: none; }
+    .start-section > summary::before { content: '\25B8'; display: inline-block; width: 1.2em; color: var(--fg-3); }
+    .start-section[open] > summary::before { content: '\25BE'; }
+    .start-section[open] { padding-bottom: 4px; }
+    .start-create { display: flex; flex-direction: column; gap: 8px; }
+    .start-create:empty { display: none; }
+    .create-tech { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+    .create-tech-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px;
+      background: var(--bg-1); border: 1px solid var(--bg-3); border-radius: 8px;
+      color: var(--fg-1); font: inherit; font-size: 11px; cursor: pointer;
+    }
+    .create-tech-btn svg { width: 48px; height: 48px; }
+    .create-tech-btn:hover:not(:disabled) { background: var(--bg-2); color: var(--fg-0); }
+    .create-tech-btn.active { border-color: var(--accent); background: var(--accent-bg); color: var(--fg-0); }
+    .create-tech-btn:disabled { opacity: 0.4; cursor: default; }
+    .create-tech-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .create-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .create-rest { display: flex; flex-direction: column; gap: 8px; }
+    .imp-running { display: flex; flex-direction: column; gap: 8px; }
+    .start.importing .start-close { display: none; }
+    .create-rest[hidden] { display: none; }
+    .create-details:empty { display: none; }
+    .create-details { margin-top: 2px; }
+    .create-hint.error { color: #fca5a5; }
+    .create-desc { resize: vertical; font: inherit; }
+    :root[data-theme="light"] .create-hint.error { color: #b91c1c; }
     .imp-status { flex: 0 0 auto; font-size: 10px; color: var(--fg-3); min-width: 56px; text-align: right; }
     .imp-status.ok { color: #86efac; }
     .imp-status.missing { color: #fca5a5; }

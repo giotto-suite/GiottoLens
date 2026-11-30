@@ -1,12 +1,13 @@
 // The start page (adr/0019): open a GiottoDisk project, from the recent ones,
 // a path or a folder dialog, and open one of its snapshots (the Objects tab),
-// saves (adr/0026) or work viewers left (Recovered); or start a new project in a
-// folder picked in a dialog and add a dataset to it (adr/0034, ui/import.ts). R does
-// all of it (askR()); the page only lists and asks. Shown in place of the
-// view when no object is loaded, and as a dialog from the toolbar's project
-// button when one is.
+// saves (adr/0026) or work viewers left (Recovered); or create a new project
+// from a dataset (adr/0035, ui/create.ts), or add a dataset to an empty
+// project (adr/0034, ui/import.ts). R does all of it (askR()); the page only
+// lists and asks. A dialog: opened from the toolbar's project button, and on
+// its own when no object is loaded, when it cannot be closed.
 import { askR, onConnect } from '../core/comms.js';
 import { showImport } from './import.ts';
+import { showCreate } from './create.ts';
 
 export interface Snapshot {
   name: string;
@@ -41,6 +42,8 @@ interface Projects { current: string | null; recent: Recent[]; browse: boolean }
 interface ProjectSnapshots {
   path: string; current: string | null; snapshots: Snapshot[]; saves?: Save[];
   browse?: boolean;             // R can open a folder dialog
+  // The import recorded in the project (.lens_import.json), if any
+  import?: { removable: boolean; reason?: string | null; files: number; state: string } | null;
 }
 
 // A save the viewer made on its own (a hand-over, adr/0018) and nobody kept
@@ -371,6 +374,26 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   } else if (res.snapshots.length) {
     body.append(el('div', 'start-hint', 'One dataset per project for now; adding more comes later.'));
   }
+  // The dataset an import made: removed with the files it added only
+  const imp = res.import;
+  if (imp && imp.removable && imp.files > 0) {
+    const rm = el('div', 'start-open');
+    rm.append(button('Remove this import\u2026', async () => {
+      const ok = window.confirm(`Remove the dataset imported into ${res.path}?\n\n` +
+        `This deletes the ${imp.files} file(s) the import added. ` +
+        'Saves, viewer sessions and other files in the folder stay.');
+      if (!ok) return;
+      say(root, 'removing the import\u2026');
+      try {
+        await askR('import_remove', { path: res.path });
+        say(root, '');
+        again();
+      } catch (e: any) { say(root, e.message, true); }
+    }, 'start-btn'));
+    body.append(rm);
+  } else if (imp && !imp.removable && imp.reason) {
+    body.append(el('div', 'start-hint', `The import cannot be removed here: ${imp.reason}.`));
+  }
 }
 
 async function showProjects(root: HTMLElement, body: HTMLElement, pick: (path: string) => void) {
@@ -403,22 +426,12 @@ async function showProjects(root: HTMLElement, body: HTMLElement, pick: (path: s
     }
   }));
 
-  body.replaceChildren(el('div', 'start-label', 'Open a project'), form);
-  if (res.browse) {
-    const start = el('div', 'start-open');
-    start.append(button('Start a new project\u2026', async () => {
-      say(root, '');
-      try {
-        const r = await askR('new_project');
-        if (r.path) pick(r.path);
-      } catch (e: any) { say(root, e.message, true); }
-    }, 'start-btn primary'));
-    body.append(el('div', 'start-label', 'New project'), start,
-      el('div', 'start-hint', 'Choose or make an empty folder; the project\'s outputs go there. ' +
-        'Then add a dataset to it.'));
-  }
+  // Opening a project: collapsed while a new one is made
+  const openSec = el('details', 'start-section');
+  openSec.open = true;
+  openSec.append(el('summary', 'start-section-title', 'Open a project'), form);
   if (res.recent.length) {
-    body.append(el('div', 'start-label', 'Recent'));
+    openSec.append(el('div', 'start-label', 'Recent'));
     const list = el('div', 'start-list');
     for (const r of res.recent) {
       const row = el('div', 'start-row recent' + (r.exists ? '' : ' missing'));
@@ -429,9 +442,26 @@ async function showProjects(root: HTMLElement, body: HTMLElement, pick: (path: s
       if (r.exists) row.addEventListener('click', () => pick(r.path));
       list.append(row);
     }
-    body.append(list);
+    openSec.append(list);
   }
-  body.append(el('div', 'start-hint', 'Or in R: viewer$set_object(g)'));
+  openSec.append(el('div', 'start-hint', 'Or in R: viewer$set_object(g)'));
+  body.replaceChildren(openSec);
+  if (res.browse) {
+    const start = el('div', 'start-open');
+    const create = el('div', 'start-create');
+    const close = () => {
+      create.replaceChildren();
+      start.hidden = false;
+      openSec.open = true;
+      say(root, '');
+    };
+    start.append(button('Create new project\u2026', () => {
+      openSec.open = false;
+      start.hidden = true;
+      showCreate(root, create, close, (p, name, anchor) => open(root, anchor, 'open', name, { path: p }));
+    }, 'start-btn primary'));
+    body.append(start, create);
+  }
 }
 
 // Builds the start page into `host`. `project`: the project to list first
@@ -455,28 +485,52 @@ export function initStart(host: HTMLElement, project: string | null = null) {
   return { root, first };
 }
 
-// The start page on a viewer without an object: once R is connected, and
-// again on a reconnect
-export function showStartPage(host: HTMLElement, project: string | null) {
-  const { first } = initStart(host, project);
-  let shown = false;
-  onConnect(() => { if (!shown) { shown = true; first(); } });
+// The dialog over the page, one at a time. `project`: the project to list
+// first, as initStart() takes it. `closable`: closed by its button, Escape
+// or a click outside it; never while an import runs (adr/0035).
+let overlay: HTMLElement | null = null;
+let overlayKeys: AbortController | null = null;
+let overlayClosable = true;
+
+// Whether the dialog may close: closable, and no import running
+export const mayClose = (closable: boolean, importing: boolean): boolean => closable && !importing;
+
+export function closeProjectDialog() {
+  overlay?.remove();
+  overlay = null;
+  overlayKeys?.abort();
+  overlayKeys = null;
 }
 
-// The tools bar's project button: the start page as a dialog over the page.
-// `signal` removes the listener it adds to the window.
+// The dialog closed by the person, when it may close
+function closeAsked() {
+  if (overlay && mayClose(overlayClosable, !!overlay.querySelector('.start.importing'))) closeProjectDialog();
+}
+
+export function openProjectDialog(project: string | null = null, closable = true) {
+  if (overlay) return;
+  overlayClosable = closable;
+  overlay = el('div', 'start-overlay');
+  overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) closeAsked(); });
+  const { root, first } = initStart(overlay, project);
+  if (closable) root.prepend(button('\u00d7', closeAsked, 'start-close'));
+  document.body.append(overlay);
+  overlayKeys = new AbortController();
+  window.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeAsked(); },
+    { signal: overlayKeys.signal });
+  first();
+}
+
+// The start page on a viewer without an object: the project dialog, opened
+// once R is connected, that stays open until a snapshot opens
+export function showStartPage(_host: HTMLElement, project: string | null) {
+  let shown = false;
+  onConnect(() => { if (!shown) { shown = true; openProjectDialog(project, false); } });
+}
+
+// The tools bar's project button: the dialog, or closes it.
+// `signal` closes the dialog when the bar goes.
 export function initProjectButton(btn: HTMLElement, signal?: AbortSignal) {
-  let overlay: HTMLElement | null = null;
-  const close = () => { overlay?.remove(); overlay = null; };
-  btn.addEventListener('click', () => {
-    if (overlay) { close(); return; }
-    overlay = el('div', 'start-overlay');
-    overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) close(); });
-    const { root, first } = initStart(overlay);
-    root.prepend(button('×', close, 'start-close'));
-    document.body.append(overlay);
-    first();
-  });
-  window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && overlay) close(); }, { signal });
-  signal?.addEventListener('abort', close);
+  btn.addEventListener('click', () => { if (overlay) closeAsked(); else openProjectDialog(); });
+  signal?.addEventListener('abort', closeProjectDialog);
 }

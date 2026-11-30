@@ -47,7 +47,7 @@ test_that("export_manifest needs at least one layer", {
     expect_error(export_manifest(output = tempfile()), "gpoints and/or gpolygons")
 })
 
-test_that(".tile_file finds the legacy nested layout and errors when missing", {
+test_that(".tile_files finds the legacy nested layout and errors when missing", {
     root <- tempfile("store")
     on.exit(unlink(root, recursive = TRUE), add = TRUE)
     legacy <- file.path(root, "source_id=u1", "tile_index=002", "tile_index=000")
@@ -56,9 +56,36 @@ test_that(".tile_file finds the legacy nested layout and errors when missing", {
     fake <- methods::setClass("fakeStore", representation(path = "character", uid = "character"),
         where = environment())
     st <- fake(path = root, uid = "u1")
-    expect_identical(.tile_file(st, 2L),
+    expect_identical(.tile_files(st, 2L),
         "source_id=u1/tile_index=002/tile_index=000/part-0.parquet")
-    expect_error(.tile_file(st, 3L), "no tile parquet")
+    expect_error(.tile_files(st, 3L), "no tile parquet")
+})
+
+test_that("a tile of several parquet files gives one row per file", {
+    root <- tempfile("store")
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+    put <- function(tile, file, n) {
+        d <- file.path(root, "source_id=u3", sprintf("tile_index=%03d", tile))
+        dir.create(d, recursive = TRUE, showWarnings = FALSE)
+        arrow::write_parquet(data.frame(x = seq_len(n)), file.path(d, file))
+    }
+    put(1L, "part-00001-0.parquet", 3L)
+    put(2L, "part-00001-0.parquet", 4L)
+    put(2L, "part-00002-0.parquet", 6L)
+    tiles <- methods::setClass("fakeTiles3", representation(bounds = "matrix", metadata = "data.frame"),
+        where = environment())
+    fake <- methods::setClass("fakeTiledStore3", representation(path = "character", uid = "character",
+        tiles = "fakeTiles3"), where = environment())
+    st <- fake(path = root, uid = "u3", tiles = tiles(
+        bounds = rbind(c(0, 10, 0, 10), c(10, 20, 0, 10)),
+        metadata = data.frame(tile = 1:2, n_records = c(3, 10))))
+    out <- .store_tiles(st)
+    expect_identical(out$file, c("source_id=u3/tile_index=001/part-00001-0.parquet",
+        "source_id=u3/tile_index=002/part-00001-0.parquet",
+        "source_id=u3/tile_index=002/part-00002-0.parquet"))
+    expect_identical(out$index, c(1L, 2L, 3L))
+    expect_identical(out$n, c(3, 4, 6))
+    expect_identical(out$xmin, c(0, 10, 10))
 })
 
 test_that("plan tiles without records are left out of a store's tiles", {

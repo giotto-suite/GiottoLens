@@ -85,3 +85,4 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0032](0032-analysis-in-a-left-tray.md) | The Analysis panel is a left tray beside the tools rail, not a dock pane | Proposed | 2026-11-23 |
 | [0033](0033-saves-deleted-from-the-page-working-bundles-named-by-owner.md) | Saves are deleted from the page; a working bundle names its user and beats | Proposed | 2026-11-23 |
 | [0034](0034-datasets-imported-from-the-page-through-giotto-readers.md) | Datasets are imported from the page through Giotto's readers, in a job of their own | Proposed | 2026-11-19 |
+| [0035](0035-new-projects-made-from-a-dataset-named-from-its-run.md) | New projects are made from a dataset on the start page, named from the run's files | Proposed | 2026-11-25 |

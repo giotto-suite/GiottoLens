@@ -2,8 +2,9 @@
 #
 # The page asks R to detect a platform's output folder (`import_detect`): R
 # creates Giotto's reader for it, without a backend, and answers a form, one
-# field per argument of the platform's createGiotto*Object(), filled from the
-# reader's paths and its create_gobject() defaults. The page sends the edited
+# field per argument of the platform's createGiotto*Object() (or of its
+# import*() and create_gobject()), filled from the reader's paths and its
+# create_gobject() defaults. The page sends the edited
 # values back (`import_run`); R passes the reader only the arguments whose
 # value differs from the reader's default, and runs the import as a job in a
 # daemon of its own (.jw_import()). Every path from the page was picked in a
@@ -11,13 +12,29 @@
 # refuses any other before it reads it.
 
 # Platforms: the reader's create function in Giotto, its folder argument, the
-# form and the arguments from the form's values
+# form and the arguments from the form's values. `reader`: Giotto's import
+# function, called with `backend` and the arguments in `reader_args`; the
+# others go to its create_gobject(). Used instead of `fun`.
 .import_platforms <- function() list(
     xenium = list(label = "Xenium", fun = "createGiottoXeniumObject", dir_arg = "xenium_dir",
         form = .import_xenium_form, args = .import_xenium_args, steps = .import_xenium_steps),
     merscope = list(label = "MERSCOPE", fun = "createGiottoMerscopeObject",
         dir_arg = "merscope_dir", form = .import_merscope_form, args = .import_merscope_args,
-        steps = .import_merscope_steps)
+        steps = .import_merscope_steps),
+    atera = list(label = "Atera", fun = "createGiottoAteraObject", dir_arg = "atera_dir",
+        form = .import_atera_form, args = .import_xenium_args, steps = .import_no_steps),
+    cosmx = list(label = "CosMx", fun = "createGiottoCosMxObject", dir_arg = "cosmx_dir",
+        form = .import_cosmx_form, args = .import_cosmx_args, steps = .import_no_steps),
+    visium = list(label = "Visium", reader = "importVisium", dir_arg = "visium_dir",
+        reader_args = c("expression_source", "feature_id_type"),
+        dir = .import_visium_dir, form = .import_visium_form, args = .import_visium_args,
+        steps = .import_no_steps),
+    visiumhd = list(label = "Visium HD", reader = "importVisiumHD", dir_arg = "visiumhd_dir",
+        reader_args = c("bin", "expression_source", "tissue_only"),
+        dir = .import_visiumhd_dir, form = .import_visiumhd_form, args = .import_visiumhd_args, steps = .import_no_steps),
+    stereoseq = list(label = "Stereo-seq", reader = "importStereoSeq", dir_arg = "stereoseq_dir",
+        reader_args = c("type", "bin_size"),
+        form = .import_stereoseq_form, args = .import_stereoseq_args, steps = .import_no_steps)
 )
 
 .import_spec <- function(platform, site) {
@@ -81,6 +98,7 @@
 .import_detect <- function(platform, dir, base, site) {
     spec <- .import_spec(platform, site)
     dir <- .import_dir_check(dir, site)
+    if (is.function(spec$dir)) dir <- spec$dir(dir)
     notes <- character()
     op <- options(giotto.no_python_warn = TRUE)
     on.exit(options(op), add = TRUE)
@@ -94,9 +112,12 @@
             invokeRestart("muffleMessage")
         }), error = function(e)
             stop("[", site, "] Giotto could not read ", dir, ": ", conditionMessage(e), call. = FALSE))
-    project <- .import_default_project(dir, base)
+    sample <- .import_sample(spec$platform, dir)
+    project <- .import_default_project(dir, base, sample$name)
     out <- c(list(platform = spec$platform, label = spec$label, dir = dir), form,
-        list(notes = as.list(unique(notes)), project = project, snapshot = "imported"))
+        list(notes = as.list(unique(notes)), name = sample$name, name_source = sample$source,
+            description = sample$description, details = sample$details, project = project,
+            snapshot = "imported"))
     # What stops an import with the values as detected
     args <- tryCatch(spec$args(out, list()), error = function(e) e)
     if (inherits(args, "error")) {
@@ -286,7 +307,8 @@
         if (!identical(v, fields[[k]]$default)) out[[k]] <- v
     }
 
-    for (k in c("transcript_path", "expression_path", "cell_metadata_path", "gene_panel_json_path")) {
+    for (k in intersect(c("transcript_path", "expression_path", "cell_metadata_path",
+            "gene_panel_json_path"), names(fields))) {
         v <- .import_str(val(k), k)
         used <- if (k %in% names(loads)) flag(loads[[k]]) else nzchar(v)
         if (used && !nzchar(v) && k != "gene_panel_json_path")
@@ -335,7 +357,13 @@
             c(r$path, r$alignment)
         }, "load_aligned_images")
 
-    ft <- .import_rows(val("feat_type"), c("feat_type", "keywords"), "feat_type")
+    c(out, .import_feat_type_args(val("feat_type"), fields$feat_type$default))
+}
+
+# `feat_type` and `split_keyword` from the rows of a feature types field, when
+# they differ from `default`
+.import_feat_type_args <- function(rows, default) {
+    ft <- .import_rows(rows, c("feat_type", "keywords"), "feat_type")
     if (!length(ft)) stop("`feat_type`: at least one row", call. = FALSE)
     kw <- lapply(ft, function(r) trimws(strsplit(r$keywords, ",", fixed = TRUE)[[1L]]))
     kw <- lapply(kw, function(k) k[nzchar(k)])
@@ -346,11 +374,8 @@
     if (length(ft) > 1L && any(lengths(kw[-1L]) == 0L))
         stop("`feat_type`: each row after the first needs keywords", call. = FALSE)
     pick <- function(rows) lapply(rows, function(r) r[c("feat_type", "keywords")])
-    if (!identical(pick(ft), pick(fields$feat_type$default))) {
-        out$feat_type <- types
-        out$split_keyword <- kw[-1L]
-    }
-    out
+    if (identical(pick(ft), pick(default))) return(list())
+    list(feat_type = types, split_keyword = kw[-1L])
 }
 
 # ── MERSCOPE ─────────────────────────────────────────────────────────────────
@@ -511,6 +536,452 @@
     out
 }
 
+# ── Shared by Atera, CosMx, Visium HD and Stereo-seq ─────────────────────────
+
+# A GiottoDisk project at `path`, for a reader that needs a backend
+.import_detect_backend <- function(path) suppressMessages(GiottoDisk::sourceCreate(path))
+
+# A path field: the first of `value`, with its status
+.import_path_field <- function(key, label, value, help, pick = list("file"), group = "files") {
+    value <- if (length(value) && !is.na(value[[1L]])) as.character(value[[1L]]) else ""
+    .import_field(key, label, group, "path", value, help = help,
+        info = .import_path_info(value), pick = pick)
+}
+
+# Run details for the page: list(label, value) from pairs; empty values dropped
+.import_info <- function(...) {
+    x <- list(...)
+    out <- list()
+    for (k in names(x)) {
+        v <- x[[k]]
+        if (length(v) == 1L && !is.na(v) && nzchar(as.character(v)))
+            out[[length(out) + 1L]] <- list(label = k, value = as.character(v))
+    }
+    out
+}
+
+# The arguments of the path, bool, number, choice and text fields of `form` from the
+# page's `values`, where they differ from the field's default. A path is
+# checked when given; `need`: the path fields that must be given.
+.import_scalar_args <- function(form, values, need = character()) {
+    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
+    unknown <- setdiff(names(values), names(fields))
+    if (length(unknown))
+        stop("unknown field: ", paste(unknown, collapse = ", "), call. = FALSE)
+    out <- list()
+    for (f in fields) {
+        k <- f$key
+        v <- if (k %in% names(values)) values[[k]] else f$value
+        switch(f$type,
+            bool = if (!isTRUE(v) && !isFALSE(v))
+                stop("`", k, "` must be true or false", call. = FALSE),
+            number = if (!is.numeric(v) || length(v) != 1L || is.na(v) ||
+                    (!is.null(f$min) && v < f$min))
+                stop("`", k, "` must be a number", if (!is.null(f$min))
+                    paste(" of at least", f$min), call. = FALSE),
+            choice = {
+                ok <- unlist(lapply(f$choices, `[[`, "value"))
+                if (length(v) != 1L || !isTRUE(v %in% ok))
+                    stop("`", k, "` must be one of ", paste(ok, collapse = ", "), call. = FALSE)
+            },
+            text = v <- .import_str(v, k),
+            path = {
+                v <- .import_str(v, k)
+                if (!nzchar(v) && k %in% need)
+                    stop("`", k, "`: no file; give one", call. = FALSE)
+                if (nzchar(v) && !file.exists(v)) stop("`", k, "`: no file ", v, call. = FALSE)
+            },
+            next)
+        if (!identical(v, f$default) && !(is.numeric(v) && isTRUE(all.equal(v, f$default))))
+            out[[k]] <- v
+    }
+    out
+}
+
+# Rows of named paths, as given to a reader: a row's `keyword` where its path
+# is the one detected for it, else its path. NULL for none on.
+.import_named_paths <- function(rows, detected, key) {
+    rows <- .import_rows(rows, c("name", "path"), key)
+    rows <- rows[vapply(rows, function(r) isTRUE(r$on), NA)]
+    if (!length(rows)) return(NULL)
+    .import_named(rows, function(r) {
+        if (!file.exists(r$path)) stop("`", key, "`: no file ", r$path, call. = FALSE)
+        if (identical(detected[[r$name]], r$path)) r$name else r$path
+    }, key)
+}
+
+.import_no_steps <- function(form, args) list()
+
+# ── Atera ────────────────────────────────────────────────────────────────────
+
+# The form for an Atera output folder: the reader's paths and
+# createGiottoAteraObject()'s defaults, as the Xenium form
+.import_atera_form <- function(dir) {
+    tmp <- tempfile("lens_detect")
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    x <- Giotto::importAtera(dir, backend = .import_detect_backend(tmp))
+    p <- x@paths
+    fun <- Giotto::createGiottoAteraObject
+    f <- formals(fun)
+    def <- function(k) eval(f[[k]], environment(fun))
+
+    cells <- p$cells_path %||% ""
+    bounds <- lapply(names(def("bounds_path")), function(n)
+        list(name = n, path = cells, on = nzchar(cells)))
+    imgs <- p$img_paths %||% list()
+    images <- lapply(seq_along(imgs), function(i)
+        list(name = names(imgs)[[i]], path = imgs[[i]], on = TRUE))
+    images_default <- if (identical(def("load_images"), "focus")) images else list()
+
+    ft <- def("feat_type")
+    sk <- def("split_keyword")
+    feat <- c(list(list(feat_type = ft[[1L]], keywords = "")), lapply(seq_along(sk), function(i)
+        list(feat_type = ft[[i + 1L]], keywords = paste(sk[[i]], collapse = ", "))))
+
+    fields <- list(
+        .import_path_field("transcript_path", "Transcripts", p$tx_path,
+            "Transcript detections (transcripts.zarr.zip)", list("file", "folder")),
+        .import_field("bounds_path", "Boundaries", "files", "rows",
+            .import_rows_paths(bounds), columns = list("name", "path"),
+            help = "Polygon sets from cells.zarr.zip, each loaded as a spatial unit of its name"),
+        .import_path_field("expression_path", "Expression matrix", p$expr_path,
+            "Cell feature matrix (cell_feature_matrix.zarr.zip)", list("file", "folder")),
+        .import_path_field("cell_metadata_path", "Cell metadata", cells,
+            "Cell metadata (cells.zarr.zip); loaded when Load cell metadata is on",
+            list("file", "folder")),
+        .import_field("load_images", "Images", "images", "rows", .import_rows_paths(images),
+            default = images_default, columns = list("name", "path"),
+            help = "Morphology images (morphology_2d), each loaded under its name"),
+        .import_field("load_aligned_images", "Aligned images", "images", "rows",
+            .import_rows_paths(.import_find_aligned(dir), c("path", "alignment")),
+            default = list(), columns = list("name", "path", "alignment"),
+            help = "Images with an alignment matrix CSV, such as a post-run H&E"),
+        .import_field("load_transcripts", "Load transcripts", "loading", "bool",
+            isTRUE(def("load_transcripts"))),
+        .import_field("load_expression", "Load expression matrix", "loading", "bool",
+            isTRUE(def("load_expression"))),
+        .import_field("load_cellmeta", "Load cell metadata", "loading", "bool",
+            isTRUE(def("load_cellmeta"))),
+        .import_field("qv_threshold", "QV threshold", "loading", "number", as.numeric(x@qv),
+            help = "Minimum Phred-scaled quality score of a transcript", min = 0),
+        .import_field("feat_type", "Feature types", "loading", "rows", feat,
+            columns = list("feat_type", "keywords"),
+            help = paste("Transcripts whose name matches a row's keywords get its feature type;",
+                "the first row takes the others"))
+    )
+    list(info = .import_atera_info(p$experiment_path %||% "", x@micron), fields = fields)
+}
+
+# What experiment.spatial says about the run, for the page to show
+.import_atera_info <- function(file, micron) {
+    e <- if (nzchar(file) && file.exists(file))
+        tryCatch(jsonlite::fromJSON(file), error = function(e) list()) else list()
+    num <- function(v) if (is.numeric(v) && length(v) == 1L) format(v, big.mark = ",")
+    .import_info(Run = e$run_name, Region = e$region_name, Chemistry = e$chemistry_version,
+        Targets = num(e$total_num_targets), Cells = num(e$num_cells),
+        Software = e$analysis_sw_version,
+        `Pixel size` = if (length(micron)) paste(signif(micron, 4), "\u00b5m"))
+}
+
+# ── CosMx ────────────────────────────────────────────────────────────────────
+
+# The form for a CosMx flat file export: the reader's paths and
+# createGiottoCosMxObject()'s defaults, with the expression matrix loaded.
+# The feature types are set from the control probe names in the expression
+# matrix's header.
+.import_cosmx_form <- function(dir) {
+    x <- Giotto::importCosMx(dir)
+    p <- x@paths
+    fun <- Giotto::createGiottoCosMxObject
+    f <- formals(fun)
+    def <- function(k) eval(f[[k]], environment(fun))
+
+    imgs <- list(composite = p$composite_img_dir, overlay = p$overlay_img_dir)
+    imgs <- imgs[vapply(imgs, function(v) length(v) == 1L && dir.exists(v), NA)]
+    images <- lapply(names(imgs), function(n) list(name = n, path = imgs[[n]], on = TRUE))
+
+    ft <- def("feat_type")
+    sk <- def("split_keyword")
+    row <- function(type, kw) list(feat_type = type, keywords = paste(kw, collapse = ", "))
+    feat_default <- c(list(row(ft[[1L]], "")),
+        lapply(seq_along(sk), function(i) row(ft[[i + 1L]], sk[[i]])))
+    feat <- .import_cosmx_feat(path = p$expr_path %||% "", default = feat_default)
+
+    fields <- list(
+        .import_path_field("transcript_path", "Transcripts", p$tx_path,
+            "Transcript detections (*_tx_file.csv.gz)"),
+        .import_path_field("expression_path", "Expression matrix", p$expr_path,
+            "Cell by feature matrix (*_exprMat_file.csv.gz)"),
+        .import_path_field("metadata_path", "Cell metadata", p$meta_path,
+            "Cell metadata (*_metadata_file.csv.gz); loaded when Load cell metadata is on"),
+        .import_field("load_images", "Images", "images", "rows", .import_rows_paths(images),
+            columns = list("name", "path"),
+            help = "CellComposite and CellOverlay image folders, each loaded under its name"),
+        .import_field("load_transcripts", "Load transcripts", "loading", "bool",
+            isTRUE(def("load_transcripts"))),
+        .import_field("load_expression", "Load expression matrix", "loading", "bool",
+            TRUE, default = isTRUE(def("load_expression")),
+            help = "The exprMat_file, as the cells' raw expression"),
+        .import_field("load_cellmeta", "Load cell metadata", "loading", "bool",
+            isTRUE(def("load_cellmeta"))),
+        .import_field("version", "Version", "loading", "text", def("version"),
+            help = "Export format: \"default\", \"v6\" or \"legacy\""),
+        .import_field("feat_type", "Feature types", "loading", "rows", feat,
+            default = feat_default, columns = list("feat_type", "keywords"),
+            help = paste("Features whose name matches a row's keywords get its feature type;",
+                "the first row takes the others"))
+    )
+    fov <- p$shifts_path %||% ""
+    n_fov <- if (nzchar(fov) && file.exists(fov))
+        tryCatch(length(readLines(fov, warn = FALSE)) - 1L, error = function(e) NULL)
+    list(info = .import_info(Slide = x@slide, FOVs = n_fov,
+        Polygons = if (length(p$poly_path)) basename(p$poly_path)), fields = fields)
+}
+
+# Feature type rows from the control probe names in the header of the
+# expression matrix at `path`: negprobes for "Negative" or "NegPrb",
+# falsecode for "SystemControl" or "FalseCode"; `default` when none
+.import_cosmx_feat <- function(path, default) {
+    if (!nzchar(path) || !file.exists(path)) return(default)
+    head <- tryCatch(strsplit(readLines(path, n = 1L, warn = FALSE), ",", fixed = TRUE)[[1L]],
+        error = function(e) character())
+    has <- function(prefix) any(startsWith(head, prefix))
+    neg <- c("Negative", "NegPrb")[c(has("Negative"), has("NegPrb"))]
+    false <- c("SystemControl", "FalseCode")[c(has("SystemControl"), has("FalseCode"))]
+    if (!length(neg) && !length(false)) return(default)
+    row <- function(type, kw) list(feat_type = type, keywords = paste(kw, collapse = ", "))
+    c(list(row("rna", "")), if (length(neg)) list(row("negprobes", neg)),
+        if (length(false)) list(row("falsecode", false)))
+}
+
+# The reader's arguments from `form` and the page's `values`
+.import_cosmx_args <- function(form, values) {
+    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
+    val <- function(k) if (k %in% names(values)) values[[k]] else fields[[k]]$value
+    scalar <- form
+    scalar$fields <- Filter(function(f) f$type != "rows", form$fields)
+    out <- .import_scalar_args(scalar, values[setdiff(names(values),
+        c("load_images", "feat_type"))])
+    loads <- c(transcript_path = "load_transcripts", expression_path = "load_expression",
+        metadata_path = "load_cellmeta")
+    for (k in names(loads)) {
+        v <- .import_str(val(k), k)
+        if (isTRUE(val(loads[[k]])) && !nzchar(v))
+            stop("`", k, "`: no file; give one or turn off `", loads[[k]], "`", call. = FALSE)
+        if (!isTRUE(val(loads[[k]]))) out[[k]] <- NULL
+    }
+    if (!isTRUE(val("load_transcripts")) && !isTRUE(val("load_expression")))
+        stop("load the transcripts or the expression matrix", call. = FALSE)
+    if (!val("version") %in% c("default", "v6", "legacy"))
+        stop("`version` must be \"default\", \"v6\" or \"legacy\"", call. = FALSE)
+
+    detected <- stats::setNames(lapply(fields$load_images$value, `[[`, "path"),
+        vapply(fields$load_images$value, `[[`, "", "name"))
+    im <- .import_named_paths(val("load_images"), detected, "load_images")
+    if (!identical(im, .import_named_paths(fields$load_images$value, detected, "load_images")))
+        out["load_images"] <- list(im)
+    c(out, .import_feat_type_args(val("feat_type"), fields$feat_type$default))
+}
+
+# ── Visium ───────────────────────────────────────────────────────────────────
+
+# The Visium folder read: `dir`, or its `outs` folder when `dir` has no
+# `spatial` folder and `outs` has one
+.import_visium_dir <- function(dir) {
+    outs <- file.path(dir, "outs")
+    if (!dir.exists(file.path(dir, "spatial")) && dir.exists(file.path(outs, "spatial")))
+        return(normalizePath(outs))
+    dir
+}
+
+# The form for a Visium Space Ranger `outs` folder: importVisium()'s arguments
+# and its create_gobject() defaults
+.import_visium_form <- function(dir) {
+    tmp <- tempfile("lens_detect")
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    x <- Giotto::importVisium(dir, backend = .import_detect_backend(tmp))
+    fun <- x$create_gobject
+    f <- formals(fun)
+    def <- function(k) eval(f[[k]], environment(fun))
+    imp <- formals(Giotto::importVisium)
+
+    bool <- function(key, label, help = NULL)
+        .import_field(key, label, "loading", "bool", isTRUE(def(key)), help = help)
+    fields <- list(
+        .import_field("expression_source", "Expression", "loading", "text",
+            x@expression_source, default = eval(imp$expression_source)[[1L]],
+            help = "\"raw\" (raw_feature_bc_matrix, every spot) or \"filtered\" (spots under tissue)"),
+        .import_field("feature_id_type", "Feature IDs", "loading", "text",
+            x@feature_id_type, default = eval(imp$feature_id_type)[[1L]],
+            help = "\"symbol\" (gene names) or \"ensembl\" (Ensembl IDs)"),
+        bool("load_expression", "Load expression matrix"),
+        bool("load_metadata", "Load spot metadata", "in_tissue, array_row and array_col"),
+        bool("load_image", "Load image", "The hires tissue image"),
+        bool("load_polygons", "Spot polygons",
+            "A circle of the spot diameter per spot; without them spots are drawn as hexagons")
+    )
+    list(info = .import_visium_info(dir, x@paths), fields = fields)
+}
+
+# What the run's files say, for the page to show: metrics_summary.csv and the
+# spot positions
+.import_visium_info <- function(dir, paths) {
+    m <- file.path(dir, "metrics_summary.csv")
+    m <- if (file.exists(m)) tryCatch(utils::read.csv(m, check.names = FALSE),
+        error = function(e) NULL)
+    val <- function(k) if (!is.null(m) && k %in% names(m)) m[[k]][[1L]]
+    num <- function(v) if (is.numeric(v) && length(v) == 1L) format(round(v), big.mark = ",")
+    pos <- paths$positions_path
+    n <- if (length(pos) && file.exists(pos))
+        tryCatch(length(readLines(pos, warn = FALSE)) - 1L, error = function(e) NULL)
+    .import_info(Sample = val("Sample ID"), Spots = num(n),
+        `Spots under tissue` = num(val("Number of Spots Under Tissue")),
+        `Median genes per spot` = num(val("Median Genes per Spot")),
+        `Median UMIs per spot` = num(val("Median UMI Counts per Spot")))
+}
+
+.import_visium_args <- function(form, values) {
+    out <- .import_scalar_args(form, values)
+    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
+    val <- function(k) if (k %in% names(values)) values[[k]] else fields[[k]]$value
+    if (!val("expression_source") %in% c("raw", "filtered"))
+        stop("`expression_source` must be \"raw\" or \"filtered\"", call. = FALSE)
+    if (!val("feature_id_type") %in% c("symbol", "ensembl"))
+        stop("`feature_id_type` must be \"symbol\" or \"ensembl\"", call. = FALSE)
+    out
+}
+
+# ── Visium HD ────────────────────────────────────────────────────────────────
+
+# The Visium HD folder read: `binned_outputs` in `dir` or in its `outs`
+# folder, else `dir`
+.import_visiumhd_dir <- function(dir) {
+    bo <- file.path(c(dir, file.path(dir, "outs")), "binned_outputs")
+    bo <- bo[dir.exists(bo)]
+    if (length(bo)) normalizePath(bo[[1L]]) else dir
+}
+
+# The form for a Visium HD folder (`binned_outputs` or one `square_*um`
+# folder; .import_visiumhd_dir()): importVisiumHD()'s arguments and its
+# create_gobject() defaults
+.import_visiumhd_form <- function(dir) {
+    tmp <- tempfile("lens_detect")
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    x <- Giotto::importVisiumHD(dir, backend = .import_detect_backend(tmp))
+    fun <- x$create_gobject
+    f <- formals(fun)
+    def <- function(k) eval(f[[k]], environment(fun))
+    imp <- formals(Giotto::importVisiumHD)
+
+    bool <- function(key, label, help = NULL)
+        .import_field(key, label, "loading", "bool", isTRUE(def(key)), help = help)
+    sizes <- sort(union(.import_visiumhd_sizes(dir), as.integer(x@bin)))
+    fields <- list(
+        .import_field("bin", "Bin size", "loading", "choice", as.numeric(x@bin),
+            default = as.numeric(eval(imp$bin)),
+            help = "The square_<size>um folder read",
+            choices = lapply(sizes, function(s) list(value = s, label = paste(s, "\u00b5m")))),
+        .import_field("expression_source", "Expression", "loading", "text",
+            x@expression_source, default = eval(imp$expression_source),
+            help = "\"raw\" (raw_feature_bc_matrix) or \"filtered\" (filtered_feature_bc_matrix)"),
+        .import_field("tissue_only", "Tissue only", "loading", "bool", isTRUE(x@tissue_only),
+            default = isTRUE(eval(imp$tissue_only)), help = "Only bins under tissue"),
+        bool("load_expression", "Load expression matrix"),
+        bool("load_image", "Load image", "The hires tissue image"),
+        bool("load_transcripts", "Load transcripts",
+            "2 \u00b5m bins as points, one per transcript count; not shown in the viewer"),
+        bool("create_tessellated_polys", "Hexagon polygons",
+            "A hexagon grid over the bins, as its own spatial unit")
+    )
+    binpath <- if (length(x@paths$binpath)) as.character(x@paths$binpath[[1L]]) else ""
+    list(info = .import_visiumhd_info(dir, binpath), fields = fields)
+}
+
+# The bin sizes of the square_<size>um folders in `dir`'s binned_outputs
+# (.import_visiumhd_dir()); 2, 8 and 16 when there are none
+.import_visiumhd_sizes <- function(dir) {
+    bins <- list.files(.import_visiumhd_dir(dir), pattern = "^square_\\d+um$")
+    if (!length(bins)) return(c(2L, 8L, 16L))
+    sort(as.integer(sub("^square_0*(\\d+)um$", "\\1", bins)))
+}
+
+# The bin folders found and the bin folder read, for the page to show. `dir`:
+# `binned_outputs`, the outs folder, the output folder holding it, or a bin
+# folder's parent
+.import_visiumhd_info <- function(dir, binpath) {
+    bo <- .import_visiumhd_dir(dir)
+    dir <- if (basename(bo) == "binned_outputs") dirname(bo) else bo
+    bins <- list.files(bo, pattern = "^square_\\d+um$")
+    sf <- file.path(binpath, "spatial", "scalefactors_json.json")
+    s <- if (nzchar(binpath) && file.exists(sf))
+        tryCatch(jsonlite::fromJSON(sf), error = function(e) list()) else list()
+    sizes <- sort(as.integer(sub("^square_0*(\\d+)um$", "\\1", bins)))
+    .import_info(Bins = if (length(sizes)) paste(paste(sizes, collapse = ", "), "\u00b5m"),
+        Folder = if (nzchar(binpath)) basename(binpath),
+        `Microns per pixel` = if (is.numeric(s$microns_per_pixel))
+            signif(s$microns_per_pixel, 4),
+        Segmentation = if (dir.exists(file.path(dir, "segmented_outputs"))) "segmented_outputs")
+}
+
+.import_visiumhd_args <- function(form, values) {
+    out <- .import_scalar_args(form, values)
+    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
+    val <- function(k) if (k %in% names(values)) values[[k]] else fields[[k]]$value
+    if (!val("expression_source") %in% c("raw", "filtered"))
+        stop("`expression_source` must be \"raw\" or \"filtered\"", call. = FALSE)
+    if ("bin" %in% names(out)) out$bin <- as.integer(out$bin)
+    out
+}
+
+# ── Stereo-seq ───────────────────────────────────────────────────────────────
+
+# The form for a Stereo-seq SAW output folder: importStereoSeq()'s arguments
+# and its create_gobject() defaults
+.import_stereoseq_form <- function(dir) {
+    tmp <- tempfile("lens_detect")
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    x <- Giotto::importStereoSeq(dir, backend = .import_detect_backend(tmp))
+    p <- x@paths
+    fun <- x$create_gobject
+    f <- formals(fun)
+    def <- function(k) eval(f[[k]], environment(fun))
+    imp <- formals(Giotto::importStereoSeq)
+
+    bool <- function(key, label, help = NULL)
+        .import_field(key, label, "loading", "bool", isTRUE(def(key)), help = help)
+    fields <- list(
+        .import_path_field("gef_path", "Expression", p$gef_path,
+            "Binned or cell bin .gef (feature_expression/)"),
+        .import_path_field("image_path", "Image", p$image_dir,
+            "Registered image (*_regist.tif)", group = "images"),
+        .import_path_field("mask_path", "Tissue mask", p$mask_path,
+            "Tissue mask (*_mask.tif)", group = "images"),
+        .import_field("type", "Type", "loading", "text", x@type, default = eval(imp$type)[[1L]],
+            help = "\"bin\" for square bins, \"cell\" for cell bins"),
+        .import_field("bin_size", "Bin size", "loading", "text", x@bin_size,
+            default = eval(imp$bin_size), help = "Bins of type \"bin\": bin1 to bin200"),
+        bool("load_expression", "Load expression matrix"),
+        bool("load_polygons", "Load polygons", "Cell bin polygons"),
+        bool("load_image", "Load image"),
+        bool("load_mask", "Load tissue mask"),
+        bool("load_binpoints", "Load bin1 points",
+            "1 bin points, one per transcript count; not shown in the viewer")
+    )
+    gef <- if (length(p$gef_path)) basename(p$gef_path) else ""
+    list(info = .import_info(Chip = sub("\\..*$", "", gef), Expression = gef), fields = fields)
+}
+
+.import_stereoseq_args <- function(form, values) {
+    out <- .import_scalar_args(form, values, need = "gef_path")
+    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
+    val <- function(k) if (k %in% names(values)) values[[k]] else fields[[k]]$value
+    if (!val("type") %in% c("bin", "cell"))
+        stop("`type` must be \"bin\" or \"cell\"", call. = FALSE)
+    if (!grepl("^bin\\d+$", val("bin_size")))
+        stop("`bin_size` must be bin1 to bin200", call. = FALSE)
+    out
+}
+
 # ── Steps ────────────────────────────────────────────────────────────────────
 # The import's checklist, from the form and the reader's arguments: list of
 # list(id, label) with the ids of GiottoDisk's `giottodisk_step` conditions
@@ -594,10 +1065,161 @@
 # ── Project ──────────────────────────────────────────────────────────────────
 
 # Paths of cloud-synced folders a project must not go in
+# ── Sample names ─────────────────────────────────────────────────────────────
+
+# A name for the dataset in `dir` read from the platform's output: `name`
+# (.import_clean_name()), `source` (the file and field read), `description`
+# (MERSCOPE's experiment description, else NULL) and `details` (the run's
+# details: a named list of strings, recorded on the snapshot). Without a
+# name in the output, the dataset folder's name (.import_project_name()).
+.import_sample <- function(platform, dir) {
+    s <- tryCatch(switch(platform,
+        xenium = .import_sample_10x(dir, "experiment.xenium"),
+        atera = .import_sample_10x(dir, "experiment.spatial"),
+        merscope = .import_sample_merscope(dir),
+        cosmx = .import_sample_cosmx(dir),
+        visium = .import_sample_spaceranger(dir),
+        visiumhd = .import_sample_spaceranger(dir),
+        stereoseq = .import_sample_stereoseq(dir),
+        list()), error = function(e) list())
+    name <- .import_clean_name(s$name %||% "")
+    desc <- s$description
+    desc <- if (is.character(desc) && length(desc) == 1L && !is.na(desc) && nzchar(trimws(desc)))
+        trimws(desc)
+    details <- .import_details(s$details)
+    if (!nzchar(name)) return(list(name = .import_project_name(dir), source = "folder name",
+        description = desc, details = details))
+    list(name = name, source = s$source, description = desc, details = details)
+}
+
+# The values of `x` that are single non-empty strings or numbers, as strings
+.import_details <- function(x) {
+    ok <- vapply(x, function(v) (is.character(v) || is.numeric(v)) && length(v) == 1L &&
+        !is.na(v) && nzchar(trimws(as.character(v))), NA)
+    lapply(x[ok], function(v) trimws(as.character(v)))
+}
+
+# The fields `keys` of `e` present, named `names(keys)` (else the key)
+.import_pick <- function(e, keys) {
+    nm <- if (is.null(names(keys))) keys else ifelse(nzchar(names(keys)), names(keys), keys)
+    stats::setNames(lapply(keys, function(k) e[[k]]), nm)
+}
+
+# The first of `files` in `dirs` that exists, else NULL
+.import_first_file <- function(dirs, files) {
+    p <- as.vector(outer(dirs, files, file.path))
+    p <- p[file.exists(p)]
+    if (length(p)) p[[1L]]
+}
+
+# One string: the values of `x` that are single non-empty strings, joined
+# by '_', repeats dropped
+.import_join <- function(...) {
+    v <- Filter(function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(trimws(x)),
+        list(...))
+    paste(unique(trimws(unlist(v))), collapse = "_")
+}
+
+# Xenium (`experiment.xenium`) and Atera (`experiment.spatial`): region_name,
+# else run_name; the run's name, start time, slide, cassette, preparation,
+# instrument and panel
+.import_sample_10x <- function(dir, file) {
+    f <- .import_first_file(c(dir, file.path(dir, "outs")), file)
+    if (is.null(f)) return(list())
+    e <- jsonlite::fromJSON(f)
+    key <- if (nzchar(.import_join(e$region_name))) "region_name" else "run_name"
+    list(name = e[[key]], source = paste0(file, ": ", key),
+        details = .import_pick(e, c("run_name", "region_name", "run_start_time", "slide_id",
+            "slide_name", "cassette_name", "preservation_method", "sample_type", "instrument_sn",
+            "panel_name")))
+}
+
+# MERSCOPE: experimentName of experiment.json (in the region folder or the
+# folder above) and the region folder's name; experimentDescription; the
+# experiment's start time and panel
+.import_sample_merscope <- function(dir) {
+    f <- .import_first_file(c(dir, dirname(dir)), "experiment.json")
+    if (is.null(f)) return(list())
+    e <- jsonlite::fromJSON(f)
+    region <- if (grepl("^region_", basename(dir))) basename(dir)
+    list(name = .import_join(e$experimentName, region),
+        source = paste0("experiment.json: experimentName", if (!is.null(region)) " + region"),
+        description = e$experimentDescription,
+        details = c(.import_pick(e, c(experiment_name = "experimentName",
+            run_start_time = "startDateTime", panel_name = "panelName")),
+            list(region_name = region)))
+}
+
+# CosMx: Run_Tissue_name, else Run_name, of the cell metadata file's first
+# row; the run, tissue and slide
+.import_sample_cosmx <- function(dir) {
+    f <- list.files(dir, pattern = "metadata_file\\.csv(\\.gz)?$", full.names = TRUE)
+    if (!length(f)) return(list())
+    con <- if (grepl("\\.gz$", f[[1L]])) gzfile(f[[1L]]) else file(f[[1L]])
+    lines <- readLines(con, n = 2L, warn = FALSE)
+    close(con)
+    if (length(lines) < 2L) return(list())
+    m <- utils::read.csv(text = lines, check.names = FALSE, colClasses = "character")
+    col <- intersect(c("Run_Tissue_name", "Run_name"), names(m))
+    if (!length(col)) return(list())
+    first <- function(k) if (k %in% names(m)) m[[k]][[1L]]
+    list(name = m[[col[[1L]]]][[1L]], source = paste0(basename(f[[1L]]), ": ", col[[1L]]),
+        details = list(run_name = first("Run_name"), tissue_name = first("Run_Tissue_name"),
+            slide_id = first("slide_ID")))
+}
+
+# Visium and Visium HD: Sample ID of metrics_summary.csv (or
+# <sample>_metrics_summary.csv), in the folder or its outs folder; for
+# `binned_outputs`, in the folder holding it
+.import_sample_spaceranger <- function(dir) {
+    if (basename(dir) == "binned_outputs") dir <- dirname(dir)
+    dirs <- c(dir, file.path(dir, "outs"))
+    f <- .import_first_file(dirs, "metrics_summary.csv") %||%
+        list.files(dirs, pattern = "_metrics_summary\\.csv$", full.names = TRUE)[1L]
+    if (is.null(f) || is.na(f)) return(list())
+    m <- utils::read.csv(f, check.names = FALSE, colClasses = "character", nrows = 1L)
+    if (!"Sample ID" %in% names(m)) return(list())
+    list(name = m[["Sample ID"]][[1L]], source = paste0(basename(f), ": Sample ID"),
+        details = list(sample_id = m[["Sample ID"]][[1L]]))
+}
+
+# Stereo-seq: the chip's serial number, the start of the .gef file names
+.import_sample_stereoseq <- function(dir) {
+    gef <- list.files(c(file.path(dir, "feature_expression"), dir), pattern = "\\.gef$")
+    if (!length(gef)) return(list())
+    chip <- sub("\\..*$", "", gef[[1L]])
+    list(name = chip, source = "chip serial number (.gef file name)", details = list(chip_id = chip))
+}
+
+# What an import records on its snapshot (`extra`): the platform and the
+# run's details (.import_sample())
+.import_extra <- function(spec, dir) {
+    c(if (!is.null(spec$platform)) list(platform = spec$platform),
+        if (!is.null(spec$platform)) .import_sample(spec$platform, dir)$details)
+}
+
 .cloud_synced <- function(path) {
     grepl(paste0("(/Library/CloudStorage/|/Library/Mobile Documents/|[/\\\\]OneDrive",
         "|[/\\\\]Dropbox[/\\\\]|[/\\\\]Google Drive[/\\\\]|[/\\\\]iCloud Drive[/\\\\])"),
         paste0(path, "/"), ignore.case = TRUE)
+}
+
+# The folder new projects go in when preference `import_dir` is not set:
+# GiottoLens in the home folder (USERPROFILE on Windows)
+.default_projects_dir <- function() {
+    home <- Sys.getenv("USERPROFILE")
+    if (.Platform$OS.type != "windows" || !nzchar(home)) home <- path.expand("~")
+    file.path(home, "GiottoLens")
+}
+
+# A project name checked: letters, digits, '.', '_' and '-', starting with a
+# letter or digit
+.import_name_check <- function(name, site) {
+    if (!is.character(name) || length(name) != 1L || is.na(name) ||
+            !grepl("^[A-Za-z0-9][A-Za-z0-9._-]*$", name))
+        stop("[", site, "] the project name must be letters, digits, '.', '_' or '-'",
+            call. = FALSE)
+    name
 }
 
 # The folder imported projects go in: preference `import_dir`, else
@@ -608,22 +1230,31 @@
     fallback
 }
 
+# `x` in letters, digits, '.', '_' and '-': other characters become '_';
+# "" for none
+.import_clean_name <- function(x) {
+    if (!is.character(x) || length(x) != 1L || is.na(x)) return("")
+    gsub("^[._-]+|[._-]+$", "", gsub("[^A-Za-z0-9._-]+", "_", trimws(x)))
+}
+
 # A project name from the dataset folder: the folder's name, or its parent's
-# for a folder named `outs`, in letters, digits, '.', '_' and '-'
+# for a folder named `outs` or `binned_outputs` (the one above `outs` for
+# `outs/binned_outputs`), in letters, digits, '.', '_' and '-'
 .import_project_name <- function(dir) {
+    if (basename(dir) == "binned_outputs") dir <- dirname(dir)
     name <- basename(dir)
     if (tolower(name) == "outs") name <- basename(dirname(dir))
-    name <- gsub("^[._-]+|_+$", "", gsub("[^A-Za-z0-9._-]+", "_", name))
+    name <- .import_clean_name(name)
     if (nzchar(name)) name else "giotto_project"
 }
 
-# `<base>/<project name>`, with `_2`, `_3`... when taken; "" without `base`
-.import_default_project <- function(dir, base) {
+# `<base>/<name>` (by default the dataset folder's name), with `_2`, `_3`...
+# when taken; "" without `base`
+.import_default_project <- function(dir, base, name = .import_project_name(dir)) {
     if (is.null(base)) return("")
-    name <- .import_project_name(dir)
     path <- file.path(base, name)
     i <- 1L
-    while (file.exists(path) && length(list.files(path, all.files = TRUE, no.. = TRUE))) {
+    while (file.exists(path) && length(.folder_entries(path))) {
         i <- i + 1L
         path <- file.path(base, paste0(name, "_", i))
     }
@@ -645,7 +1276,7 @@
             call. = FALSE)
     if (file.exists(path)) {
         if (!dir.exists(path)) stop("[", site, "] ", path, " is a file", call. = FALSE)
-        if (length(list.files(path, all.files = TRUE, no.. = TRUE))) {
+        if (length(.folder_entries(path))) {
             if (empty || !file.exists(file.path(path, "giottodir.json")))
                 stop("[", site, "] ", path, " is not empty; choose a new or empty folder",
                     call. = FALSE)
@@ -671,17 +1302,24 @@
     name
 }
 
-# Arguments given to import_dataset(): names of the reader's arguments
-.import_args_check <- function(spec, args, site) {
+# Arguments given to import_dataset(): names of the reader's arguments. With
+# `spec$reader`: its arguments and those of its create_gobject() for `dir`.
+.import_args_check <- function(spec, args, site, dir = NULL) {
     if (!length(args)) return(list())
-    ok <- setdiff(names(formals(getExportedValue("Giotto", spec$fun))),
-        c(spec$dir_arg, "backend", "verbose"))
+    ok <- if (is.null(spec$reader)) names(formals(getExportedValue("Giotto", spec$fun))) else {
+        tmp <- tempfile("lens_detect")
+        on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+        x <- suppressWarnings(suppressMessages(getExportedValue("Giotto", spec$reader)(dir,
+            backend = .import_detect_backend(tmp))))
+        c(names(formals(getExportedValue("Giotto", spec$reader))), names(formals(x$create_gobject)))
+    }
+    ok <- setdiff(ok, c(spec$dir_arg, "backend", "verbose", "gobject"))
     nm <- names(args)
     if (is.null(nm) || any(!nzchar(nm)))
         stop("[", site, "] the reader's arguments must be named", call. = FALSE)
     bad <- setdiff(nm, ok)
     if (length(bad))
-        stop("[", site, "] not an argument of Giotto::", spec$fun, "(): ",
+        stop("[", site, "] not an argument of Giotto::", spec$fun %||% spec$reader, "(): ",
             paste(bad, collapse = ", "), call. = FALSE)
     args
 }
@@ -690,18 +1328,181 @@
 .import_code <- function(spec, dir, args, project, snapshot, description) {
     r <- function(v) paste(deparse(v, width.cutoff = 500L), collapse = "")
     if (!nzchar(project)) project <- "<project folder>"
-    a <- c(sprintf("%s = %s", spec$dir_arg, r(dir)),
-        if (length(args)) sprintf("%s = %s", names(args), vapply(args, r, "")),
-        "backend = src")
+    arg <- function(a) if (length(a)) sprintf("%s = %s", names(a), vapply(a, r, "")) else character()
+    create <- if (is.null(spec$reader)) {
+        a <- c(sprintf("%s = %s", spec$dir_arg, r(dir)), arg(args), "backend = src")
+        sprintf("g <- Giotto::%s(\n    %s\n)", spec$fun, paste(a, collapse = ",\n    "))
+    } else {
+        split <- .import_reader_split(spec, args)
+        a <- c(sprintf("%s = %s", spec$dir_arg, r(dir)), arg(split$reader), "backend = src")
+        c(sprintf("x <- Giotto::%s(\n    %s\n)", spec$reader, paste(a, collapse = ",\n    ")),
+            if (length(split$create))
+                sprintf("g <- x$create_gobject(\n    %s\n)", paste(arg(split$create),
+                    collapse = ",\n    "))
+            else "g <- x$create_gobject()")
+    }
     paste(c(
         sprintf("GiottoDisk::setArtifactDumpDir(%s)", r(project)),
         sprintf("src <- GiottoDisk::sourceCreate(%s)", r(project)),
-        sprintf("g <- Giotto::%s(\n    %s\n)", spec$fun, paste(a, collapse = ",\n    ")),
+        create,
         sprintf("GiottoDisk::snapshotSave(src, g, name = %s%s%s)", r(snapshot),
             if (!is.null(description)) paste0(", description = ", r(description)) else "",
-            if (!is.null(spec$platform)) paste0(", extra = list(platform = ", r(spec$platform), ")")
-            else "")
+            if (length(extra <- .import_extra(spec, dir))) paste0(", extra = ", r(extra)) else "")
     ), collapse = "\n")
+}
+
+# The arguments of a `spec$reader` platform: list(reader, create), those of
+# the import function (`spec$reader_args`) and those of its create_gobject()
+.import_reader_split <- function(spec, args) {
+    r <- names(args) %in% spec$reader_args
+    list(reader = args[r], create = args[!r])
+}
+
+# Files an operating system puts in folders, left out when a folder is
+# checked for being empty
+.os_files <- c(".DS_Store", "Thumbs.db", "desktop.ini")
+
+# The entries of folder `path`, without the operating system's files
+.folder_entries <- function(path) {
+    setdiff(list.files(path, all.files = TRUE, no.. = TRUE), .os_files)
+}
+
+# ── Import record ────────────────────────────────────────────────────────────
+# An import writes `.lens_import.json` in its project folder before it starts:
+# the files the folder held (relative, recursive) and the bytes of its
+# giottodir.json. When the import ends, the record gets the files it added
+# and the snapshots it made. .import_remove() deletes only those files.
+
+.import_record_name <- ".lens_import.json"
+
+# Files under `path`, relative, recursive; without the record and the
+# operating system's files
+.import_files <- function(path) {
+    f <- list.files(path, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+    f[f != .import_record_name & !basename(f) %in% .os_files]
+}
+
+# Folders under `path`, relative, recursive
+.import_dirs <- function(path) {
+    d <- list.dirs(path, full.names = FALSE, recursive = TRUE)
+    d[nzchar(d)]
+}
+
+.import_record_lists <- c("before", "dirs", "added", "added_dirs", "tags")
+
+.import_record_read <- function(path) {
+    f <- file.path(path, .import_record_name)
+    if (!file.exists(f)) return(NULL)
+    r <- tryCatch(jsonlite::fromJSON(f, simplifyVector = FALSE), error = function(e) NULL)
+    if (!is.list(r)) return(NULL)
+    for (k in .import_record_lists) r[[k]] <- as.character(unlist(r[[k]]))
+    r
+}
+
+.import_record_write <- function(path, rec) {
+    for (k in .import_record_lists) if (!is.null(rec[[k]])) rec[[k]] <- as.list(rec[[k]])
+    f <- file.path(path, .import_record_name)
+    jsonlite::write_json(rec, paste0(f, ".tmp"), auto_unbox = TRUE, null = "null", digits = NA)
+    file.rename(paste0(f, ".tmp"), f)
+    invisible()
+}
+
+# The record of an import starting into `path`; `before` as
+# .import_project_state() (NULL: the import makes the folder)
+.import_record_start <- function(path, before, platform, dir, snapshot) {
+    dir.create(path, showWarnings = FALSE, recursive = TRUE)
+    .import_record_write(path, list(version = 1L, state = "running", created = is.null(before),
+        platform = platform, dir = dir, snapshot = snapshot,
+        started = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+        before = if (!is.null(before)) .import_files(path) else character(),
+        dirs = if (!is.null(before)) .import_dirs(path) else character(),
+        giottodir = if (!is.null(before$json)) jsonlite::base64_enc(before$json)))
+}
+
+# The record of an import into `path` that ended: the files it added and the
+# snapshots of the project
+.import_record_done <- function(path) {
+    rec <- .import_record_read(path)
+    if (is.null(rec)) return(invisible())
+    rec$state <- "done"
+    rec$added <- setdiff(.import_files(path), rec$before)
+    rec$added_dirs <- setdiff(.import_dirs(path), rec$dirs)
+    rec$tags <- tryCatch(as.character(GiottoDisk::snapshotInfo(
+        suppressMessages(GiottoDisk::sourceCreate(path)))$tag), error = function(e) character())
+    .import_record_write(path, rec)
+}
+
+.snapshot_tags <- function(path) {
+    if (!file.exists(file.path(path, "giottodir.json"))) return(character())
+    tryCatch(as.character(GiottoDisk::snapshotInfo(
+        suppressMessages(GiottoDisk::sourceCreate(path)))$tag), error = function(e) character())
+}
+
+# Whether the import recorded in project `path` can be removed: list(ok,
+# reason, record, added, added_dirs). The files and folders it added, outside
+# `lens/` (the viewer's sessions and saves, kept); refused when the project has
+# snapshots the import did not make or other files added since.
+.import_removable <- function(path) {
+    rec <- .import_record_read(path)
+    if (is.null(rec))
+        return(list(ok = FALSE, reason = "no record of an import made by GiottoLens"))
+    now <- .import_files(path)
+    now <- now[!startsWith(now, "lens/")]
+    tags <- .snapshot_tags(path)
+    if (identical(rec$state, "done")) {
+        other <- setdiff(tags, rec$tags)
+        if (length(other))
+            return(list(ok = FALSE, record = rec, reason = paste0("the project has ",
+                length(other), " snapshot(s) made after the import")))
+        added <- intersect(rec$added, now)
+        added_dirs <- rec$added_dirs
+        since <- setdiff(now, c(rec$before, rec$added))
+        if (length(since))
+            return(list(ok = FALSE, record = rec, reason = paste0(length(since),
+                " file(s) were added after the import, such as ", since[[1L]])))
+    } else {
+        if (length(tags) > 1L)
+            return(list(ok = FALSE, record = rec, reason = paste0("the project has ",
+                length(tags), " snapshots")))
+        added <- setdiff(now, rec$before)
+        added_dirs <- setdiff(.import_dirs(path), rec$dirs)
+    }
+    added_dirs <- added_dirs[!(added_dirs == "lens" | startsWith(added_dirs, "lens/"))]
+    list(ok = TRUE, record = rec, added = added, added_dirs = added_dirs)
+}
+
+# Remove what the import recorded in project `path` added: its files, the
+# folders it made when they are then empty, and the record; giottodir.json as it
+# was. A project folder the import made is removed when nothing else is left
+# in it. Returns the number of files removed.
+.import_remove <- function(path, site) {
+    path <- normalizePath(path, mustWork = FALSE)
+    if (!dir.exists(path)) stop("[", site, "] no folder ", path, call. = FALSE)
+    chk <- .import_removable(path)
+    if (!isTRUE(chk$ok)) stop("[", site, "] cannot remove the import in ", path, ": ",
+        chk$reason, call. = FALSE)
+    rec <- chk$record
+    unlink(file.path(path, chk$added))
+    made <- chk$added_dirs
+    made <- made[order(-nchar(gsub("[^/]", "", made)), made)]
+    for (d in made) {
+        full <- file.path(path, d)
+        if (dir.exists(full) && !length(.folder_entries(full))) unlink(full, recursive = TRUE)
+    }
+    if (!is.null(rec$giottodir) && nzchar(rec$giottodir))
+        writeBin(jsonlite::base64_dec(rec$giottodir), file.path(path, "giottodir.json"))
+    unlink(file.path(path, .import_record_name))
+    if (isTRUE(rec$created) && !length(.folder_entries(path))) unlink(path, recursive = TRUE)
+    invisible(length(chk$added))
+}
+
+# What the project page shows of the import recorded in `path`: list(removable,
+# reason, files, state), or NULL without a record
+.import_record_info <- function(path) {
+    chk <- .import_removable(path)
+    if (is.null(chk$record)) return(NULL)
+    list(removable = isTRUE(chk$ok), reason = chk$reason, files = length(chk$added),
+        state = chk$record$state)
 }
 
 # What a project folder holds before an import: NULL for a folder the import
@@ -736,7 +1537,8 @@
 # reader's steps; tilework's progressr updates count the running step's
 # tiles; the reader's messages are the log and the job's progress text.
 .jw_import <- function(fun, args, project, snapshot, description, threads, method,
-                       steps = list(), platform = NULL) {
+                       steps = list(), platform = NULL, reader = NULL, reader_args = character(),
+                       extra = NULL) {
     options(giotto.cores = threads, giotto.no_python_warn = TRUE, progressr.enable = TRUE)
     tr <- .lens_step_tracker(c(list(list(id = "project", label = "Create the project")), steps,
         list(list(id = "snapshot", label = "Save the snapshot"))))
@@ -760,8 +1562,14 @@
         GiottoDisk::setArtifactDumpDir(project, verbose = FALSE)
         src <- GiottoDisk::sourceCreate(project)
         tr$set("project", state = "done")
-        reader <- getExportedValue("Giotto", fun)
-        g <- withCallingHandlers(do.call(reader, c(args, list(backend = src, verbose = TRUE))),
+        create <- if (is.null(reader)) function()
+            do.call(getExportedValue("Giotto", fun), c(args, list(backend = src, verbose = TRUE)))
+        else function() {
+            r <- names(args) %in% reader_args
+            x <- do.call(getExportedValue("Giotto", reader), c(args[r], list(backend = src)))
+            do.call(x$create_gobject, c(args[!r], list(verbose = TRUE)))
+        }
+        g <- withCallingHandlers(create(),
             giottodisk_step = function(s) tr$step(s$id, s$label, s$state),
             message = function(m) {
                 note(conditionMessage(m))
@@ -770,7 +1578,7 @@
         tr$set("snapshot", state = "running")
         suppressMessages(GiottoDisk::snapshotSave(src, g, name = snapshot, keep = TRUE,
             creator = "GiottoLens", description = description, method = method,
-            extra = if (!is.null(platform)) list(platform = platform), verbose = FALSE))
+            extra = extra %||% if (!is.null(platform)) list(platform = platform), verbose = FALSE))
         tr$set("snapshot", state = "done")
     }, error = function(e) tr$finish(FALSE))
     tr$finish(TRUE)

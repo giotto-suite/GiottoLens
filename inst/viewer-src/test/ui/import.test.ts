@@ -57,6 +57,13 @@ describe('import form', () => {
     expect(changed({ ...score, default: 2 }, 2)).toBe(false);
   });
 
+  it('compares a choice by the value picked', () => {
+    const bin: Field = { key: 'bin', label: 'Bin size', group: 'loading', type: 'choice', value: 8, default: 8,
+      choices: [{ value: 2, label: '2 \u00b5m' }, { value: 8, label: '8 \u00b5m' }, { value: 16, label: '16 \u00b5m' }] };
+    expect(changed(bin, 8)).toBe(false);
+    expect(changed(bin, 16)).toBe(true);
+  });
+
   it('shows each step with its mark, time and, while it counts, a bar', () => {
     const now = 1000 * 1000;
     const rows = stepRows([

@@ -16,7 +16,7 @@ export interface Field {
   key: string;
   label: string;
   group: 'files' | 'images' | 'loading';
-  type: 'path' | 'rows' | 'bool' | 'number' | 'text';
+  type: 'path' | 'rows' | 'bool' | 'number' | 'text' | 'choice';
   value: FieldValue;
   default: FieldValue;
   help?: string | null;
@@ -25,12 +25,18 @@ export interface Field {
   columns?: string[];           // a rows field's text columns
   min?: number;
   optional?: boolean;           // a number field that can be empty (null)
+  choices?: Choice[];           // a choice field's values, as buttons in a row
 }
+
+export interface Choice { value: string | number; label: string }
 
 export interface ImportForm {
   platform: string;
   label: string;
   dir: string;
+  name?: string;                // the sample's name from the run's files (adr/0035)
+  name_source?: string;
+  description?: string | null;
   info: { label: string; value: string }[];
   notes: string[];
   fields: Field[];
@@ -87,13 +93,18 @@ export function changed(f: Field, v: FieldValue): boolean {
   return canon(f, v) !== canon(f, f.default);
 }
 
-// What import_code / import_run send: `project`, the project imported into.
-// `analyze`: start Preprocessing when the imported snapshot opens
+// A new project: folder `name` in folder `parent` (adr/0035)
+export interface NewProject { parent: string; name: string }
+
+// What import_code / import_run send: `project`, the project imported into,
+// or a new one (`new_project`). `analyze`: start Preprocessing when the
+// imported snapshot opens
 export function request(form: ImportForm, values: Record<string, FieldValue>,
-  project: string, snapshot: string, description: string, analyze = false) {
+  project: string | NewProject, snapshot: string, description: string, analyze = false) {
   const vals: Record<string, FieldValue> = {};
   for (const f of form.fields) vals[f.key] = clean(values[f.key] ?? f.value);
-  return { platform: form.platform, dir: form.dir, values: vals, project, snapshot, description, analyze };
+  const where = typeof project === 'string' ? { project } : { project: '', new_project: project };
+  return { platform: form.platform, dir: form.dir, values: vals, ...where, snapshot, description, analyze };
 }
 
 // An empty row for a rows field

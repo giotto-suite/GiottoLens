@@ -1,5 +1,26 @@
 # GiottoLens (development version)
 
+* The project dialog opens on its own when the viewer has no object, and stays open until a
+  snapshot opens. While an import runs the dialog shows only its steps and cannot be closed;
+  a failed or cancelled import shows the form again. "Open a project" folds away under
+  "Create new project…", which
+  takes a technology (Xenium, Atera, CosMx, MERSCOPE, Visium, Visium HD or Stereo-seq), the
+  dataset folder, the project's name, description and folder, then
+  the import form, and imports into a new folder named for the project. The name is read from
+  the run's files: `region_name` (else `run_name`) of `experiment.xenium` or
+  `experiment.spatial`, `experimentName` and the region of MERSCOPE's `experiment.json`,
+  `Run_Tissue_name` of CosMx's cell metadata, `Sample ID` of Space Ranger's
+  `metrics_summary.csv` (Visium, Visium HD), the chip's serial number for Stereo-seq; else the
+  dataset folder's
+  name. MERSCOPE's `experimentDescription` fills the description, saved with the snapshot.
+  Both stay as edited. A Visium HD dataset can be the `outs` folder or the Space Ranger output
+  folder holding it; its `binned_outputs` folder is read. The project folder's dialog starts in the folder shown. The run's details (run name, region, start time, slide, cassette,
+  preparation, instrument and panel, as each platform has them) show under the name and are
+  recorded on the imported snapshot's `extra`, shown by the info button. Without preference
+  `import_dir`, new projects go in a folder
+  `GiottoLens` in the home folder (`USERPROFILE` on Windows), made when first used.
+  `viewer$detect_dataset()` returns `name`, `name_source`, `description` and `details`, and
+  `viewer$import_dataset()` names a new project the same way. See adr/0035.
 * Start a new project: the start page's "Start a new project…" makes a GiottoDisk project in
   a new or empty folder picked in a dialog and opens its page, where "Add dataset…" takes a
   Xenium output folder, fills a form from Giotto's reader (file paths with their status, the
@@ -21,6 +42,43 @@
   gene matrix, cell metadata, mosaic images, score threshold and negative control keywords,
   with the run's details from `experiment.json`. Choosing the experiment folder asks for a
   region folder. `import_dataset(platform = "merscope")` does the same from R.
+* "Add dataset…" also takes a Visium Space Ranger `outs` folder (`platform = "visium"`),
+  imported with `importVisium(backend = )` and `create_gobject()`: raw or filtered expression,
+  gene symbols or Ensembl IDs, spot metadata, the hires image and spot polygons, with the
+  run's details from `metrics_summary.csv`. Choosing the folder above `outs` reads `outs`.
+* Bins with `array_row` / `array_col` on a hexagonal grid (Visium spots: columns of even rows
+  even) are drawn as hexagons the spot spacing across, turned with the grid, where they were
+  circles; bins on a square grid stay squares.
+* An import records what it adds to its project (`.lens_import.json`: the files the folder
+  held before, then the files it added and its snapshots). The project page's "Remove this
+  import…" (`viewer$remove_import()`) deletes only those files and puts `giottodir.json` back,
+  so the project takes an import again; the viewer's sessions and saves (`lens/`) and other
+  files stay. It is refused when the project has snapshots or files made after the import. An
+  import that did not end (R stopped during it) is removed the same way when importing into
+  the project again. A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as
+  empty for a new project.
+* Bin points (Stereo-seq `load_binpoints`, Visium HD `load_transcripts`) are not shown in the
+  viewer: a snapshot with them opens without points, with a message, where it stopped with
+  "points must be a giottoPoints, not giottoBinPoints". The import form says so.
+* A snapshot opens on the spatial unit with expression: "cell" if it has expression, else
+  the first unit that has (`bin100` of a Stereo-seq bin import, whose `cell` polygons are
+  the tissue mask), then "cell". Preprocessing stopped with "Requested expression info not
+  found" on a unit without expression. The start page's spatial unit picker opens on the same unit.
+* Points and polygon stores whose tiles are written as several parquet files, or as
+  files other than `part-0.parquet` (Atera v1 and CosMx transcripts), open in the viewer:
+  each file is read as a tile of its own. They stopped with "no tile parquet found".
+* "Add dataset…" also takes Atera, CosMx, Visium HD and Stereo-seq output folders
+  (`platform = "atera"`, `"cosmx"`, `"visiumhd"`, `"stereoseq"`). Atera and CosMx import with
+  `createGiottoAteraObject(backend = )` and `createGiottoCosMxObject(backend = )`; Visium HD
+  and Stereo-seq with `importVisiumHD(backend = )` and `importStereoSeq(backend = )`, then
+  `create_gobject()`. Atera's form is the Xenium one (no gene panel), with the run's details
+  from `experiment.spatial`. CosMx's form loads the expression matrix (`load_expression =
+  TRUE`), sets the feature types from the control probe names in it (`Negative`,
+  `SystemControl`) and has the export's `version`.
+  Visium HD's form takes the `outs` folder and has the bin size (a row of buttons, one per
+  `square_<size>um` folder: 2 µm, 8 µm, 16 µm), raw or filtered expression,
+  tissue only and hexagon polygons; Stereo-seq's has the .gef, image, mask, bin type and size.
+  These imports show no checklist of steps.
 * Preprocessing's QC filter has "min counts per cell": cells with fewer raw counts over all
   features are removed before `filterGiotto()`, and the QC: counts panel shows the cutoff.
   Its default is 10 for a snapshot imported from MERSCOPE, 5 for one imported from Xenium,

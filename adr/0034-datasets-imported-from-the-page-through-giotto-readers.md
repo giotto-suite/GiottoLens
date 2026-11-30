@@ -82,7 +82,9 @@ result carry the R code of the import; the page's `import_code` gives it for edi
 - The form follows the reader: a new argument of `createGiotto<Platform>Object()` needs a
   field. A reader that stops at detection (Giotto's Xenium reader when no expression matrix is
   found) leaves nothing to edit.
-- One platform module per reader in `R/import.R`: Xenium, MERSCOPE.
+- One platform module per reader in `R/import.R`: Xenium, MERSCOPE, Atera, CosMx, Visium,
+  Visium HD, Stereo-seq. Visium, Visium HD and Stereo-seq import through
+  `import<Platform>(..., backend = src)$create_gobject(...)`.
 
 ## Alternatives considered
 
