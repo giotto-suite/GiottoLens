@@ -458,6 +458,17 @@
     sets
 }
 
+# What a template does, at length: its `description`, `inputs` and `outputs`,
+# else those of the analysis of the same id it was ported from (the Analysis
+# panel's catalog, `.analysis_entry_<id>()`), until the catalog retires
+.about_template <- function(ps) {
+    f <- get0(paste0(".analysis_entry_", ps$id), envir = environment(.about_template),
+        mode = "function")
+    ent <- if (!is.null(f)) f() else list()
+    list(description = ps$description %||% ent$description %||% "",
+        inputs = as.list(ps$inputs %||% ent$inputs), outputs = as.list(ps$outputs %||% ent$outputs))
+}
+
 
 # A step with help texts from the help files of the functions its parameters
 # are passed to (analysis-rd-help.R): its chunk read as a LensAnalysis step's run(), with
@@ -1559,8 +1570,10 @@
                 makes = .step_makes(cd, disk),
                 methods = if (!is.null(cd$methods) && !is.null(private$info))
                     private$offered_labels(cd$methods))))
-            templates <- unname(lapply(.step_templates(), function(ps) list(id = ps$id,
-                label = ps$label, brief = ps$brief, steps = vapply(ps$steps, `[[`, "", "step"))))
+            templates <- private$template_list %||% (private$template_list <- unname(lapply(
+                .step_templates(), function(ps) c(list(id = ps$id, label = ps$label,
+                    brief = ps$brief, steps = vapply(ps$steps, `[[`, "", "step")),
+                    .about_template(ps)))))
             ops <- unname(lapply(private$ops, function(sb) list(id = sb$id, label = sb$label,
                 brief = sb$brief, ctor = paste0(sb$methods$ctor, "()"),
                 methods = if (!is.null(private$info)) private$offered_labels(sb$methods))))
@@ -1741,6 +1754,7 @@
         value_nodes = list(),    # value nodes by name: list(name, type, value (R))
         view_list = list(),      # view nodes by id: list(id, step, result, view)
         view_seq = 0L,
+        template_list = NULL,    # the templates as state() sends them, made once
         item_keys = list(),      # feature_item() keys: list(okey, feat, values)
         wire_list = list(),      # wires: list(node, step, param, override)
         results = list(),        # by id: list(key, res, secs): done at that key

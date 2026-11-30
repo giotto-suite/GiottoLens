@@ -23,6 +23,10 @@ interface Module {
   needs: string;              // what it waits for while not available
   enter?(): void;
   exit?(): void;
+  // false: a module entered from its own place (the workflow editor, from the
+  // Analysis tray's modes), not listed in the modules menu nor lighting its
+  // button
+  listed?: boolean;
 }
 
 export const MODULES = {
@@ -36,11 +40,13 @@ export const MODULES = {
     exit: () => { if (store.getState().mode === 'landmark') actions.setMode('pan'); },
   },
   // The workflow editor (panels/workflow-editor.ts): the workflow's steps with
-  // its value nodes and wires, the library in the tray, one page
-  // whose headers the rail lists. Its view is docked only while it is on.
+  // its value nodes and wires, the templates and the library in the tray, the
+  // library one page whose headers the rail lists. Its view is docked only
+  // while it is on.
   workflow: {
     label: 'workflow editor', icon: 'workflow', view: 'workflow',
-    controls: ['library'],
+    controls: ['templates', 'library'],
+    listed: false,
     available: () => !!state.cells && !!state.manifest?.catalog,
     needs: 'a giotto object',
     exit: () => closeView('workflow'),
@@ -64,11 +70,14 @@ export const moduleOnly = (kind: ControlKind): boolean =>
 export const moduleView = (): string | null => moduleOf(activeModule())?.view ?? null;
 
 // For the modules menu
-export function moduleList(): { id: ModuleId; label: string; icon: string; on: boolean; available: boolean; needs: string }[] {
+export function moduleList(): {
+  id: ModuleId; label: string; icon: string; on: boolean; available: boolean; needs: string; listed: boolean;
+}[] {
   const on = activeModule();
   return (Object.keys(MODULES) as ModuleId[]).map(id => {
-    const m = moduleOf(id)!;
-    return { id, label: m.label, icon: m.icon, on: id === on, available: m.available(), needs: m.needs };
+    const m: Module = moduleOf(id)!;
+    return { id, label: m.label, icon: m.icon, on: id === on, available: m.available(), needs: m.needs,
+      listed: m.listed !== false };
   });
 }
 

@@ -397,9 +397,20 @@ test_that("the Steps view takes steps dragged in from the library and runs them"
     ch$remove("nn_network")
     expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 0", 30))
 
+    # Templates are a tab of their own; hovered, one says what it does at length
+    expect_false(br$js("!!document.querySelector('[data-panel=library-flyout] .wf-lib-item[data-template]')"))
+    br$js("document.querySelector('.wf-flytab[data-flytab=templates]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library-flyout] .wf-lib-item[data-template=interactions]')"))
+    br$js("document.querySelector('[data-panel=library-flyout] .wf-lib-item[data-template=interactions]').dispatchEvent(new MouseEvent('mouseenter'))")
+    expect_match(br$js("document.querySelector('.wf-about .wf-about-desc')?.textContent"), "neighbors")
+    expect_true(br$js("[...document.querySelectorAll('.wf-about .wf-about-h')].map(h => h.textContent).includes('outputs')"))
+    br$js("document.querySelector('[data-panel=library-flyout] .wf-lib-item[data-template=interactions]').dispatchEvent(new MouseEvent('mouseleave'))")
+    expect_false(br$js("!!document.querySelector('.wf-about')"))
     res <- drag("[data-panel=library-flyout] .wf-lib-item[data-template=interactions]", ".wf-gap[data-at='0']")
     expect_true(res$took)
     expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 2", 30))
+    br$js("document.querySelector('.wf-flytab[data-flytab=library]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library-flyout] .wf-lib-item[data-step=filter]')"))
     res <- drag("[data-panel=library-flyout] .wf-lib-item[data-step=filter]", ".wf-gap[data-at='0']")
     expect_true(res$took)
     expect_true(browser_wait(br, "window.__giottolens.workflow().steps.length === 3", 30))
@@ -866,6 +877,13 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s')", nview), 30))
     at <- unlist(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect(); return [r.x, r.y]; })()", nview)))
     expect_lt(abs(at[[1]] - to[[1]]), 40)
+    # Moved far off, it is in view again after "fit", with the spine
+    drag_to(centre(sprintf("%s .wf-view-name", nview)), c(space[[1]] + space[[3]] - 40, space[[2]] + space[[4]] - 20))
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s').getBoundingClientRect().right > document.querySelector('%s').getBoundingClientRect().right", nview, sp), 30))
+    br$js(sprintf("document.querySelector('%s .wf-space-fit').click()", sp))
+    expect_true(browser_wait(br, sprintf("(() => { const h = document.querySelector('%s').getBoundingClientRect();
+        return [...document.querySelectorAll('%s .wf-view, %s .wf-spine-node')].every(e => { const r = e.getBoundingClientRect();
+          return r.left >= h.left && r.right <= h.right && r.top >= h.top && r.bottom <= h.bottom; }); })()", sp, sp, sp), 30))
     # Removed by its button
     br$js(sprintf("document.querySelector('%s .wf-remove').click()", nview))
     expect_true(pump_until(function() nrow(ch$views()) == 2L, 10))
@@ -950,7 +968,13 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
         return !!g && g.querySelectorAll('.dv-tab').length === 1 &&
           getComputedStyle(g.querySelector('.dv-tabs-and-actions-container')).display === 'none'; })()"))
     expect_identical(br$js("window.__giottolens.store.getState().module"), "workflow")
+    # Entered from the Analysis tray: not in the modules menu, nor lighting its button
+    expect_false(br$js("document.querySelector('[data-panel=tools] [data-act=modules]').classList.contains('active')"))
+    expect_false(module_available(br, "workflow"))
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library] .wf-lib-item[data-step=cluster]')"))
+    # The templates in a control of their own, not in the library
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=templates] .wf-lib-item[data-template=preprocess]')"))
+    expect_false(br$js("!!document.querySelector('[data-panel=library] .wf-lib-item[data-template]')"))
     expect_true(browser_wait(br, "document.getElementById('drawer').classList.contains('narrow')"))
     expect_identical(br$js("document.querySelectorAll('[data-panel=analysis] .wf-glyph[data-step]:not([data-step=inputs])').length"), 2L)
     expect_true("workflow" %in% v$panels()$id)
@@ -1117,6 +1141,21 @@ test_that("in the workflow editor steps are selected, detached together, attache
     expect_identical(unlist(selected()), c("umap", "nn_network"))
     br$js(sprintf("document.querySelector('%s .wf-space-tool[data-tool=select]').click()", sp))
     expect_true(browser_wait(br, "window.__giottolens.store.getState().workflowSpace?.tool === 'select'"))
+    box("pca", "umap")
+    expect_identical(unlist(selected()), c("pca", "umap"))
+    # The Inputs head stands for the spine; views are selected as nodes are
+    br$js(sprintf("(() => {
+        const host = document.querySelector('%s');
+        const i = document.querySelector('%s .wf-spine-node .wf-inputs').getBoundingClientRect();
+        const v = document.querySelector('%s .wf-view').getBoundingClientRect();
+        const o = (x, y) => ({ clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true });
+        const end = o(v.left + 20, Math.max(v.top, i.bottom) + 10);
+        host.dispatchEvent(new PointerEvent('pointerdown', o(i.left - 10, i.top - 10)));
+        window.dispatchEvent(new PointerEvent('pointermove', end));
+        window.dispatchEvent(new PointerEvent('pointerup', end));
+      })()", sp, sp, sp))
+    expect_true(br$js(sprintf("document.querySelector('%s .wf-spine-node').classList.contains('wf-selected')", sp)))
+    expect_true(br$js(sprintf("document.querySelector('%s .wf-view').classList.contains('wf-selected')", sp)))
     box("pca", "umap")
     expect_identical(unlist(selected()), c("pca", "umap"))
     # Shift-click selects the run from the last one clicked, and does not open

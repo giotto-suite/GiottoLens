@@ -324,7 +324,7 @@ function zoomBy(f: number): void {
 function fit(): void {
   if (!host || !node || !world) return;
   const r = host.getBoundingClientRect();
-  const boxes = [node, ...world.querySelectorAll<HTMLElement>('.wf-vnode, .wf-loose')];
+  const boxes = [node, ...world.querySelectorAll<HTMLElement>('.wf-vnode, .wf-view, .wf-loose')];
   const x0 = Math.min(...boxes.map(b => b.offsetLeft));
   const y0 = Math.min(...boxes.map(b => b.offsetTop));
   const w = Math.max(...boxes.map(b => b.offsetLeft + b.offsetWidth)) - x0;
@@ -337,12 +337,10 @@ function fit(): void {
   save();
 }
 
-// A drag on the background pans, as does the middle button anywhere; with the
-// select tool, or Shift, it draws a marquee. A click on the background clears
-// the selection
 // The background pans (the middle button anywhere); with the select tool, or
-// Shift, a drag on it is a marquee. While Space is held a drag anywhere pans,
-// over steps and nodes too, whatever the tool
+// Shift, a drag on it is a marquee, and a click on it clears the selection.
+// While Space is held a drag anywhere pans, over steps and nodes too,
+// whatever the tool
 let spaceHeld = false;
 function bindPan(h: HTMLElement): void {
   h.addEventListener('pointerdown', e => {
@@ -415,30 +413,10 @@ function scrolls(t: HTMLElement | null, dx: number, dy: number): boolean {
 }
 
 // The spine's head moves it
+// The spine moves by its head, with the selected nodes, views and groups when
+// it is selected (its Inputs head in a marquee, or a Cmd/Ctrl-click on either)
 function bindNodeDrag(hd: HTMLElement): void {
-  hd.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    hd.setPointerCapture(e.pointerId);
-    const [sx, sy] = cam.spine;
-    const x0 = e.clientX;
-    const y0 = e.clientY;
-    const move = (m: PointerEvent) => {
-      cam.spine = [Math.round(sx + (m.clientX - x0) / cam.k), Math.round(sy + (m.clientY - y0) / cam.k)];
-      place();
-      drawWires();
-    };
-    const up = () => {
-      hd.removeEventListener('pointermove', move);
-      hd.removeEventListener('pointerup', up);
-      hd.removeEventListener('pointercancel', up);
-      save();
-    };
-    hd.addEventListener('pointermove', move);
-    hd.addEventListener('pointerup', up);
-    hd.addEventListener('pointercancel', up);
-  });
+  bindFloatMove(hd, SPINE);
 }
 
 // A step dragged over the space, not over a gap: the nearest gap within SNAP.
@@ -615,6 +593,8 @@ function marquee(e: PointerEvent): void {
     return [
       ...[...world!.querySelectorAll<HTMLElement>('.wf-step[data-step]')].filter(on).map(q => `s:${q.dataset.step}`),
       ...[...world!.querySelectorAll<HTMLElement>('.wf-vnode[data-node]')].filter(on).map(q => `n:${q.dataset.node}`),
+      ...[...world!.querySelectorAll<HTMLElement>('.wf-view[data-view]')].filter(on).map(q => `v:${q.dataset.view}`),
+      ...[...world!.querySelectorAll<HTMLElement>('.wf-spine-node .wf-inputs')].filter(on).map(() => SPINE),
     ];
   };
   const move = (m: PointerEvent) => {
@@ -648,6 +628,8 @@ function allSteps(): string[] {
 }
 const selSteps = () => allSteps().filter(id => selected.has(`s:${id}`));
 const selNodes = () => (workflowModel()?.nodes ?? []).map(n => n.name).filter(n => selected.has(`n:${n}`));
+const selViews = () => (workflowModel()?.views ?? []).map(v => v.id).filter(v => selected.has(`v:${v}`));
+const SPINE = 'w:spine';   // the selection's key for the spine
 
 // The steps a drag of step `id` takes: the selected ones when it is one of them
 export function selectedFor(id: string): string[] {
@@ -665,6 +647,9 @@ function showSelection(): void {
     e.classList.toggle('wf-selected', selected.has(`s:${e.dataset.step}`));
   for (const e of world.querySelectorAll<HTMLElement>('.wf-vnode[data-node]'))
     e.classList.toggle('wf-selected', selected.has(`n:${e.dataset.node}`));
+  for (const e of world.querySelectorAll<HTMLElement>('.wf-view[data-view]'))
+    e.classList.toggle('wf-selected', selected.has(`v:${e.dataset.view}`));
+  node?.classList.toggle('wf-selected', selected.has(SPINE));
   if (selLabel) selLabel.textContent = selected.size ? `${selected.size} selected` : '';
 }
 
@@ -681,15 +666,16 @@ function keepSelected(loose: LooseGroup[]): void {
     }
   }
   const keep = new Set([...allSteps().map(id => `s:${id}`),
-    ...(workflowModel()?.nodes ?? []).map(n => `n:${n.name}`)]);
+    ...(workflowModel()?.nodes ?? []).map(n => `n:${n.name}`),
+    ...(workflowModel()?.views ?? []).map(v => `v:${v.id}`), SPINE]);
   for (const k of [...selected]) if (!keep.has(k)) selected.delete(k);
   showSelection();
 }
 
 // On a step's header (before its own click opens it): Shift-click selects the
 // steps from the last one clicked to it, in the same list (the spine or a
-// group); Cmd/Ctrl-click adds it or takes it out. On a node's or group's
-// head, either adds it or takes it out
+// group); Cmd/Ctrl-click adds it or takes it out. On a node's, view's or
+// group's head, either adds it or takes it out
 function onSelectClick(e: MouseEvent): void {
   const toggle = e.metaKey || e.ctrlKey;
   if (!e.shiftKey && !toggle) return;
@@ -698,6 +684,8 @@ function onSelectClick(e: MouseEvent): void {
   let keys: string[] = [];
   const step = t.closest('.wf-hd, .wf-line-hd')?.closest<HTMLElement>('.wf-step[data-step]');
   const vnode = t.closest('.wf-vnode-hd')?.closest<HTMLElement>('.wf-vnode[data-node]');
+  const view = t.closest('.wf-view-hd')?.closest<HTMLElement>('.wf-view[data-view]');
+  const spineHd = t.closest('.wf-spine-node > .wf-node-hd, .wf-spine-node .wf-inputs-hd');
   const group = t.closest('.wf-loose-hd')?.closest<HTMLElement>('.wf-loose[data-group]');
   if (step && e.shiftKey && !toggle) {
     e.preventDefault();
@@ -717,6 +705,8 @@ function onSelectClick(e: MouseEvent): void {
   }
   if (step) { keys = [`s:${step.dataset.step}`]; anchorStep = step.dataset.step!; }
   else if (vnode) keys = [`n:${vnode.dataset.node}`];
+  else if (view) keys = [`v:${view.dataset.view}`];
+  else if (spineHd) keys = [SPINE];
   else if (group) keys = (workflowModel()?.loose ?? []).find(g => g.group === group.dataset.group)
     ?.steps.map(c => `s:${c.id}`) ?? [];
   if (!keys.length) return;
@@ -785,6 +775,10 @@ function removeSelected(): void {
     if (cam.nodes) delete cam.nodes[name];
     sendToR('workflow_node_remove', { name });
   }
+  for (const view of selViews()) {
+    if (cam.views) delete cam.views[view];
+    sendToR('workflow_view_remove', { view });
+  }
   save(true);
   setSelection([]);
 }
@@ -794,6 +788,8 @@ function copySelected(): void {
   if (!world) return;
   const ids = selSteps();
   const nodes = selNodes();
+  // Views go with the steps they draw; selected alone, nothing to copy
+  if (!ids.length && !nodes.length) return;
   const at = (e: Element | null): [number, number] | null => {
     if (!e?.getClientRects().length) return null;
     const b = e.getBoundingClientRect();
@@ -925,6 +921,7 @@ function bindFloatMove(hd: HTMLElement, key: string): void {
         ? world?.querySelector<HTMLElement>(`.wf-vnode[data-node="${CSS.escape(k.slice(2))}"]`)
         : k.startsWith('v:')
         ? world?.querySelector<HTMLElement>(`.wf-view[data-view="${CSS.escape(k.slice(2))}"]`)
+        : k === SPINE ? node
         : world?.querySelector<HTMLElement>(`.wf-loose[data-group="${CSS.escape(k.slice(2))}"]`);
       return box ? { k, box, x: box.offsetLeft, y: box.offsetTop } : null;
     }).filter((x): x is NonNullable<typeof x> => !!x);
@@ -942,6 +939,7 @@ function bindFloatMove(hd: HTMLElement, key: string): void {
         it.box.style.top = `${p[1]}px`;
         if (it.k.startsWith('n:')) cam.nodes = { ...cam.nodes, [it.k.slice(2)]: p };
         else if (it.k.startsWith('v:')) cam.views = { ...cam.views, [it.k.slice(2)]: p };
+        else if (it.k === SPINE) cam.spine = p;
         else cam.groups = { ...cam.groups, [it.k.slice(2)]: p };
       }
       drawWires();
@@ -957,15 +955,15 @@ function bindFloatMove(hd: HTMLElement, key: string): void {
     window.addEventListener('pointercancel', up);
   });
 }
-// What a drag of node, view or group `key` (`n:` / `v:` / `g:`) moves: a view
-// moves alone
+// What a drag of node, view, group or the spine `key` (`n:` / `v:` / `g:` /
+// SPINE) moves: with the selected ones when it is one of them
 function floating(key: string): string[] {
-  if (key.startsWith('v:')) return [key];
   const loose = workflowModel()?.loose ?? [];
   const groupOn = (g: LooseGroup) => g.steps.some(c => selected.has(`s:${c.id}`));
-  const on = key.startsWith('n:') ? selected.has(key) : loose.some(g => `g:${g.group}` === key && groupOn(g));
+  const on = key.startsWith('g:') ? loose.some(g => `g:${g.group}` === key && groupOn(g)) : selected.has(key);
   if (!on) return [key];
-  return [...selNodes().map(n => `n:${n}`), ...loose.filter(groupOn).map(g => `g:${g.group}`)];
+  return [...selNodes().map(n => `n:${n}`), ...selViews().map(v => `v:${v}`),
+    ...loose.filter(groupOn).map(g => `g:${g.group}`), ...(selected.has(SPINE) ? [SPINE] : [])];
 }
 
 // The middle of `e` in world px, or null when it is not shown

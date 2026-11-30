@@ -27,7 +27,7 @@ import { createLayersPanel } from './layers.ts';
 import { createSelectionPanel } from './selection.ts';
 import { activeModule, moduleControls, moduleOnly, setModule, moduleList } from './modules.ts';
 import { showData } from './tools.ts';
-import { createLibPage, libAnchors } from './workflow.ts';
+import { createLibPage, createTemplatePage, libAnchors } from './workflow.ts';
 
 // `icon`: lucide's name. `available`: whether this launch has what the
 // control shows. A control a module offers (panels/modules.ts) is on the rail
@@ -60,8 +60,9 @@ const CONTROLS = {
   selection:   { create: createSelectionPanel, icon: 'square-dashed-mouse-pointer' },
   register:    { create: createRegisterPanel, icon: 'crosshair', available: hasImages },
   annotations: { create: createAnnotationsPanel, icon: 'pen-tool' },
-  // The library, one page with a header per section, offered by the
-  // workflow module
+  // The templates, and the library, one page with a header per section,
+  // offered by the workflow module
+  templates:   { create: createTemplatePage, icon: 'layers', title: 'templates', available: hasCatalog },
   library:     { create: createLibPage, icon: 'library-big', title: 'library', available: hasCatalog,
                  anchors: libAnchors },
 } satisfies Record<string, Control>;

@@ -465,6 +465,18 @@
     .wf-vnode-value { width: 100%; box-sizing: border-box; font-family: monospace; }
     .wf-vnode-uses { margin-top: 3px; font-size: 10px; color: var(--fg-3); }
     .wf-port.wf-port-out { left: auto; right: -5px; border-color: #f59e0b; background: #f59e0b; width: 10px; height: 10px; margin-top: -5px; }
+    /* Templates: hovered, what one does at length (workflow.ts showAbout()) */
+    .wf-about { position: fixed; z-index: 60; width: 300px; padding: 8px 10px; border: 1px solid var(--bg-3); border-radius: 6px;
+      background: var(--bg-1); color: var(--fg-1); font-size: 11px; line-height: 1.45; box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+      pointer-events: none; }
+    .wf-about-title { font-weight: 600; color: var(--fg-0); margin-bottom: 4px; }
+    .wf-about-h { margin-top: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-3); }
+    .wf-about-list { margin: 2px 0 0; padding-left: 16px; }
+    .wf-about-steps { color: var(--fg-2); }
+    .wf-flytabs { flex: 1; display: inline-flex; gap: 2px; }
+    .wf-flytab { padding: 1px 8px; font-size: 11px; }
+    .wf-flytab.active { background: var(--accent-bg); color: var(--accent-fg); }
+    .wf-tplpage { overflow-y: auto; }
     /* View nodes: a step's results, from the ports on its right edge */
     .wf-outs { position: absolute; right: -6px; top: 9px; display: flex; flex-direction: column; gap: 5px; z-index: 1; }
     .wf-port.wf-port-res { position: static; margin: 0; width: 10px; height: 10px; border-color: var(--accent); background: var(--bg-1); }
@@ -528,7 +540,8 @@
     .wf-loose .wf-step { background: var(--bg-1); border-left-style: dashed; }
     .wf-loose .an-badge { color: var(--fg-3); }
     .wf-wire-loose { stroke-dasharray: 2 4; stroke-opacity: 0.5; }
-    .wf-step.wf-selected, .wf-vnode.wf-selected { box-shadow: 0 0 0 2px var(--accent); }
+    .wf-step.wf-selected, .wf-vnode.wf-selected, .wf-view.wf-selected { box-shadow: 0 0 0 2px var(--accent); }
+    .wf-spine-node.wf-selected > .wf-node-hd, .wf-spine-node.wf-selected .wf-inputs { box-shadow: 0 0 0 2px var(--accent); }
     .wf-space-sel { margin-left: 6px; color: var(--accent); cursor: help; }
     .wf-dragging .wf-space.wf-drop-apart { background-color: var(--bg-1); }
     .wf-space.wf-tool-select { cursor: crosshair; }

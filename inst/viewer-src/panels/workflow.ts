@@ -86,7 +86,12 @@ interface LibStep {
   object: boolean; declared: boolean; changes_cells: boolean; requires: Need[];
   methods?: string[] | null; makes?: string[];
 }
-interface Template { id: string; label: string; brief: string; steps: string[] }
+// `description`, `inputs`, `outputs`: what it does at length (from the
+// analysis it was ported from)
+interface Template {
+  id: string; label: string; brief: string; steps: string[];
+  description?: string; inputs?: string[]; outputs?: string[];
+}
 interface LibOp { id: string; label: string; brief: string; ctor: string; methods?: string[] | null }
 interface OpInst { id: string; op: string; label: string; brief: string; ctor: string; params: Param[] }
 interface Table { id: string; title: string; [k: string]: unknown }
@@ -1127,6 +1132,85 @@ function renderLibrary(): void {
   fillPage();
 }
 
+// ── Templates: a bin of their own ───────────────────────────────────────────
+//
+// Ready-made runs of steps, apart from the library: a control of their own in
+// the workflow editor's tray (createTemplatePage()), a tab of the library
+// flyout. Hovering one shows at once what it does at length: the description,
+// inputs and outputs of the analysis it was ported from, and its steps.
+
+function templateItems(): HTMLElement[] {
+  if (!wf) return [];
+  const n = wf.steps.length;
+  const q = libFilter.trim().toLowerCase();
+  return wf.templates.filter(p => !q || [p.label, p.brief, p.description ?? ''].some(x => x.toLowerCase().includes(q)))
+    .map(p => {
+      const names = p.steps.map(id => libStep(id)?.label ?? id).join(' \u2192 ');
+      const it = libItem(p.label, p.brief, { kind: 'template', id: p.id },
+        () => sendToR('workflow_add', { template: p.id, at: n + 1 }), [chip(`${p.steps.length} steps`, '', names)]);
+      it.dataset.template = p.id;
+      it.addEventListener('mouseenter', () => showAbout(it, p, names));
+      it.addEventListener('mouseleave', hideAbout);
+      it.addEventListener('dragstart', hideAbout);
+      return it;
+    });
+}
+
+let about: HTMLElement | null = null;
+function showAbout(it: HTMLElement, p: Template, names: string): void {
+  hideAbout();
+  about = el('div', 'wf-about');
+  about.append(el('div', 'wf-about-title', p.label), el('div', 'wf-about-desc', p.description || p.brief));
+  const list = (title: string, xs: string[] | undefined) => {
+    if (!xs?.length) return;
+    const ul = el('ul', 'wf-about-list');
+    for (const x of xs) ul.append(el('li', '', x));
+    about!.append(el('div', 'wf-about-h', title), ul);
+  };
+  list('inputs', p.inputs);
+  list('outputs', p.outputs);
+  about.append(el('div', 'wf-about-h', 'steps'), el('div', 'wf-about-steps', names));
+  document.body.append(about);
+  // Beside the item: right of it where there is room, else left
+  const r = it.getBoundingClientRect();
+  const w = about.offsetWidth;
+  const h = about.offsetHeight;
+  const x = r.right + 8 + w <= window.innerWidth ? r.right + 8 : Math.max(8, r.left - 8 - w);
+  const y = Math.min(Math.max(8, r.top), window.innerHeight - h - 8);
+  about.style.left = `${x}px`;
+  about.style.top = `${y}px`;
+}
+function hideAbout(): void {
+  about?.remove();
+  about = null;
+}
+
+let tplPage: HTMLElement | null = null;
+export function createTemplatePage(body: HTMLElement): TrayHandle {
+  const list = el('div', 'wf-libsec wf-libpage wf-tplpage');
+  body.append(list);
+  tplPage = list;
+  openWorkflow();
+  fillTemplates();
+  return {
+    destroy() { if (tplPage === list) tplPage = null; hideAbout(); list.remove(); },
+    show() { fillTemplates(); },
+  };
+}
+function fillTemplates(): void {
+  const list = tplPage;
+  if (!list) return;
+  hideAbout();
+  if (!wf) { list.replaceChildren(el('div', 'panel-note', 'waiting for R\u2026')); return; }
+  const top = list.scrollTop;
+  const items = templateItems();
+  list.replaceChildren(...items);
+  if (!items.length) list.append(el('div', 'panel-note wf-lib-none',
+    libFilter.trim() ? 'nothing here matches the search' : 'none for this object'));
+  createIcons({ icons, root: list });
+  list.scrollTop = top;
+}
+
 const closedSections = () => store.getState().libraryClosed ?? [];
 function setSection(id: string, open: boolean): void {
   const rest = closedSections().filter(x => x !== id);
@@ -1146,9 +1230,23 @@ function spy(v: LibView): void {
     b.classList.toggle('active', b.dataset.sec === top);
 }
 
+// The flyout's tab: the library's steps, values and views, or the templates
+let flyTab: 'library' | 'templates' = 'library';
 function fillLibrary(v: LibView): void {
   if (!wf) return;
+  hideAbout();
   if (document.activeElement !== v.search) v.search.value = libFilter;
+  for (const b of lib?.querySelectorAll<HTMLElement>('.wf-flytab') ?? [])
+    b.classList.toggle('active', b.dataset.flytab === flyTab);
+  v.search.placeholder = flyTab === 'templates' ? 'search the templates' : 'search the library';
+  if (flyTab === 'templates') {
+    const top = v.list.scrollTop;
+    v.rail.replaceChildren();
+    v.list.replaceChildren(...templateItems());
+    createIcons({ icons, root: v.root });
+    v.list.scrollTop = top;
+    return;
+  }
   const searching = !!libFilter.trim();
   const closed = closedSections();
   const top = v.list.scrollTop;
@@ -1190,15 +1288,6 @@ function librarySections(keepEmpty = false): Section[] {
   const q = libFilter.trim().toLowerCase();
   const match = (...s: string[]) => !q || s.some(x => x.toLowerCase().includes(q));
   const out: Section[] = [];
-  const templates = wf.templates.filter(p => match(p.label, p.brief));
-  out.push({ id: 'templates', title: 'templates', ic: 'layers', items: templates.map(p => {
-    const names = p.steps.map(id => libStep(id)?.label ?? id).join(' \u2192 ');
-    const it = libItem(p.label, `${p.brief} ${names}`, { kind: 'template', id: p.id },
-      () => sendToR('workflow_add', { template: p.id, at: n + 1 }),
-      [chip(`${p.steps.length} steps`, '', names)]);
-    it.dataset.template = p.id;
-    return it;
-  }) });
   const values: HTMLElement[] = [];
   if (match('value', 'node', 'variable')) {
     const it = libItem('Value', 'A named value several steps take through wires, such as the PCs ' +
@@ -1269,7 +1358,6 @@ function librarySections(keepEmpty = false): Section[] {
 // for them when it builds its rail)
 export function libAnchors(): { id: string; title: string; icon: string }[] {
   return [
-    { id: 'templates', title: 'templates', icon: 'layers' },
     { id: 'values', title: 'values', icon: 'variable' },
     { id: 'views', title: 'views', icon: 'chart-column' },
     ...KINDS.map(([k, t]) => ({ id: k, title: t, icon: KIND_ICON[k] ?? 'square' })),
@@ -1296,6 +1384,7 @@ export function createLibPage(body: HTMLElement, ctx: TrayCtx): TrayHandle {
   };
 }
 function fillPage(): void {
+  fillTemplates();
   const p = libPage;
   if (!p) return;
   if (!wf) { p.list.replaceChildren(el('div', 'panel-note', 'waiting for R\u2026')); return; }
@@ -1350,7 +1439,14 @@ function openLibrary(): void {
   const x = el('button', 'flyout-close', '×') as HTMLButtonElement;
   x.title = 'close';
   x.addEventListener('click', () => { closeLibrary(); refresh(); });
-  head.append(el('span', 'flyout-title', 'library'), x);
+  const tabs = el('span', 'wf-flytabs');
+  for (const t of ['library', 'templates'] as const) {
+    const b = el('button', 'an-btn wf-flytab', t) as HTMLButtonElement;
+    b.dataset.flytab = t;
+    b.addEventListener('click', () => { flyTab = t; if (flyView) fillLibrary(flyView); });
+    tabs.append(b);
+  }
+  head.append(tabs, x);
   const body = el('div', 'flyout-body');
   flyView = libView();
   body.append(flyView.root);
@@ -1361,6 +1457,7 @@ function openLibrary(): void {
 }
 
 export function closeLibrary(): void {
+  hideAbout();
   if (!libOpen) return;
   libOpen = false;
   lib?.remove();
