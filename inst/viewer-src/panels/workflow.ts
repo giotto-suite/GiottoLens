@@ -92,8 +92,9 @@ export interface Output {
   id: string; label: string; roles: Record<'cell' | 'feat' | 'group', string[]>;
   view: string; columns: Record<string, string>;
 }
-// A view node: result `result` of step `step`, drawn as `view`
-export interface View { id: string; step: string; result: string; view: string }
+// A view node: result `result` of step `step`, drawn as `view` with the
+// columns set by channel (views.ts picks the others)
+export interface View { id: string; step: string; result: string; view: string; columns: Record<string, string> }
 interface Step {
   id: string; step: string; label: string; fun: string; kind: string; method?: string | null;
   columns: string[]; offer: boolean;

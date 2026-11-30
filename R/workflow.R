@@ -153,6 +153,17 @@
     list(view = view, columns = cols)
 }
 
+# Why `columns` (by channel) do not fit view `view`, as an error
+.check_view <- function(view, columns) {
+    v <- .views[[view]]
+    if (is.null(v)) stop("[LensWorkflow] no view '", view, "'; views: ",
+        paste(names(.views), collapse = ", "), call. = FALSE)
+    bad <- setdiff(names(columns), c(v$required, v$optional))
+    if (length(bad)) stop("[LensWorkflow] a ", view, " view has no ",
+        paste(bad, collapse = ", "), call. = FALSE)
+    invisible()
+}
+
 # The results step `step` declares for values `p` (none when they cannot be
 # worked out from them)
 .step_results <- function(step, p) {
@@ -954,9 +965,9 @@
                 private$spine <- new
             }
             if (length(params)) do.call(self$set, c(list(id), params))
-            # Its results drawn: a table view of each
+            # Its results drawn: each in its preset's view, else as a table
             if (isTRUE(views)) for (o in .step_results(private$lib[[step]], private$get(id)$values))
-                private$new_view(id, o$id, "table")
+                private$new_view(id, o$id, o$preset$view %||% "table", o$preset$columns %||% list())
             private$notify()
             invisible(id)
         },
@@ -1086,7 +1097,7 @@
                         group = group)
                 }
             } else group <- NULL
-            for (v in cl$views) private$new_view(ids[[v$step]], v$result, v$view)
+            for (v in cl$views) private$new_view(ids[[v$step]], v$result, v$view, v$columns)
             for (w in cl$wires) {
                 node <- if (w$node %in% names(renamed)) renamed[[w$node]] else w$node
                 if (is.null(private$value_nodes[[node]])) next
@@ -1285,19 +1296,36 @@
         },
 
         # Add a view node drawing result `result` of step `id` (default: its
-        # first) as `view`; returns its id. Only tables are drawn so far
-        add_view = function(id, result = NULL, view = "table") {
+        # first) as `view` (a name of `.views`) with `columns` by channel (the
+        # page picks those not given from the table); returns its id
+        add_view = function(id, result = NULL, view = "table", columns = list()) {
             step <- private$lib[[private$get(id)$step]]
             ids <- vapply(.step_results(step, private$get(id)$values), `[[`, "", "id")
             if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no results", call. = FALSE)
             result <- result %||% ids[[1L]]
             if (!result %in% ids) stop("[LensWorkflow] step '", id, "' gives no result '", result,
                 "'; results: ", paste(ids, collapse = ", "), call. = FALSE)
-            if (!identical(view, "table"))
-                stop("[LensWorkflow] only table views are drawn so far", call. = FALSE)
-            vid <- private$new_view(id, result, view)
+            .check_view(view, columns)
+            vid <- private$new_view(id, result, view, columns)
             private$notify()
             invisible(vid)
+        },
+
+        # Draw view `view` as `kind` (its columns then start again unless
+        # given), or with `columns` by channel over those it has
+        set_view = function(view, kind = NULL, columns = NULL) {
+            v <- private$view_list[[view]]
+            if (is.null(v)) stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
+            if (!is.null(kind) && !identical(kind, v$view)) {
+                v$view <- kind
+                v$columns <- list()
+            }
+            if (!is.null(columns)) v$columns <- utils::modifyList(v$columns, as.list(columns))
+            v$columns <- Filter(function(x) !is.null(x) && nzchar(x), v$columns)
+            .check_view(v$view, v$columns)
+            private$view_list[[view]] <- v
+            private$notify()
+            invisible(self)
         },
 
         remove_view = function(view) {
@@ -1308,11 +1336,14 @@
             invisible(self)
         },
 
-        # The view nodes: id, step, result, view
+        # The view nodes: id, step, result, view, and the columns set by
+        # channel ("x = logFC, y = ...")
         views = function() {
             vs <- unname(private$view_list)
             data.frame(id = vapply(vs, `[[`, "", "id"), step = vapply(vs, `[[`, "", "step"),
-                result = vapply(vs, `[[`, "", "result"), view = vapply(vs, `[[`, "", "view"))
+                result = vapply(vs, `[[`, "", "result"), view = vapply(vs, `[[`, "", "view"),
+                columns = vapply(vs, function(v) if (!length(v$columns)) "" else
+                    paste(names(v$columns), "=", unlist(v$columns), collapse = ", "), ""))
         },
 
         # The item key of feature `feat` as step `id` read it: its values in
@@ -1570,7 +1601,9 @@
                 nodes = unname(lapply(private$value_nodes, function(nd) list(name = nd$name,
                     type = nd$type, value = if (!is.null(nd$value)) .value_text(nd$value)))),
                 wires = lapply(private$wire_list, function(w) w[c("node", "step", "param", "override")]),
-                views = unname(lapply(private$view_list, function(v) v[c("id", "step", "result", "view")])))
+                views = unname(lapply(private$view_list, function(v) c(v[c("id", "step", "result",
+                    "view")], list(columns = if (length(v$columns)) v$columns
+                        else stats::setNames(list(), character()))))))
         },
 
         # Columns steps of a colouring kind made by running since the last call
@@ -1678,10 +1711,11 @@
         recent = character(),
         avail_end = list(),
 
-        new_view = function(step, result, view) {
+        new_view = function(step, result, view, columns = list()) {
             private$view_seq <- private$view_seq + 1L
             id <- paste0("view_", private$view_seq)
-            private$view_list[[id]] <- list(id = id, step = step, result = result, view = view)
+            private$view_list[[id]] <- list(id = id, step = step, result = result, view = view,
+                columns = as.list(columns))
             id
         },
 

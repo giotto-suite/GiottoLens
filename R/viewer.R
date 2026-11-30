@@ -2103,6 +2103,10 @@ LensViewer <- R6::R6Class("LensViewer",
                 workflow_override = ch$override(one(dat$id), one(dat$param), isTRUE(dat$on)),
                 workflow_view_add = ch$add_view(one(dat$id), if (!is.null(dat$result)) one(dat$result)),
                 workflow_view_remove = ch$remove_view(one(dat$view)),
+                workflow_view_set = ch$set_view(one(dat$view),
+                    kind = if (!is.null(dat$kind)) one(dat$kind),
+                    columns = if (!is.null(dat$columns)) lapply(dat$columns, function(x)
+                        if (is.null(x) || identical(x, "")) "" else one(x))),
                 # A gene of a result: the cells coloured by it as the step read it
                 workflow_pick = private$color_item(ch$feature_item(one(dat$id), one(dat$feat)),
                     function(r) if (!is.null(r$error)) private$add_log("error",
@@ -3608,7 +3612,8 @@ LensViewer <- R6::R6Class("LensViewer",
                         workflow_node_rename = , workflow_node_remove = , workflow_connect = ,
                         workflow_disconnect = , workflow_override = , workflow_run = , workflow_cancel = ,
                         workflow_detach = , workflow_attach = , workflow_copy = , workflow_paste = ,
-                        workflow_view_add = , workflow_view_remove = , workflow_pick =
+                        workflow_view_add = , workflow_view_remove = , workflow_view_set = ,
+                        workflow_pick =
                             priv$workflow_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear)

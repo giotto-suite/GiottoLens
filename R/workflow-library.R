@@ -294,9 +294,15 @@
         tab <- data.frame(pair = as.character(e$unified_int),
             type_a = vapply(ab, `[`, "", 1L), type_b = vapply(ab, `[`, "", 2L),
             enrichm = e$enrichm, p_adj_higher = e$p.adj_higher, p_adj_lower = e$p.adj_lower)
+        # Each pair both ways round, for a heatmap of every type by every type
+        n <- nrow(tab)
+        back <- tab[tab$type_a != tab$type_b, , drop = FALSE]
+        back[c("type_a", "type_b")] <- back[c("type_b", "type_a")]
+        tab <- rbind(tab, back)
         list(enrichment = tab,
             summary = sprintf("%d pairs: %d enriched, %d depleted (p < 0.05)",
-                nrow(tab), sum(tab$p_adj_higher < 0.05), sum(tab$p_adj_lower < 0.05)))
+                n, sum(tab$p_adj_higher[seq_len(n)] < 0.05),
+                sum(tab$p_adj_lower[seq_len(n)] < 0.05)))
     })
 
 # ── Spatial patterns ───────────────────────────────────────────────────────

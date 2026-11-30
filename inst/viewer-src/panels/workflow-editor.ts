@@ -21,8 +21,10 @@
 // View nodes draw a step's results: a step shows a port per result on its
 // right edge, wired to the view nodes drawing it, right of the spine beside
 // their step unless moved. Dragging from a result's port onto the space adds
-// a view there. A view shows its result once the step has run; a click on a
-// gene row colours the cells by that gene as the step read it.
+// a view there. A view shows its result once the step has run, as a table or
+// a chart (views.ts) of the kinds the table fits, with a menu per channel; a
+// click on a gene (a row, a point, a bar) colours the cells by that gene as
+// the step read it. Charts are kept while their kind, columns and rows stay.
 //
 // Steps dragged off the spine and dropped away from its gaps are detached
 // (workflow.ts): each drop makes a group beside it, moved by its head, whose
@@ -51,6 +53,9 @@ import {
   anyStep,
 } from './workflow.ts';
 import type { ValueNode, Wire, LooseGroup, View } from './workflow.ts';
+import { CHANNELS, KINDS, KIND_ICON, KIND_LABEL, autoColumns, chartRows, choices, fitKinds, viewSpec } from './views.ts';
+import type { Kind, ViewTable } from './views.ts';
+import { chartAxis, token } from '../ui/theme.ts';
 
 const K_MIN = 0.25;
 const K_MAX = 2;
@@ -88,6 +93,9 @@ const fresh = new Set<string>();          // groups placed here that R has not s
 // A view dropped that R has not sent yet: where it fell, and the views there were then
 let pendingView: { step: string; result: string; at: [number, number]; known: Set<string> } | null = null;
 const picked = new Map<string, string>();  // by view: the gene the cells were coloured by
+// By view: its chart, kept while what it draws stays the same
+const charts = new Map<string, { key: string; el: HTMLElement; view: { finalize(): void } | null }>();
+const loadEmbed = () => import('vega-embed').then(m => m.default);
 
 const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -134,6 +142,8 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
       window.removeEventListener('keydown', onKey, true);
       for (const t of ['copy', 'cut', 'paste']) document.removeEventListener(t, onClipboard as EventListener);
       host?.remove();
+      for (const c of charts.values()) c.view?.finalize();
+      charts.clear();
       resize?.disconnect();
       sized?.disconnect();
       host = world = node = zoomLabel = svg = resize = sized = selLabel = null;
@@ -181,6 +191,7 @@ function renderSpace(h: NonNullable<ReturnType<typeof workflowHelpers>>): void {
   const loose = ch?.ready ? ch.loose ?? [] : [];
   const groups = loose.map(g => groupEl(g, h));
   const views = (ch?.ready ? ch.views ?? [] : []).map(v => viewNodeEl(v, h));
+  for (const [id, c] of charts) if (!(ch?.views ?? []).some(v => v.id === id)) { c.view?.finalize(); charts.delete(id); }
   world.replaceChildren(svg, node, ...nodes, ...views, ...groups);
   createIcons({ icons, root: host });
   place();
@@ -1050,6 +1061,8 @@ function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>)
   box.dataset.view = v.id;
   const c = anyStep(v.step);
   const out = c?.outputs?.find(o => o.id === v.result);
+  const t = c?.tables.find(x => x.id === v.result) as unknown as ViewTable | undefined;
+  const kind = (KINDS.includes(v.view as Kind) ? v.view : 'table') as Kind;
   const hd = el('div', 'wf-view-hd');
   hd.title = 'drag to move';
   const rm = el('button', 'an-btn wf-remove') as HTMLButtonElement;
@@ -1061,27 +1074,91 @@ function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>)
     if (cam.views) { delete cam.views[v.id]; save(true); }
     sendToR('workflow_view_remove', { view: v.id });
   });
-  hd.append(icon('table'), el('span', 'wf-view-name', `${c?.label ?? v.step} · ${out?.label ?? v.result}`), rm);
+  // Drawn as: the kinds its table fits (all of them before it has run)
+  const kindSel = el('select', 'an-sel wf-view-kind') as HTMLSelectElement;
+  kindSel.title = 'draw it as';
+  const fit = t ? fitKinds(t) : KINDS;
+  for (const k of KINDS) if (fit.includes(k) || k === kind) {
+    const o = el('option', '', KIND_LABEL[k]) as HTMLOptionElement;
+    o.value = k;
+    kindSel.append(o);
+  }
+  kindSel.value = kind;
+  kindSel.disabled = !isConnected();
+  kindSel.addEventListener('change', () => sendToR('workflow_view_set', { view: v.id, kind: kindSel.value }));
+  hd.append(icon(KIND_ICON[kind]), el('span', 'wf-view-name', `${c?.label ?? v.step} · ${out?.label ?? v.result}`),
+    kindSel, rm);
   bindFloatMove(hd, `v:${v.id}`);
   const port = el('span', 'wf-port wf-port-in');
   box.append(hd, port);
-  const t = c?.tables.find(x => x.id === v.result);
-  if (t) {
-    box.append(h.tableBlock(`wfv/${v.id}`, t, feat => {
-      picked.set(v.id, feat);
-      sendToR('workflow_pick', { id: v.step, feat });
-      renderWorkflow();
-    }));
-    const g = picked.get(v.id);
-    if (g) box.append(el('div', 'wf-view-note', `cells coloured by ${g}`));
-  } else {
+  if (!t) {
     box.classList.add('wf-view-empty');
     box.append(el('div', 'wf-view-note', !c ? 'its step is gone'
       : c.status === 'detached' ? 'its step is detached: it does not run'
       : c.status === 'done' && !out ? `${c.label} no longer gives ${v.result}`
       : `shown when ${c.label} has run`));
+    return box;
   }
+  const pick = (feat: string) => {
+    picked.set(v.id, feat);
+    sendToR('workflow_pick', { id: v.step, feat });
+    renderWorkflow();
+  };
+  if (kind === 'table') box.append(h.tableBlock(`wfv/${v.id}`, t as never, pick));
+  else {
+    const cols = autoColumns(kind, t, v.columns ?? {});
+    box.append(channelRow(v, kind, t, cols), chartEl(v, kind, cols, t, pick));
+  }
+  const g = picked.get(v.id);
+  if (g) box.append(el('div', 'wf-view-note', `cells coloured by ${g}`));
   return box;
+}
+
+// A menu per channel of the view's kind: the columns it can take
+function channelRow(v: View, kind: Kind, t: ViewTable, cols: Record<string, string>): HTMLElement {
+  const row = el('div', 'wf-view-chans');
+  for (const ch of CHANNELS[kind]) {
+    const sel = el('select', 'an-sel') as HTMLSelectElement;
+    sel.dataset.channel = ch.id;
+    if (ch.optional) sel.append(Object.assign(el('option', '', 'none'), { value: '' }));
+    for (const c of choices(ch, t)) sel.append(Object.assign(el('option', '', c), { value: c }));
+    sel.value = cols[ch.id] ?? '';
+    sel.disabled = !isConnected();
+    sel.addEventListener('change', () =>
+      sendToR('workflow_view_set', { view: v.id, columns: { [ch.id]: sel.value } }));
+    const lab = el('label', 'wf-view-chan');
+    lab.append(el('span', '', ch.label), sel);
+    row.append(lab);
+  }
+  return row;
+}
+
+// The chart: kept from the last drawing when what it draws is the same
+function chartEl(v: View, kind: Kind, cols: Record<string, string>, t: ViewTable,
+  pick: (feat: string) => void): HTMLElement {
+  const rows = chartRows(kind, cols, t);
+  const key = JSON.stringify([kind, cols, t.columns, t.n, rows.length, rows[0], rows[rows.length - 1]]);
+  const had = charts.get(v.id);
+  if (had && had.key === key) return had.el;
+  had?.view?.finalize();
+  const area = el('div', 'wf-chart');
+  const entry: { key: string; el: HTMLElement; view: { finalize(): void } | null } = { key, el: area, view: null };
+  charts.set(v.id, entry);
+  const spec = viewSpec(kind, cols, t, { axis: chartAxis(), text: token('fg-2'), title: token('fg-1') },
+    { width: 340, height: 220 });
+  if (!spec) { area.append(el('div', 'wf-view-note', 'pick a column for each axis')); return area; }
+  const feat = t.feat ?? null;
+  void loadEmbed().then(embed => embed(area, spec as never, { actions: false, renderer: 'svg' })).then(res => {
+    if (charts.get(v.id) !== entry) { res.view.finalize(); return; }
+    entry.view = res.view;
+    res.view.data('rows', rows);
+    if (feat) res.view.addSignalListener('pick', (_: string, val: Record<string, unknown[]> | null) => {
+      const g = val?.[feat]?.[0];
+      if (g != null) pick(String(g));
+    });
+    return res.view.runAsync();
+  }).catch(e => { area.replaceChildren(el('div', 'an-error', `could not draw it: ${e?.message ?? e}`)); });
+  return area;
 }
 
 // Views where they were put (a view just dropped where it fell), the others

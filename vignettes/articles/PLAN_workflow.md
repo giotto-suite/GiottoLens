@@ -298,7 +298,21 @@ Status (2026-11-25; committed in 6d6d101 and d231eeb):
   tab's `analysis:` items. Messages `workflow_view_add`, `workflow_view_remove`,
   `workflow_pick`; protocol 12. The tray keeps its steps' tables inline (no nodes there), so
   no badge yet; a `group` row click does nothing yet.
-- Next: slice 3 part 3 (chart views from the presets); then slice 4 (the labels node).
+- Slice 3 part 3 done (2026-11-30, uncommitted): views are table, bar, scatter or heatmap
+  (`set_view(view, kind, columns)`; R keeps the kind and the columns set by channel, a new
+  step's views take its presets). The page (`panels/views.ts`) offers the kinds a table fits
+  (by column types: bar a column and a number, scatter two numbers, heatmap two text columns
+  and a number), picks the channels not set (columns with a role first; a colour only from
+  12 categories or fewer, never the gene), and draws Vega-Lite (SVG, so clicks hold under the
+  editor's zoom) from the step's table: a bar of text labels shows its 50 highest. A view node
+  has a kind menu and a menu per channel (`workflow_view_set`, protocol 13). A click on a mark
+  with a `feat` column picks the gene, as a table row does. Charts are kept while their kind,
+  columns and rows stay. Proximity gives each pair both ways round. The per-analysis spec
+  functions stay for the old tab until it retires (slice 5).
+- Not yet: docking a view as a panel (open question above), a `group` click, the library's
+  Views section (kinds dropped on a result's port), a second Markers table (expression by
+  group) for dot plots and the labels node.
+- Next: slice 4 (the labels node), or docking.
 
 ## Detached steps, selection, copy and paste (2026-11-25, uncommitted)
 

@@ -329,6 +329,10 @@ test_that("steps run as jobs in the viewer's daemon", {
     expect_match(d$message[d$id == "spatial_network"], "kNN_network")
     expect_setequal(unique(c(ch$result("proximity")$enrichment$type_a,
         ch$result("proximity")$enrichment$type_b)), c("1", "2", "3"))
+    # Each pair both ways round: every type by every type
+    e <- ch$result("proximity")$enrichment
+    expect_identical(nrow(e), 9L)
+    expect_setequal(paste(e$type_a, e$type_b), paste(e$type_b, e$type_a))
     cch <- get("private", ch$.__enclos_env__)
     n <- length(cch$runs)
     ch$set("umap", min_dist = 0.2)
@@ -747,6 +751,10 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
     centre <- function(sel) unlist(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
         return [r.x + r.width / 2, r.y + r.height / 2]; })()", sel)))
     input <- br$session$Input
+    click_at <- function(p) {
+        input$dispatchMouseEvent(type = "mousePressed", x = p[[1]], y = p[[2]], button = "left", clickCount = 1)
+        input$dispatchMouseEvent(type = "mouseReleased", x = p[[1]], y = p[[2]], button = "left", clickCount = 1)
+    }
     drag_to <- function(from, to) {
         input$dispatchMouseEvent(type = "mousePressed", x = from[[1]], y = from[[2]], button = "left", clickCount = 1)
         input$dispatchMouseEvent(type = "mouseMoved", x = (from[[1]] + to[[1]]) / 2, y = (from[[2]] + to[[2]]) / 2,
@@ -754,6 +762,34 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
         input$dispatchMouseEvent(type = "mouseMoved", x = to[[1]], y = to[[2]], button = "left", buttons = 1)
         input$dispatchMouseEvent(type = "mouseReleased", x = to[[1]], y = to[[2]], button = "left", clickCount = 1)
     }
+
+    # The PCA's elbow in its preset: a bar per component
+    pv <- ch$views()$id[ch$views()$step == "pca"]
+    pview <- sprintf("%s .wf-view[data-view=%s]", sp, pv)
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-chart svg .mark-rect path').length === 10", pview), 30))
+    # Its menus: a channel's column, the kind (the kinds its table fits)
+    expect_identical(unlist(br$js(sprintf("[...document.querySelectorAll('%s .wf-view-kind option')].map(o => o.value)", pview))),
+        c("table", "bar", "scatter"))
+    br$js(sprintf("(() => { const s = document.querySelector('%s .wf-view-chans select[data-channel=y]');
+        s.value = 'cumulative'; s.dispatchEvent(new Event('change')); })()", pview))
+    expect_true(pump_until(function() identical(ch$views()$columns[ch$views()$id == pv], "x = PC, y = cumulative"), 10))
+    br$js(sprintf("(() => { const s = document.querySelector('%s .wf-view-kind');
+        s.value = 'table'; s.dispatchEvent(new Event('change')); })()", pview))
+    expect_true(pump_until(function() identical(ch$views()$view[ch$views()$id == pv], "table"), 10))
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .an-table') && !document.querySelector('%s .wf-chart')", pview, pview), 30))
+
+    # The markers as bars of genes: a click on a bar colours the cells by its gene
+    ch$set_view(mv, kind = "bar", columns = list(x = "feat", y = "score"))
+    bar <- sprintf("%s .wf-chart svg .mark-rect path", view)
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s').length > 0", bar), 30))
+    # The gene of the bar clicked, from its label ("feat: gene06; score: ...")
+    label <- br$js(sprintf("document.querySelector('%s').getAttribute('aria-label')", bar))
+    bgene <- sub(";.*$", "", sub("^.*feat: ", "", label))
+    expect_true(bgene %in% ch$result("markers")$markers$feat)
+    click_at(centre(bar))
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s .wf-view-note')?.textContent === 'cells coloured by %s'", view, bgene), 30))
+    expect_true(browser_wait(br, sprintf("decodeURIComponent(String(window.__giottolens.store.getState().colorBy)).endsWith('/%s')", bgene), 30))
+
     # A result's port dragged onto the space: another view of it, where it fell
     port <- sprintf("%s .wf-step[data-step=markers] .wf-port-res[data-result=markers]", sp)
     p <- centre(port)
@@ -1137,14 +1173,31 @@ test_that("steps declare their results: the columns playing roles and the view t
 test_that("view nodes draw a step's results; a gene of one is read as the step read it", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
-    # A step with results comes with a table view of each
+    # A step with results comes with a view of each: its preset's, else a table
     v <- ch$views()
     expect_identical(v$step, c("pca", "markers"))
     expect_identical(v$result, c("elbow", "markers"))
-    expect_identical(unique(v$view), "table")
+    expect_identical(v$view, c("bar", "table"))
+    expect_identical(v$columns, c("x = PC, y = variance", ""))
     expect_error(ch$add_view("umap"), "gives no results")
     expect_error(ch$add_view("markers", "nope"), "no result 'nope'; results: markers")
-    expect_error(ch$add_view("markers", view = "bar"), "only table views")
+    expect_error(ch$add_view("markers", view = "pie"), "no view 'pie'")
+    expect_error(ch$add_view("markers", view = "bar", columns = list(colour = "group")),
+        "a bar view has no colour")
+    # Drawn as another kind its columns start again; columns set over those it has
+    pv <- v$id[[1L]]
+    ch$set_view(pv, columns = list(y = "cumulative"))
+    expect_identical(ch$views()$columns[[1L]], "x = PC, y = cumulative")
+    ch$set_view(pv, kind = "scatter")
+    expect_identical(ch$views()[1L, c("view", "columns")],
+        data.frame(view = "scatter", columns = ""))
+    ch$set_view(pv, kind = "bar", columns = list(x = "PC", y = "variance"))
+    ch$set_view(pv, columns = list(y = ""))
+    expect_identical(ch$views()$columns[[1L]], "x = PC")
+    expect_error(ch$set_view(pv, kind = "heatmap", columns = list(x = "PC")), "a heatmap view has no x")
+    expect_error(ch$set_view("nope"), "no view 'nope'")
+    expect_identical(ch$state()$views[[1L]]$columns, list(x = "PC"))
+    expect_identical(ch$state()$views[[2L]]$columns, stats::setNames(list(), character()))
     id <- ch$add_view("markers")
     expect_identical(nrow(ch$views()), 3L)
     ch$remove_view(id)
