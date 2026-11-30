@@ -3,7 +3,7 @@
 // pairs with their residuals (adr/0014).
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
-import { MOVING_COLOR, FIXED_COLOR } from '../render/landmarks.ts';
+import { sideColor } from '../render/landmarks.ts';
 import { registrationFit, completePairs, MIN_PAIRS } from '../data/registration.ts';
 import { registering, pending, startRegistration, flipImage, rotateImage, onMainView } from '../ui/registration.ts';
 import { createIcons, icons } from 'lucide';
@@ -121,7 +121,7 @@ export function createRegisterPanel(body: HTMLElement): PanelHandle {
       const r = el('div', { className: 'reg-row' });
       const dot = (on: boolean, c: number[]) => `<span class="reg-dot" style="${on ? `background:${css(c)}` : ''};border-color:${css(c)}"></span>`;
       const res = l.moving && l.fixed && fit ? fit.residuals[k++] : null;
-      r.innerHTML = `<span class="reg-n">${i + 1}</span>${dot(!!l.moving, MOVING_COLOR)}${dot(!!l.fixed, FIXED_COLOR)}` +
+      r.innerHTML = `<span class="reg-n">${i + 1}</span>${dot(!!l.moving, sideColor('moving'))}${dot(!!l.fixed, sideColor('fixed'))}` +
         `<span class="reg-res">${res != null ? `${res.toFixed(2)} μm` : ''}</span>` +
         `<button class="annot-row-btn" title="delete"><i data-lucide="x"></i></button>`;
       r.querySelector('button')!.addEventListener('click', () => actions.removeLandmark(l.id));

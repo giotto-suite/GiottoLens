@@ -273,7 +273,7 @@ function followTheme() {
     const first = theme === null;
     theme = t;
     applyTheme(t);
-    if (!first) refreshCharts();
+    if (!first) { refreshCharts(); requestRender(); }
   };
   themeNow();
   store.subscribe(s => s.theme, themeNow);

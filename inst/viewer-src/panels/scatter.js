@@ -170,7 +170,7 @@ export function createScatterPanel(body, ctx) {
       const [sx, sy] = worldToClient(x, y, canvas, viewState);
       return `${sx - rect.left},${sy - rect.top}`;
     }).join(' ');
-    svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="rgba(100,200,255,0.8)" stroke-width="1.5"/>`;
+    svg.innerHTML = `<polyline points="${pts}" fill="none" style="stroke: var(--canvas-lasso); stroke-opacity: 0.8" stroke-width="1.5"/>`;
   }
   function clearLasso() { svg?.remove(); svg = null; }
 

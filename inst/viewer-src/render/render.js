@@ -18,6 +18,7 @@ import { editedAnnotation, editedRing, handles, closeRing, annotHandleHover,
   VERTEX_LAYER, MIDPOINT_LAYER } from '../ui/annot-edit.ts';
 import { landmarkHover, renderRegPane, registering } from '../ui/registration.ts';
 import { DataFilterExtension } from '@deck.gl/extensions';
+import { canvasColor } from '../ui/theme.ts';
 
 // deck.gl compares `data` by reference: a new object each render means
 // re-triangulating every polygon and re-uploading every buffer. Build each
@@ -201,6 +202,7 @@ export function renderLayers(view) {
   if (s.layers.annotations.show && s.layers.annotations.alpha > 0 && s.annotations.length > 0) {
     const selId = s.selectedAnnotId;
     const { color, width, alpha } = s.annotOutline;
+    const pick = canvasColor('pick');
     const drag  = state.annotDrag;
     const shown = drag ? s.annotations.map(a => a.id === drag.id ? { ...a, coords: closeRing(drag.ring) } : a) : s.annotations;
     layers.push(new PolygonLayer({
@@ -208,15 +210,15 @@ export function renderLayers(view) {
       data: shown,
       getPolygon: d => d.coords,
       filled: true,
-      getFillColor: d => d.id === selId ? [255, 200, 50, 50] : [...color, 25],
+      getFillColor: d => d.id === selId ? canvasColor('pick', 50) : [...color, 25],
       stroked: true,
-      getLineColor: d => d.id === selId ? [255, 200, 50, 255] : [...color, Math.round(alpha * 255)],
+      getLineColor: d => d.id === selId ? pick : [...color, Math.round(alpha * 255)],
       getLineWidth: d => d.id === selId ? Math.max(width, 2) : width,
       lineWidthUnits: 'pixels', lineWidthMinPixels: 0.01,
       opacity: s.layers.annotations.alpha,
       pickable: true,
       onClick: ({ object }) => actions.selectAnnotation(object?.id === selId ? null : object?.id ?? null),
-      updateTriggers: { getFillColor: [selId, color], getLineColor: [selId, color, alpha],
+      updateTriggers: { getFillColor: [selId, color, pick], getLineColor: [selId, color, alpha, pick],
         getLineWidth: [selId, width] },
     }));
     // Names at each shape's vertex mean, in the outline's color
@@ -225,23 +227,23 @@ export function renderLayers(view) {
       data: shown,
       getPosition: d => annotCenter(d.coords),
       getText: d => d.name,
-      getColor: d => d.id === selId ? [255, 200, 50, 255] : [...color, 255],
+      getColor: d => d.id === selId ? pick : [...color, 255],
       getSize: 12, sizeUnits: 'pixels',
       fontFamily: 'monospace', characterSet: 'auto',
-      background: true, getBackgroundColor: [0, 0, 0, 160], backgroundPadding: [3, 1],
+      background: true, getBackgroundColor: canvasColor('label-bg'), backgroundPadding: [3, 1],
       opacity: s.layers.annotations.alpha,
-      updateTriggers: { getColor: [selId, color] },
+      updateTriggers: { getColor: [selId, color, pick] },
     }));
     const edited = editedAnnotation();
     if (edited) {
       const { vertices, midpoints } = handles(editedRing(edited), viewState.zoom);
       const handle = (id, data, fill, radius) => new ScatterplotLayer({
-        id, data, getPosition: d => d.pos, getFillColor: fill, getLineColor: [255, 200, 50, 255],
+        id, data, getPosition: d => d.pos, getFillColor: fill, getLineColor: pick,
         stroked: true, getLineWidth: 1.5, lineWidthUnits: 'pixels', getRadius: radius, radiusUnits: 'pixels',
         pickable: true, onHover: annotHandleHover,
       });
-      layers.push(handle(MIDPOINT_LAYER, midpoints, [255, 200, 50, 60], 3.5),
-                  handle(VERTEX_LAYER, vertices, [255, 255, 255, 255], 5));
+      layers.push(handle(MIDPOINT_LAYER, midpoints, canvasColor('pick', 60), 3.5),
+                  handle(VERTEX_LAYER, vertices, canvasColor('handle'), 5));
     }
   }
 
@@ -255,28 +257,28 @@ export function renderLayers(view) {
   });
   if (state.rectStart && state.rectPreview) {
     const [x0, y0] = state.rectStart, [x1, y1] = state.rectPreview;
-    layers.push(path('rect-preview', [[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]], [255, 200, 50]));
+    layers.push(path('rect-preview', [[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]], canvasColor('pick')));
   }
   if (state.drawRing.length >= 1) {
     const preview = state.drawRing.length >= 2 ? [...state.drawRing, state.drawRing[0]] : state.drawRing;
-    layers.push(path('draw-ring', preview, [255, 200, 50]));
+    layers.push(path('draw-ring', preview, canvasColor('pick')));
     layers.push(new ScatterplotLayer({
       id: 'draw-verts', data: state.drawRing, getPosition: d => d,
-      getFillColor: [255, 200, 50, 255], getRadius: 4, radiusUnits: 'pixels',
+      getFillColor: canvasColor('pick'), getRadius: 4, radiusUnits: 'pixels',
     }));
   }
   if (state.txLassoRing?.length >= 2)
-    layers.push(path('tx-lasso-completed', [...state.txLassoRing, state.txLassoRing[0]], [255, 255, 100], 1.5));
+    layers.push(path('tx-lasso-completed', [...state.txLassoRing, state.txLassoRing[0]], canvasColor('guide'), 1.5));
   if (state.lassoRing.length >= 2)
     layers.push(path('lasso-ring', [...state.lassoRing, state.lassoRing[0]],
-      s.mode === 'txlasso' ? [255, 255, 100] : [100, 200, 255], 1.5));
+      canvasColor(s.mode === 'txlasso' ? 'guide' : 'lasso'), 1.5));
 
   if (s.mode === 'brush' && state.brushPos) {
     layers.push(new ScatterplotLayer({
       id: 'brush-cursor',
       data: [state.brushPos], getPosition: d => d,
-      getFillColor: [100, 200, 255, state.brushDown ? 30 : 10],
-      getLineColor: [100, 200, 255, 180],
+      getFillColor: canvasColor('lasso', state.brushDown ? 30 : 10),
+      getLineColor: canvasColor('lasso', 180),
       stroked: true, filled: true,
       getLineWidth: 1.5, lineWidthUnits: 'pixels',
       getRadius: s.brushRadius / Math.pow(2, viewState.zoom),
@@ -285,10 +287,10 @@ export function renderLayers(view) {
   }
 
   if (state.rulerStart && state.rulerEnd) {
-    layers.push(path('ruler-line', [state.rulerStart, state.rulerEnd], [255, 255, 100], 1.5));
+    layers.push(path('ruler-line', [state.rulerStart, state.rulerEnd], canvasColor('guide'), 1.5));
     layers.push(new ScatterplotLayer({
       id: 'ruler-points', data: [state.rulerStart, state.rulerEnd], getPosition: d => d,
-      getFillColor: [255, 255, 100, 255], getRadius: 3, radiusUnits: 'pixels',
+      getFillColor: canvasColor('guide'), getRadius: 3, radiusUnits: 'pixels',
     }));
   }
 
