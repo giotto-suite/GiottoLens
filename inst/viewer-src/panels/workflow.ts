@@ -66,6 +66,8 @@ import type { TrayCtx, TrayHandle } from './tray.ts';
 import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
 import { onMessage, sendToR, isConnected, reportError } from '../core/comms.js';
+import { KINDS as VIEW_KINDS, KIND_ICON as VIEW_ICON, fitKinds } from './views.ts';
+import type { Kind as ViewKind, ViewTable } from './views.ts';
 
 interface Item { kind: string; name: string; by: string }
 interface Need { kind: string; name?: string | null }
@@ -116,7 +118,8 @@ interface WorkflowState {
 // `move`: steps `ids` (from the spine or detached groups) by the step `id` grabbed
 export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string }
   | { kind: 'move'; id: string; ids: string[] }
-  | { kind: 'op'; op: string } | { kind: 'opmove'; step: string; op: string } | { kind: 'node' };
+  | { kind: 'op'; op: string } | { kind: 'opmove'; step: string; op: string } | { kind: 'node' }
+  | { kind: 'view'; view: ViewKind };
 
 // What analysis.js lends the view: its parameter rows and result tables
 export interface WorkflowHelpers {
@@ -227,9 +230,20 @@ export function gapProblem(at: number): string | null {
   if (dragging.kind === 'op' || dragging.kind === 'opmove')
     return 'operations go inside a Process expression step';
   if (dragging.kind === 'node') return 'a value goes beside the steps, in the workflow editor';
+  if (dragging.kind === 'view') return "a view goes on a step's result, in the workflow editor";
   return null;
 }
 export const dragKind = (): string | null => dragging?.kind ?? null;
+// The view kind dragged from the library, or null
+export const draggedView = (): ViewKind | null => dragging?.kind === 'view' ? dragging.view : null;
+// Whether result `result` of step `step` can be drawn as `kind`: by its
+// table's columns once it has run, else any kind
+export function viewFits(step: string, result: string, kind: ViewKind): boolean {
+  const c = anyStep(step);
+  if (!c?.outputs?.some(o => o.id === result)) return false;
+  const t = c.tables.find(x => x.id === result) as unknown as ViewTable | undefined;
+  return !t || fitKinds(t).includes(kind);
+}
 // A name for a new value node: value_1, value_2, ...
 export function nextNodeName(): string {
   const taken = new Set((wf?.nodes ?? []).map(n => n.name));
@@ -1179,6 +1193,20 @@ function librarySections(keepEmpty = false): Section[] {
     values.push(it);
   }
   out.push({ id: 'values', title: 'values', ic: 'variable', items: values });
+  const VIEW_BRIEF: Record<ViewKind, string> = {
+    table: 'Any result, row by row, to filter and sort.',
+    bar: 'A label or ordered column against a number: variance per component, top genes.',
+    scatter: 'Two numbers per row, coloured by a third column: a volcano of fold change and significance.',
+    heatmap: 'Two categories against a number: enrichment by pair, composition by niche.',
+  };
+  const views = VIEW_KINDS.filter(k => match(k, VIEW_BRIEF[k], 'view', 'chart', 'plot')).map(k => {
+    const it = libItem(k[0].toUpperCase() + k.slice(1), `${VIEW_BRIEF[k]} Drop it on a step's result ` +
+      'in the workflow editor; a click on a gene colours the cells by it.', { kind: 'view', view: k }, null,
+      [], "drop it on a step's result in the workflow editor");
+    it.dataset.view = k;
+    return it;
+  });
+  out.push({ id: 'views', title: 'views', ic: 'chart-column', items: views });
   for (const [g, title] of KINDS) {
     const steps = wf.library.filter(c => c.kind === g && match(c.label, c.brief, c.fun));
     out.push({ id: g, title, ic: KIND_ICON[g] ?? 'square', items: steps.map(c => {
@@ -1227,6 +1255,7 @@ export function libAnchors(): { id: string; title: string; icon: string }[] {
   return [
     { id: 'templates', title: 'templates', icon: 'layers' },
     { id: 'values', title: 'values', icon: 'variable' },
+    { id: 'views', title: 'views', icon: 'chart-column' },
     ...KINDS.map(([k, t]) => ({ id: k, title: t, icon: KIND_ICON[k] ?? 'square' })),
     { id: 'operations', title: 'operations', icon: 'list-ordered' },
   ];

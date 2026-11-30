@@ -21,7 +21,9 @@
 // View nodes draw a step's results: a step shows a port per result on its
 // right edge, wired to the view nodes drawing it, right of the spine beside
 // their step unless moved. Dragging from a result's port onto the space adds
-// a view there. A view shows its result once the step has run, as a table or
+// a view there, as does a view kind of the library dropped on a result's port
+// or its step (the ports whose tables it fits light up while it is dragged). A
+// view shows its result once the step has run, as a table or
 // a chart (views.ts) of the kinds the table fits, with a menu per channel; a
 // click on a gene (a row, a point, a bar) colours the cells by that gene as
 // the step read it. Charts are kept while their kind, columns and rows stay.
@@ -50,7 +52,7 @@ import { setModule } from './modules.ts';
 import {
   workflowModel, workflowHelpers, workflowDragging, dragKind, stepEl, spine, inputsEl, runAllButton,
   stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
-  anyStep,
+  anyStep, draggedView, viewFits,
 } from './workflow.ts';
 import type { ValueNode, Wire, LooseGroup, View } from './workflow.ts';
 import { CHANNELS, KINDS, KIND_ICON, KIND_LABEL, autoColumns, chartRows, choices, fitKinds, viewSpec } from './views.ts';
@@ -123,6 +125,7 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   // Before the page's own keys (ui/input.js: Delete removes an annotation)
   window.addEventListener('keydown', onKey, true);
   for (const t of ['copy', 'cut', 'paste']) document.addEventListener(t, onClipboard as EventListener);
+  document.addEventListener('dragend', unmarkResults);
   const saved = store.getState().workflowSpace;
   cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups },
     views: { ...saved.views } }
@@ -141,6 +144,8 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
       save(true);
       window.removeEventListener('keydown', onKey, true);
       for (const t of ['copy', 'cut', 'paste']) document.removeEventListener(t, onClipboard as EventListener);
+      document.removeEventListener('dragend', unmarkResults);
+      resMarked = false;
       host?.remove();
       for (const c of charts.values()) c.view?.finalize();
       charts.clear();
@@ -415,7 +420,7 @@ function bindNodeDrag(hd: HTMLElement): void {
 function bindDrop(h: HTMLElement): void {
   let target: HTMLElement | null = null;
   let apart = false;
-  const clear = () => { target?.classList.remove('wf-over'); target = null; };
+  const clear = () => { target?.classList.remove('wf-over', 'wf-port-hover'); target = null; };
   const setApart = (on: boolean) => { apart = on; host?.classList.toggle('wf-drop-apart', on); };
   h.addEventListener('dragover', e => {
     // Not e.defaultPrevented: dockview marks every drag over a panel
@@ -424,6 +429,16 @@ function bindDrop(h: HTMLElement): void {
     if (!workflowDragging()) return;
     if (dragKind() === 'node') {
       if (!(e.target as HTMLElement).closest?.('.wf-gap')) e.preventDefault();
+      return;
+    }
+    // A view kind: onto a result it fits
+    const kind = draggedView();
+    if (kind) {
+      markResults(kind);
+      const t = viewTarget(e.target as HTMLElement, kind);
+      const hit = t ? resPort(t.step, t.result) as HTMLElement | null : null;
+      if (hit !== target) { clear(); target = hit; target?.classList.add('wf-port-hover'); }
+      if (t) e.preventDefault();
       return;
     }
     // Over a gap, the gap decides; far from every gap, away from the spine
@@ -448,8 +463,18 @@ function bindDrop(h: HTMLElement): void {
     setApart(['step', 'template', 'move'].includes(dragKind() ?? '') && !node?.contains(e.target as Node));
     if (apart) e.preventDefault();
   });
-  h.addEventListener('dragleave', e => { if (e.target === host) { clear(); setApart(false); } });
+  h.addEventListener('dragleave', e => { if (e.target === host) { clear(); setApart(false); unmarkResults(); } });
   h.addEventListener('drop', e => {
+    const kind = draggedView();
+    if (kind) {
+      const t = viewTarget(e.target as HTMLElement, kind);
+      clear();
+      unmarkResults();
+      if (!t) return;
+      e.preventDefault();
+      sendToR('workflow_view_add', { id: t.step, result: t.result, view: kind });
+      return;
+    }
     if (dragKind() === 'node') {
       e.preventDefault();
       const name = nextNodeName();
@@ -854,7 +879,7 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
 // not its name; the window follows the drag
 function bindFloatMove(hd: HTMLElement, key: string): void {
   hd.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, select')) return;
     e.preventDefault();
     e.stopPropagation();
     const items = floating(key).map(k => {
@@ -1222,4 +1247,31 @@ function resultDrag(step: string, result: string, e: PointerEvent): void {
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', cancel);
+}
+
+// The result a view kind dropped on `t` draws: the port's, or its step's first
+// it fits
+function viewTarget(t: HTMLElement | null, kind: Kind): { step: string; result: string } | null {
+  const port = t?.closest<HTMLElement>('.wf-port-res');
+  if (port) return viewFits(port.dataset.step!, port.dataset.result!, kind)
+    ? { step: port.dataset.step!, result: port.dataset.result! } : null;
+  const step = t?.closest<HTMLElement>('.wf-space-world .wf-step[data-step]')?.dataset.step;
+  const out = step ? anyStep(step)?.outputs?.find(o => viewFits(step, o.id, kind)) : undefined;
+  return step && out ? { step, result: out.id } : null;
+}
+// While a view kind is dragged: the result ports it fits lit, the others dim
+let resMarked = false;
+function markResults(kind: Kind): void {
+  if (resMarked || !world || !host) return;
+  resMarked = true;
+  host.classList.add('wf-wiring');
+  for (const p of world.querySelectorAll<HTMLElement>('.wf-port-res'))
+    p.classList.add(viewFits(p.dataset.step!, p.dataset.result!, kind) ? 'wf-port-ok' : 'wf-port-no');
+}
+function unmarkResults(): void {
+  if (!resMarked) return;
+  resMarked = false;
+  host?.classList.remove('wf-wiring');
+  for (const p of world?.querySelectorAll<HTMLElement>('.wf-port-res') ?? [])
+    p.classList.remove('wf-port-ok', 'wf-port-no', 'wf-port-hover');
 }

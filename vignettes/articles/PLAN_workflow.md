@@ -309,9 +309,15 @@ Status (2026-11-25; committed in 6d6d101 and d231eeb):
   with a `feat` column picks the gene, as a table row does. Charts are kept while their kind,
   columns and rows stay. Proximity gives each pair both ways round. The per-analysis spec
   functions stay for the old tab until it retires (slice 5).
-- Not yet: docking a view as a panel (open question above), a `group` click, the library's
-  Views section (kinds dropped on a result's port), a second Markers table (expression by
-  group) for dot plots and the labels node.
+- The library's Views section (2026-11-30, uncommitted): Table, Bar, Scatter, Heatmap, dropped
+  in the editor on a result's port or its step (its first result the kind fits); while one is
+  dragged the result ports it fits light up and the others dim (a step that has not run takes
+  any kind). `add_view()` without a kind, as a port dragged onto the space, gives the
+  result's preset.
+- Templates may give value nodes wired into their steps (`nodes`): Preprocessing's `pcs` feeds
+  the nearest network's and UMAP's `dimensions_to_use` (another template's takes `pcs_2`).
+- Not yet: docking a view as a panel (open question above), a `group` click, a second Markers
+  table (expression by group) for dot plots and the labels node.
 - Next: slice 4 (the labels node), or docking.
 
 ## Detached steps, selection, copy and paste (2026-11-25, uncommitted)

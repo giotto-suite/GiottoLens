@@ -727,7 +727,9 @@
 # ── Templates ─────────────────────────────────────────────────────────────────
 #
 # A template's step may give `params` and, for a step with operations,
-# `operations`: a list of list(op, params).
+# `operations`: a list of list(op, params). A template's `nodes` are value
+# nodes, each list(name, wires = list of c(step, parameter)): the node takes
+# the value of the first parameter it is wired to (another name when taken).
 
 # UMAP last: an object step's change reruns the object steps below it, and
 # nothing here reads the UMAP. Normalized values as normalizeGiotto()'s
@@ -738,7 +740,10 @@
             list(op = "normalize", params = list(method = "library")),
             list(op = "normalize", params = list(method = "log"))))),
         lapply(c("hvf", "pca", "nn_network", "cluster", "markers", "umap"),
-            function(k) list(step = k))))
+            function(k) list(step = k))),
+    # The PCs the network and UMAP use, set once for both
+    nodes = list(list(name = "pcs", wires = list(c("nn_network", "dimensions_to_use"),
+        c("umap", "dimensions_to_use")))))
 
 .template_interactions <- function() list(id = "interactions", label = "Spatial interactions",
     brief = "Which groups of cells are neighbors more or less often than by chance.",

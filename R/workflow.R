@@ -987,6 +987,14 @@
                 for (st in cd$operations) self$add_operation(id, st$op, params = st$params %||% list())
                 ids <- c(ids, id)
             }
+            steps <- vapply(ps$steps, `[[`, "", "step")
+            for (nd in ps$nodes) {
+                name <- nd$name
+                k <- 1L
+                while (name %in% names(private$value_nodes)) name <- paste0(nd$name, "_", k <- k + 1L)
+                self$add_node(name)
+                for (w in nd$wires) self$connect(name, ids[[match(w[[1L]], steps)]], w[[2L]])
+            }
             invisible(ids)
         },
 
@@ -1296,15 +1304,22 @@
         },
 
         # Add a view node drawing result `result` of step `id` (default: its
-        # first) as `view` (a name of `.views`) with `columns` by channel (the
-        # page picks those not given from the table); returns its id
-        add_view = function(id, result = NULL, view = "table", columns = list()) {
+        # first) as `view` (a name of `.views`; default: the result's preset,
+        # else a table) with `columns` by channel (the page picks those not
+        # given from the table); returns its id
+        add_view = function(id, result = NULL, view = NULL, columns = NULL) {
             step <- private$lib[[private$get(id)$step]]
             ids <- vapply(.step_results(step, private$get(id)$values), `[[`, "", "id")
             if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no results", call. = FALSE)
             result <- result %||% ids[[1L]]
             if (!result %in% ids) stop("[LensWorkflow] step '", id, "' gives no result '", result,
                 "'; results: ", paste(ids, collapse = ", "), call. = FALSE)
+            pre <- .step_results(step, private$get(id)$values)[[match(result, ids)]]$preset
+            if (is.null(view)) {
+                view <- pre$view %||% "table"
+                columns <- columns %||% pre$columns
+            } else if (is.null(columns) && identical(view, pre$view)) columns <- pre$columns
+            columns <- columns %||% list()
             .check_view(view, columns)
             vid <- private$new_view(id, result, view, columns)
             private$notify()

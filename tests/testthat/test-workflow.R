@@ -505,6 +505,16 @@ test_that("steps are dragged into a Process step and run on disk-backed expressi
 test_that("a value node wired into parameters gives them its value, keyed by it", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
+    # The template's PCs: one value for the network and UMAP, theirs
+    expect_identical(ch$nodes()[c("name", "type", "value", "used_by")], data.frame(name = "pcs",
+        type = "range", value = "1:10", used_by = "nn_network$dimensions_to_use, umap$dimensions_to_use"),
+        ignore_attr = TRUE)
+    # Another template's take another name
+    ch$add_template("preprocess", group = "g")
+    expect_identical(ch$nodes()$name, c("pcs", "pcs_2"))
+    for (id in ch$detached()$id) ch$remove(id)
+    ch$remove_node("pcs_2")
+    ch$remove_node("pcs")
     # Untyped until wired: the first wire gives it the port's type and the step's value
     ch$add_node("pcs")
     expect_identical(ch$nodes()$type, "")
@@ -581,6 +591,7 @@ test_that("a value node wired into parameters gives them its value, keyed by it"
 test_that("steps detach into groups that do not run, attach again, and copy and paste", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
+    ch$remove_node("pcs")
     ch$add_node("pcs")
     ch$connect("pcs", "umap", "dimensions_to_use")
     ch$connect("pcs", "nn_network", "dimensions_to_use")
@@ -767,6 +778,10 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
     pv <- ch$views()$id[ch$views()$step == "pca"]
     pview <- sprintf("%s .wf-view[data-view=%s]", sp, pv)
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-chart svg .mark-rect path').length === 10", pview), 30))
+    # Its menus open: a press on them is not taken as a move of the view
+    expect_false(br$js(sprintf("(() => { const s = document.querySelector('%s .wf-view-kind');
+        const e = new PointerEvent('pointerdown', { button: 0, bubbles: true, cancelable: true });
+        s.dispatchEvent(e); return e.defaultPrevented; })()", pview)))
     # Its menus: a channel's column, the kind (the kinds its table fits)
     expect_identical(unlist(br$js(sprintf("[...document.querySelectorAll('%s .wf-view-kind option')].map(o => o.value)", pview))),
         c("table", "bar", "scatter"))
@@ -789,6 +804,35 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
     click_at(centre(bar))
     expect_true(browser_wait(br, sprintf("document.querySelector('%s .wf-view-note')?.textContent === 'cells coloured by %s'", view, bgene), 30))
     expect_true(browser_wait(br, sprintf("decodeURIComponent(String(window.__giottolens.store.getState().colorBy)).endsWith('/%s')", bgene), 30))
+
+    # A kind from the library's views dropped on a result's port: the ports it
+    # fits lit while it is dragged; a heatmap does not fit the elbow
+    lib_drop <- function(kind, step) br$js(sprintf("(() => {
+        const dt = new DataTransfer();
+        const src = document.querySelector('[data-panel=library] .wf-lib-item[data-view=%s]');
+        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const t = document.querySelector('%s .wf-step[data-step=%s] .wf-port-res');
+          const b = t.getBoundingClientRect();
+          const o = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: b.x + 3, clientY: b.y + 3 };
+          const ev = new DragEvent('dragover', o);
+          t.dispatchEvent(ev);
+          const lit = t.classList.contains('wf-port-ok');
+          t.dispatchEvent(new DragEvent('drop', o));
+          src.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+          r(lit);
+        })));
+      })()", kind, sp, step))
+    n0 <- nrow(ch$views())
+    expect_false(lib_drop("heatmap", "pca"))
+    pump_until(function() FALSE, 1)
+    expect_identical(nrow(ch$views()), n0)
+    expect_true(lib_drop("scatter", "pca"))
+    expect_true(pump_until(function() nrow(ch$views()) == n0 + 1L, 10))
+    lv <- utils::tail(ch$views(), 1L)
+    expect_identical(unlist(lv[c("step", "result", "view")], use.names = FALSE), c("pca", "elbow", "scatter"))
+    expect_false(br$js(sprintf("!!document.querySelector('%s .wf-port-res.wf-port-ok, %s .wf-port-res.wf-port-no')", sp, sp)))
+    ch$remove_view(lv$id)
 
     # A result's port dragged onto the space: another view of it, where it fell
     port <- sprintf("%s .wf-step[data-step=markers] .wf-port-res[data-result=markers]", sp)
@@ -1198,6 +1242,14 @@ test_that("view nodes draw a step's results; a gene of one is read as the step r
     expect_error(ch$set_view("nope"), "no view 'nope'")
     expect_identical(ch$state()$views[[1L]]$columns, list(x = "PC"))
     expect_identical(ch$state()$views[[2L]]$columns, stats::setNames(list(), character()))
+    # A view added: the result's preset unless a kind is given
+    pb <- ch$add_view("pca")
+    pt <- ch$add_view("pca", view = "table")
+    expect_identical(ch$views()[ch$views()$id %in% c(pb, pt), c("view", "columns")],
+        data.frame(view = c("bar", "table"), columns = c("x = PC, y = variance", "")),
+        ignore_attr = TRUE)
+    ch$remove_view(pb)
+    ch$remove_view(pt)
     id <- ch$add_view("markers")
     expect_identical(nrow(ch$views()), 3L)
     ch$remove_view(id)
