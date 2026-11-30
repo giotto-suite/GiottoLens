@@ -62,7 +62,7 @@ const CONTROLS = {
   annotations: { create: createAnnotationsPanel, icon: 'pen-tool' },
   // The templates, and the library, one page with a header per section,
   // offered by the workflow module
-  templates:   { create: createTemplatePage, icon: 'layers', title: 'templates', available: hasCatalog },
+  templates:   { create: createTemplatePage, icon: 'layout-template', title: 'templates', available: hasCatalog },
   library:     { create: createLibPage, icon: 'library-big', title: 'library', available: hasCatalog,
                  anchors: libAnchors },
 } satisfies Record<string, Control>;
@@ -213,8 +213,16 @@ export function initTray(el0: HTMLElement): void {
       setShown(shown.includes(kind) ? shown.filter(k => k !== kind) : [...shown, kind]);
     });
     rail.append(b);
-    // A control of one page: its headers in its place, each scrolling to it
-    for (const a of controlOf(kind)!.anchors?.() ?? []) {
+    // A control of one page: its headers in its place, each scrolling to it,
+    // set off from the controls above by a divider (shown with them)
+    const anchors = controlOf(kind)!.anchors?.() ?? [];
+    if (anchors.length) {
+      const sep = el('span', 'tray-rail-sep');
+      sep.dataset.tray = kind;
+      sep.dataset.anchor = '';
+      rail.append(sep);
+    }
+    for (const a of anchors) {
       const ab = el('button', 'tool-btn tray-anchor', '') as HTMLButtonElement;
       ab.dataset.tray = kind;
       ab.dataset.anchor = a.id;
