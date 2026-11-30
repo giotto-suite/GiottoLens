@@ -19,7 +19,7 @@ Imports:
     jsonlite,
     later,
     methods,
-    mirai (>= 2.0.0),
+    mirai (>= 2.5.0),
     nanonext,
     promises,
     R6,

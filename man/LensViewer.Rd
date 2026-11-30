@@ -100,6 +100,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-on}{\code{LensViewer$on()}}
     \item \href{#method-LensViewer-jobs}{\code{LensViewer$jobs()}}
     \item \href{#method-LensViewer-cancel_job}{\code{LensViewer$cancel_job()}}
+    \item \href{#method-LensViewer-restart_worker}{\code{LensViewer$restart_worker()}}
     \item \href{#method-LensViewer-close}{\code{LensViewer$close()}}
     \item \href{#method-LensViewer-print}{\code{LensViewer$print()}}
     \item \href{#method-LensViewer-clone}{\code{LensViewer$clone()}}
@@ -1775,6 +1776,24 @@ first). Its result is never applied.
   }
   \subsection{Returns}{
     Whether the job was cancelled, invisibly
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-restart_worker"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-restart_worker}{}}}
+\subsection{\code{LensViewer$restart_worker()}}{
+  Start the jobs' R worker again. When it exits, the
+next job starts another; when that one exits too before ending a
+job, jobs fail at once until this is called. Jobs running are
+cancelled.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$restart_worker()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The viewer, invisibly
   }
 }
 

@@ -128,6 +128,7 @@ viewer without seeing the screen.
 viewer$describe(by = "leiden_clus")   # what is on screen and what is selected, as text
 viewer$log()                          # what the user did, and any browser errors
 viewer$jobs()                         # work running in the background; cancel_job(id) stops one
+viewer$restart_worker()               # after the background worker exited twice in a row
 viewer$allow(4089)                    # give the viewer to the waiting window that shows this code
 viewer$allow()                        # none waiting: the next window to open the URL gets it
 

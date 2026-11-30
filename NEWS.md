@@ -1,5 +1,10 @@
 # GiottoLens (development version)
 
+* When the viewer's background R worker exits, its jobs end with an error instead of waiting
+  forever, and the next job starts a new worker. What the worker printed is kept in a log in
+  the session folder, named in the error. If the new worker exits too before finishing a job,
+  jobs fail at once until `viewer$restart_worker()`.
+
 * The left rail's modules button closes its list when clicked again.
 * The tray's selection button shows how many selection rules are on, as the jobs button shows
   running jobs; its tooltip gives the cells they select.

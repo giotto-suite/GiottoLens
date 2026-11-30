@@ -1,7 +1,8 @@
 # Jobs (adr/0025): work the viewer runs in a background R process, so R's
 # main thread keeps serving the page and the console stays free. Each viewer
 # has one mirai daemon of its own (a compute profile named for it), started by
-# the first job and stopped by close(). Dispatcher is on, so a running job can
+# the first job and stopped by close(); one that exits fails the jobs it had,
+# and the next job starts another. Dispatcher is on, so a running job can
 # be interrupted; cleanup is off, so the daemon keeps what it loaded between
 # jobs: the object shown, read from the project path and snapshot name, and
 # read again only when those change. Anything a job writes goes to that
@@ -63,18 +64,31 @@
 
 # ── Main side ───────────────────────────────────────────────────────────────
 
-# Start the daemon for compute profile `profile` and set it up
-.job_daemon <- function(profile) {
+# Start the daemon for compute profile `profile` and set it up. What it prints
+# goes to `log` (appended), so a daemon that dies leaves its last words there.
+.job_daemon <- function(profile, log = NULL) {
     mirai::daemons(1L, dispatcher = TRUE, cleanup = FALSE, .compute = profile)
     helpers <- lapply(list(.jw_object = .jw_object, .jw_run = .jw_run,
         .lens_progress = .lens_progress, `%||%` = function(x, y) if (is.null(x)) y else x),
         .job_fun)
     mirai::everywhere({
+        if (!is.null(log)) {
+            con <- file(log, open = "at")
+            sink(con)
+            sink(con, type = "message")
+        }
         for (p in pkgs) requireNamespace(p, quietly = TRUE)
         options(giotto.use_conda = FALSE, giotto.check_core = FALSE)
         for (n in names(helpers)) assign(n, helpers[[n]], envir = globalenv())
-    }, .args = list(pkgs = .job_packages, helpers = helpers), .compute = profile)
+    }, .args = list(pkgs = .job_packages, helpers = helpers, log = log), .compute = profile)
     invisible(profile)
+}
+
+# Whether the daemon of `profile` connected once and has gone: it exited, and
+# what is queued for it would wait forever
+.job_daemon_lost <- function(profile) {
+    s <- tryCatch(mirai::info(.compute = profile), error = function(e) NULL)
+    !is.null(s) && isTRUE(s[["cumulative"]] >= 1L) && isTRUE(s[["connections"]] == 0L)
 }
 
 .job_stop_daemon <- function(profile) {

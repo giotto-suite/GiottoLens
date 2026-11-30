@@ -99,8 +99,9 @@ test_that("the page hears of jobs and their progress, and can cancel one", {
     b$ws$send(jsonlite::toJSON(list(type = "ask", id = "c1", data = list(op = "cancel_job", id = id)),
         auto_unbox = TRUE))
     expect_true(pump_until(function() identical(end$state, "cancelled"), timeout = 10))
-    ans <- Find(function(m) m$type == "answer" && identical(m$data$id, "c1"), b$state$msgs)
-    expect_true(ans$data$data$cancelled)
+    answer <- function() Find(function(m) m$type == "answer" && identical(m$data$id, "c1"), b$state$msgs)
+    expect_true(pump_until(function() !is.null(answer())))
+    expect_true(answer()$data$data$cancelled)
 })
 
 test_that("jobs need an object from a snapshot, and close() stops the daemon", {
@@ -118,4 +119,57 @@ test_that("jobs need an object from a snapshot, and close() stops the daemon", {
     suppressMessages(jv$v$close())
     expect_null(priv$job_profile)
     expect_identical(as.integer(mirai::status(.compute = profile)$connections), 0L)
+})
+
+test_that("a worker that exits fails its jobs, and the next job starts another", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    pid <- function() priv$run_job("t", "pid", function(g) { message("worker ", Sys.getpid()); Sys.getpid() })
+    a <- pid()
+    # What the worker prints is in its log
+    expect_true(paste("worker", a) %in% readLines(priv$worker_log()))
+
+    # The job running and the one queued behind it
+    end <- queued <- NULL
+    priv$start_job("sleep", function(g) { Sys.sleep(30); 1 }, on_end = function(r) end <<- r)
+    priv$start_job("next", function(g) 1, on_end = function(r) queued <<- r)
+    later::run_now(0.5)
+    tools::pskill(a, tools::SIGKILL)
+    expect_true(pump_until(function() !is.null(end) && !is.null(queued), timeout = 15))
+    for (r in list(end, queued)) {
+        expect_identical(r$state, "error")
+        expect_match(r$message, "the R worker exited; the next job starts another\\. What it printed is in .*worker\\.log")
+    }
+    expect_length(jv$v$jobs()$id, 0L)
+    b <- pid()
+    expect_false(identical(b, a))
+
+    # One that exits between jobs: the next starts another
+    profile <- priv$job_profile
+    tools::pskill(b, tools::SIGKILL)
+    expect_true(pump_until(function() .job_daemon_lost(profile), timeout = 10))
+    expect_false(identical(pid(), b))
+    expect_true(paste("worker", a) %in% readLines(priv$worker_log()))
+})
+
+test_that("a worker that exits twice in a row stops jobs until restart_worker()", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    die <- function(g) tools::pskill(Sys.getpid(), tools::SIGKILL)
+    expect_error(priv$run_job("t", "die", die), "exited; the next job starts another")
+    expect_error(priv$run_job("t", "die", die), "exited again, so jobs wait for viewer\\$restart_worker\\(\\)")
+    # Not started: fails at once
+    t0 <- Sys.time()
+    expect_error(priv$run_job("t", "one", function(g) 1), "exited twice in a row")
+    expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 2)
+    expect_null(priv$job_profile)
+    expect_length(jv$v$jobs()$id, 0L)
+
+    expect_identical(jv$v$restart_worker(), jv$v)
+    expect_identical(priv$run_job("t", "one", function(g) 1), 1)
+    # A job ended on the new worker: one exit restarts again
+    expect_error(priv$run_job("t", "die", die), "the next job starts another")
+    expect_identical(priv$run_job("t", "one", function(g) 1), 1)
 })

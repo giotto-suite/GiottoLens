@@ -1872,6 +1872,19 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @returns Whether the job was cancelled, invisibly
         cancel_job = function(id) invisible(private$cancel(id)),
 
+        #' @description Start the jobs' R worker again. When it exits, the
+        #'   next job starts another; when that one exits too before ending a
+        #'   job, jobs fail at once until this is called. Jobs running are
+        #'   cancelled.
+        #' @returns The viewer, invisibly
+        restart_worker = function() {
+            for (id in names(private$running_jobs)) private$cancel(id, "the R worker was restarted")
+            .job_stop_daemon(private$job_profile)
+            private$job_profile <- NULL
+            private$worker_lost <- 0L
+            invisible(self)
+        },
+
         #' @description Stop the server and remove this viewer's temp files.
         #'   The power button next to R's connection in the viewer does the
         #'   same; open tabs say the viewer is stopped. Work not saved stays in
@@ -3092,6 +3105,8 @@ LensViewer <- R6::R6Class("LensViewer",
         job_profile  = NULL,     # the jobs' mirai compute profile, from the first job
         running_jobs = list(),   # by id: an environment per job
         job_seq      = 0L,
+        watching     = FALSE,    # watch_worker() is scheduled
+        worker_lost  = 0L,       # daemons that exited since a job last ended on one
 
         # Run `fun(g, ...)` (`args`) over the object shown in the jobs'
         # daemon. On the main thread when it ends: `apply(value)` if it
@@ -3105,8 +3120,17 @@ LensViewer <- R6::R6Class("LensViewer",
             private$need_object("LensViewer")
             if (is.null(private$project))
                 stop("[LensViewer] jobs need an object shown from a snapshot", call. = FALSE)
-            if (is.null(private$job_profile))
-                private$job_profile <- .job_daemon(paste0("giottolens-", self$port, "-", .rand_id(6L)))
+            if (!is.null(private$job_profile) && .job_daemon_lost(private$job_profile))
+                private$lose_worker()
+            # Two exits in a row stop jobs until restart_worker(): a job that
+            # kills the worker, asked again, would otherwise load the object
+            # and die each time
+            halted <- private$worker_lost >= 2L
+            if (is.null(private$job_profile) && !halted) {
+                dir.create(file.path(private$session, "jobs"), showWarnings = FALSE)
+                private$job_profile <- .job_daemon(paste0("giottolens-", self$port, "-", .rand_id(6L)),
+                    log = private$worker_log())
+            }
             id <- private$job_seq <- private$job_seq + 1L
             job <- new.env(parent = emptyenv())
             job$id <- id
@@ -3119,20 +3143,34 @@ LensViewer <- R6::R6Class("LensViewer",
                 dir.create(file.path(private$session, "jobs"), showWarnings = FALSE)
                 file.path(private$session, "jobs", paste0(id, ".progress"))
             }
-            # .args, not `...`: kept out of the daemon's global environment,
-            # which keeps the object between jobs
-            job$m <- mirai::mirai(.jw_run(fun, args, path, name, progress), .args = list(
-                fun = .job_fun(fun), args = args, path = private$project@path,
-                name = private$snapshot_name(), progress = job$file), .compute = private$job_profile)
-            private$running_jobs[[as.character(id)]] <- job
-            private$job_message(job, "running")
-            if (!is.null(job$file)) private$poll_progress(job)
-            end <- function(state, result = NULL, msg = NULL) {
+            # Once: a lost worker ends its jobs before their promises settle.
+            # A job the worker ended shows it is alive.
+            job$end <- end <- function(state, result = NULL, msg = NULL) {
+                if (isTRUE(job$over)) return()
+                job$over <- TRUE
+                if (!isTRUE(job$lost) && state != "cancelled") private$worker_lost <- 0L
                 private$running_jobs[[as.character(id)]] <- NULL
                 if (!is.null(job$file)) unlink(paste0(job$file, c("", ".tmp")))
                 private$job_message(job, state, msg)
                 if (!is.null(on_end)) on_end(list(state = state, result = result, message = msg))
             }
+            private$running_jobs[[as.character(id)]] <- job
+            private$job_message(job, "running")
+            if (halted) {
+                job$lost <- TRUE
+                later::later(function() end("error", msg = paste0("the R worker exited twice in a row, ",
+                    "so jobs wait for viewer$restart_worker(). What it printed is in ",
+                    private$worker_log())))
+                return(id)
+            }
+            # .args, not `...`: kept out of the daemon's global environment,
+            # which keeps the object between jobs
+            job$profile <- private$job_profile
+            job$m <- mirai::mirai(.jw_run(fun, args, path, name, progress), .args = list(
+                fun = .job_fun(fun), args = args, path = private$project@path,
+                name = private$snapshot_name(), progress = job$file), .compute = private$job_profile)
+            if (!is.null(job$file)) private$poll_progress(job)
+            private$watch_worker()
             promises::then(job$m,
                 onFulfilled = function(value) {
                     if (!identical(private$load_seq, job$load))
@@ -3145,6 +3183,12 @@ LensViewer <- R6::R6Class("LensViewer",
                 # the job's own flag
                 onRejected = function(e) {
                     if (job$cancelled) end("cancelled", msg = job$why)
+                    # A job running when its worker exits: "Connection reset".
+                    # One a lost worker already ended is not counted again.
+                    else if (!isTRUE(job$over) && identical(job$profile, private$job_profile) &&
+                        (.job_daemon_lost(job$profile) ||
+                            grepl("Connection reset", conditionMessage(e), fixed = TRUE)))
+                        private$lose_worker()
                     else end("error", msg = .job_error_text(e))
                 })
             id
@@ -3176,12 +3220,40 @@ LensViewer <- R6::R6Class("LensViewer",
                 private$poll_progress(job)
             }, 0.25)
         },
+        # While jobs run, every 2 s: whether the daemon is still there
+        watch_worker = function() {
+            if (private$watching) return()
+            private$watching <- TRUE
+            later::later(function() {
+                private$watching <- FALSE
+                if (!length(private$running_jobs) || is.null(private$job_profile)) return()
+                if (.job_daemon_lost(private$job_profile)) private$lose_worker()
+                else private$watch_worker()
+            }, 2)
+        },
+        # The daemon exited: its jobs fail, and the next job starts another
+        # unless the one before exited too
+        lose_worker = function() {
+            private$worker_lost <- private$worker_lost + 1L
+            why <- paste0("the R worker exited",
+                if (private$worker_lost >= 2L) " again, so jobs wait for viewer$restart_worker()"
+                else "; the next job starts another",
+                ". What it printed is in ", private$worker_log())
+            jobs <- private$running_jobs
+            .job_stop_daemon(private$job_profile)
+            private$job_profile <- NULL
+            for (job in jobs) {
+                job$lost <- TRUE
+                job$end("error", msg = why)
+            }
+        },
+        worker_log = function() file.path(private$session, "jobs", "worker.log"),
         cancel = function(id, why = "cancelled") {
             job <- private$running_jobs[[as.character(id)]]
             if (is.null(job) || job$cancelled) return(FALSE)
             job$cancelled <- TRUE
             job$why <- why
-            isTRUE(mirai::stop_mirai(job$m))
+            !is.null(job$m) && isTRUE(mirai::stop_mirai(job$m))
         },
         job_message = function(job, state, msg = NULL) {
             if (self$connected()) private$broadcast(private$job_json(job, state, msg))
