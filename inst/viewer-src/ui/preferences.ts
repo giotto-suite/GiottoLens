@@ -10,6 +10,7 @@ import { sendToR } from '../core/comms.js';
 import { prefs, prefDefaults, prefIsSet, onPrefs, type PrefName } from '../core/prefs.ts';
 import { SCALE_PRESETS } from '../render/colors.ts';
 import { CATEGORY_PALETTES } from '../core/constants.js';
+import { THEMES } from './theme.ts';
 
 type Kind = 'select' | 'palette' | 'catpal' | 'number' | 'range' | 'color' | 'text' | 'values';
 interface Item { id: PrefName; label: string; kind: Kind; options?: string[]; min?: number; max?: number;
@@ -19,8 +20,8 @@ interface Group { title: string | null; items: Item[] }
 const SECTIONS: { title: string; groups: Group[] }[] = [
   { title: 'Colors', groups: [
     { title: 'Page', items: [
-      { id: 'theme', label: 'theme', kind: 'select', options: ['dark', 'light'],
-        title: 'the panels and controls; the spatial view and scatter plots stay dark' },
+      { id: 'theme', label: 'theme', kind: 'select', options: [...THEMES],
+        title: 'the panels and controls, and the canvas behind the cells; the spatial view and scatter plots are dark in every theme' },
     ] },
     { title: 'Continuous', items: [
       { id: 'seq_palette', label: 'sequential palette', kind: 'palette',

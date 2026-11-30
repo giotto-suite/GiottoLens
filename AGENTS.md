@@ -393,6 +393,13 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   in `main.js`). The background applies only when set. The config's `theme` is `null` while
   it follows the `theme` preference, and set only by `set_theme()`: a saved value would
   otherwise win over the preference on every reload.
+- Page colours are tokens in `index.html`, named for what they mean (`--err-text`, `--wire`,
+  `--sel`), never a literal in a rule. A theme is a `data-theme` block setting only the tokens
+  it changes; `THEMES` in `ui/theme.ts` and `.lens_themes` in R list them. The spatial view
+  and scatter are dark in every theme (the light theme gives them the default dark tokens);
+  what is drawn on them reads `--canvas-*` through `canvasColor()`, and the background is
+  `--canvas-bg` unless the preference is set. Data colours (palettes, NA, image channels)
+  are not themed.
 
 ### Continuous color scales
 

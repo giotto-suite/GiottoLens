@@ -944,11 +944,12 @@ the tray; it needs a giotto object. Part of the saved config
 \if{html}{\out{<a id="method-LensViewer-set_theme"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-set_theme}{}}}
 \subsection{\code{LensViewer$set_theme()}}{
-  Show the viewer's panels and controls dark or light.
-The spatial view and scatter plots stay dark in both: their
-colors (the selection, uncolored cells, image channels) are
-chosen for a dark background. Part of the saved config
-(\code{state()$config$theme}, \code{NULL} while it follows the preference).
+  Set the colors of the viewer's panels and controls,
+and of the canvas behind the cells. The spatial view and scatter
+plots are dark in every theme: their colors (the selection,
+uncolored cells, image channels) are chosen for a dark
+background. Part of the saved config (\code{state()$config$theme},
+\code{NULL} while it follows the preference).
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_theme(theme = NULL)}
@@ -957,8 +958,10 @@ chosen for a dark background. Part of the saved config
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{theme}}{\code{"dark"} or \code{"light"}; \code{NULL} goes back to the \code{theme}
-preference (see \code{\link[=lens_preferences]{lens_preferences()}}), dark unless set}
+      \item{\code{theme}}{\code{"dark"}, \code{"light"}, \code{"graphite"}, \code{"microscope"},
+\code{"stone"} or \code{"dim"} (see the \code{theme} preference in
+\code{\link[=lens_preferences]{lens_preferences()}}); \code{NULL} goes back to the preference, dark
+unless set}
     }
     \if{html}{\out{</div>}}
   }

@@ -1155,20 +1155,24 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(self)
         },
 
-        #' @description Show the viewer's panels and controls dark or light.
-        #'   The spatial view and scatter plots stay dark in both: their
-        #'   colors (the selection, uncolored cells, image channels) are
-        #'   chosen for a dark background. Part of the saved config
-        #'   (`state()$config$theme`, `NULL` while it follows the preference).
-        #' @param theme `"dark"` or `"light"`; `NULL` goes back to the `theme`
-        #'   preference (see [lens_preferences()]), dark unless set
+        #' @description Set the colors of the viewer's panels and controls,
+        #'   and of the canvas behind the cells. The spatial view and scatter
+        #'   plots are dark in every theme: their colors (the selection,
+        #'   uncolored cells, image channels) are chosen for a dark
+        #'   background. Part of the saved config (`state()$config$theme`,
+        #'   `NULL` while it follows the preference).
+        #' @param theme `"dark"`, `"light"`, `"graphite"`, `"microscope"`,
+        #'   `"stone"` or `"dim"` (see the `theme` preference in
+        #'   [lens_preferences()]); `NULL` goes back to the preference, dark
+        #'   unless set
         set_theme = function(theme = NULL) {
             if (is.null(theme)) {
                 private$request("set_theme", list(reset = TRUE))
                 return(invisible(self))
             }
-            if (!is.character(theme) || length(theme) != 1L || !theme %in% c("dark", "light"))
-                stop("[LensViewer] `theme` must be \"dark\" or \"light\"", call. = FALSE)
+            if (!is.character(theme) || length(theme) != 1L || !theme %in% .lens_themes)
+                stop("[LensViewer] `theme` must be one of: ", paste(.lens_themes, collapse = ", "),
+                    call. = FALSE)
             private$request("set_theme", list(theme = theme))
             invisible(self)
         },

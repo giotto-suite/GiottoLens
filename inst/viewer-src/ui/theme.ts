@@ -1,16 +1,17 @@
-// The page's light or dark colours (store `theme`): the colour tokens in
-// index.html, switched by data-theme on the root. The spatial view and the
-// scatter canvas stay dark in both. Charts drawn on a canvas (Vega, the
+// The page's colours (store `theme`): the colour tokens in index.html,
+// switched by data-theme on the root ('dark' is the default and sets none).
+// The spatial view and the scatter canvas are dark in every theme. Charts drawn on a canvas (Vega, the
 // density bins) cannot use the CSS variables, so they take the token values
 // when built and are rebuilt when the theme changes (panels/dock.ts
 // refreshCharts()). What the canvases draw over the cells (selection, lasso,
 // ruler, landmarks) comes from the --canvas-* tokens (canvasColor()), read
 // each frame from a cache the theme change empties.
-export type Theme = 'dark' | 'light';
-export const THEMES: Theme[] = ['dark', 'light'];
+// Keep in step with .lens_themes in R/preferences.R
+export const THEMES = ['dark', 'light', 'graphite', 'microscope', 'stone', 'dim'] as const;
+export type Theme = typeof THEMES[number];
 
 export function applyTheme(theme: Theme): void {
-  if (theme === 'light') document.documentElement.dataset.theme = 'light';
+  if (theme !== 'dark' && THEMES.includes(theme)) document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
   rgba.clear();
 }

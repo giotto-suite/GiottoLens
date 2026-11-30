@@ -8,6 +8,8 @@
 // still hold the old one. The background applies only when set; unset, the
 // spatial view keeps the theme's.
 
+import type { Theme } from '../ui/theme.ts';
+
 export interface Prefs {
   seq_palette: string;
   div_palette: string;
@@ -15,7 +17,7 @@ export interface Prefs {
   gene_style: 'default' | 'divergent' | 'sequential';
   cat_palette: 'default' | 'vivid' | 'okabe_ito';
   tx_palette: 'default' | 'vivid';
-  theme: 'dark' | 'light';
+  theme: Theme;
   background: string;
   outline_color: string;
   selection_color: string;

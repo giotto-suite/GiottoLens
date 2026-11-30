@@ -5,15 +5,17 @@
   <title>GiottoLens</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    /* Colours as tokens, dark by default and light with data-theme="light" on
-       the page (ui/theme.ts). The spatial view and the scatter canvas
-       (.lens-dark) keep the dark ones in both: their colours (selection,
-       uncoloured cells, image channels) are chosen for a dark background.
-       Their tools and readouts are page controls and take the page's (the
-       spatial toolbar, hud and cell tooltip here, the scatter's tools by not
-       being .lens-dark).
+    /* Colours as tokens: dark by default, and a theme's own values with
+       data-theme="<theme>" on the page (ui/theme.ts THEMES). A theme sets
+       only the tokens it changes. The spatial view and the scatter canvas
+       (.lens-dark) are dark in every theme: their colours (selection,
+       uncoloured cells, image channels) are chosen for a dark background, so
+       under the light theme they keep the default dark tokens. Their tools
+       and readouts are page controls and take the page's (the spatial
+       toolbar, hud and cell tooltip here, the scatter's tools by not being
+       .lens-dark).
        color-scheme sets the browser's own controls to match. */
-    :root, .spatial-pane, .lens-dark {
+    :root, :root[data-theme="light"] :is(.spatial-pane, .lens-dark) {
       color-scheme: dark;
       --bg-0: #0d1117; --bg-1: #111827; --bg-2: #1f2937; --bg-3: #374151;
       --fg-0: #e5e7eb; --fg-1: #d1d5db; --fg-2: #9ca3af; --fg-3: #6b7280; --fg-4: #4b5563;
@@ -45,6 +47,33 @@
       --canvas-label-bg: #000000a0; --canvas-handle: #ffffff; --canvas-outline: #000000;
       --canvas-moving: #ff50c8; --canvas-fixed: #50dcff; --canvas-pair: #ffe678dc;
       --canvas-shade: #000000cc; --canvas-void: #000;
+      /* Behind the cells, unless the background preference is set */
+      --canvas-bg: var(--bg-0);
+    }
+    /* Neutral greys, no blue */
+    :root[data-theme="graphite"] {
+      --bg-0: #0f0f10; --bg-1: #18181b; --bg-2: #27272a; --bg-3: #3f3f46;
+      --fg-0: #e4e4e7; --fg-1: #d4d4d8; --fg-2: #a1a1aa; --fg-3: #71717a; --fg-4: #52525b;
+      --accent-bg: #1f2b3d; --accent-bg-hover: #27374f; --row-sel: #222833;
+    }
+    /* Near-black panels and a black canvas, for fluorescence; teal accent */
+    :root[data-theme="microscope"] {
+      --bg-0: #0a0a0b; --bg-1: #111113; --bg-2: #1c1c1f; --bg-3: #2e2e33;
+      --fg-0: #e4e4e7; --fg-1: #d4d4d8; --fg-2: #a1a1aa; --fg-3: #71717a; --fg-4: #52525b;
+      --accent: #14b8a6; --accent-fg: #5eead4; --accent-bg: #123b37; --accent-bg-hover: #18524c; --row-sel: #142d2a;
+      --canvas-bg: #000;
+    }
+    /* Warm greys */
+    :root[data-theme="stone"] {
+      --bg-0: #0c0a09; --bg-1: #1c1917; --bg-2: #292524; --bg-3: #44403c;
+      --fg-0: #e7e5e4; --fg-1: #d6d3d1; --fg-2: #a8a29e; --fg-3: #78716c; --fg-4: #57534e;
+      --accent-bg: #1f2c3f; --accent-bg-hover: #283a52; --row-sel: #262420;
+    }
+    /* Lighter and softer: less contrast for long sessions */
+    :root[data-theme="dim"] {
+      --bg-0: #22272e; --bg-1: #2d333b; --bg-2: #373e47; --bg-3: #444c56;
+      --fg-0: #cdd9e5; --fg-1: #adbac7; --fg-2: #909dab; --fg-3: #768390; --fg-4: #636e7b;
+      --accent: #539bf5; --accent-fg: #6cb6ff; --accent-bg: #25395a; --accent-bg-hover: #2d4a72; --row-sel: #2b3a4c;
     }
     :root[data-theme="light"], :root[data-theme="light"] .spatial-pane :is(.toolbar, .hud, .cell-tooltip) {
       color-scheme: light;
@@ -59,7 +88,7 @@
       --sel: #b45309; --hilite: #b45309;
       --edge-shade: rgba(0,0,0,0.15); --hover-tint: rgba(0,0,0,0.04); --hairline: rgba(0,0,0,0.06);
     }
-    .lens-dark { background: var(--bg-0); }
+    .lens-dark { background: var(--canvas-bg); }
     /* Every scrollbar in the viewer's colours, panels made at runtime included */
     * { scrollbar-width: thin; scrollbar-color: var(--bg-3) transparent; }
     body { background: var(--bg-1); overflow: hidden; font-family: monospace; }
@@ -981,7 +1010,7 @@
     }
     /* The spatial view (spatial/view.ts), always in the dark colours */
     /* The data canvases' dark (--bg-0, as the scatter's), apart from the chrome's --bg-1 */
-    .spatial-pane { position: absolute; inset: 0; overflow: hidden; background: var(--view-bg, var(--bg-0)); color: var(--fg-1); }
+    .spatial-pane { position: absolute; inset: 0; overflow: hidden; background: var(--view-bg, var(--canvas-bg)); color: var(--fg-1); }
     .tx-connector { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; }
     /* The dock and the tray beside it */
     #workarea { flex: 1; min-height: 0; display: flex; }
