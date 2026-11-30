@@ -13,6 +13,10 @@
 // without its head. Dragging the edge left past MIN_WIDTH - SNAP asks the
 // panel for it (`handle.narrow(true)`); dragging a strip right by SNAP asks it
 // back. The width dragged stays the wide form's.
+//
+// A panel may put buttons of its own in the head (`ctx.setTools()`, the
+// Analysis panel's layout and expand buttons) in place of its close button:
+// it is then closed by its rail button.
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 // @ts-ignore: plain JS module
@@ -24,6 +28,8 @@ import { createAnalysisPanel } from './analysis.js';
 
 export interface DrawerCtx extends PanelCtx {
   setNarrow(on: boolean): void;
+  // Buttons for the head, in place of its close button; null: the close button
+  setTools(tools: HTMLElement[] | null): void;
 }
 // `narrow(on)`: switch to or from the narrow form; false when it has none now
 export interface DrawerHandle extends PanelHandle {
@@ -52,9 +58,12 @@ const SNAP = 80;                   // px past MIN_WIDTH (or out of a strip) that
 
 let host: HTMLElement | null = null;
 let titleEl: HTMLElement | null = null;
+let toolsEl: HTMLElement | null = null;
+let closeEl: HTMLElement | null = null;
 let bodyHost: HTMLElement | null = null;
 let hidden = false;                // the panels toggle
-const built = new Map<DrawerId, { el: HTMLElement; title: string; handle: DrawerHandle | null; narrow: boolean }>();
+const built = new Map<DrawerId, { el: HTMLElement; title: string; handle: DrawerHandle | null; narrow: boolean;
+  tools: HTMLElement[] | null }>();
 
 const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -112,7 +121,7 @@ function place(): void {
     const body = el('div', 'drawer-panel');
     body.dataset.panel = id;   // a hook for tests, as in the dock and the tray
     bodyHost.append(body);
-    b = { el: body, title: drawerOf(id)!.title, handle: null, narrow: false };
+    b = { el: body, title: drawerOf(id)!.title, handle: null, narrow: false, tools: null };
     built.set(id, b);
     const entry = b;
     const ctx: DrawerCtx = {
@@ -124,11 +133,17 @@ function place(): void {
         entry.narrow = n;
         if (openDrawer() === id) host?.classList.toggle('narrow', n && shownNow());
       },
+      setTools: t => { entry.tools = t; if (openDrawer() === id) showTools(t); },
     };
     try { b.handle = drawerOf(id)!.create(body, ctx); } catch (e) { reportError(e, `panel '${id}'`); }
   } else b.handle?.show?.();
   titleEl.textContent = b.title;
+  showTools(b.tools);
   host.classList.toggle('narrow', b.narrow);
+}
+function showTools(t: HTMLElement[] | null): void {
+  toolsEl?.replaceChildren(...(t ?? []));
+  if (closeEl) closeEl.style.display = t ? 'none' : '';
 }
 
 export function initDrawer(el0: HTMLElement): void {
@@ -137,10 +152,12 @@ export function initDrawer(el0: HTMLElement): void {
   store.subscribe(s => s.drawerWidth, w => setWidth(w ?? DRAWER_WIDTH));
   const head = el('div', 'tray-head drawer-head');
   titleEl = el('span', 'tray-title', '');
+  toolsEl = el('span', 'tray-tools');
   const x = el('button', 'flyout-close', '×') as HTMLButtonElement;
   x.title = 'close';
   x.addEventListener('click', () => actions.setDrawer(null));
-  head.append(titleEl, x);
+  closeEl = x;
+  head.append(titleEl, toolsEl, x);
   bodyHost = el('div', 'drawer-body');
   // Its right edge: dragged right, it widens; past the narrowest, the panel's
   // narrow form, and out of that, the wide form again

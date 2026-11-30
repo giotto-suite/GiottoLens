@@ -16,7 +16,7 @@ import {
   tableRows, draftParams, paramShown, controlsOthers, progressText, progressFraction,
 } from './analysis-model.ts';
 import { categoryPalette } from '../render/colors.ts';
-import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging } from './workflow.ts';
+import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging, layoutTools } from './workflow.ts';
 import { spaceOpen } from './workflow-editor.ts';
 
 const model = emptyModel();
@@ -805,6 +805,8 @@ export function createAnalysisPanel(body, ctx) {
       createIcons({ icons, root });
       root.scrollTop = top;
       ctx?.setTitle?.('analysis · workflow');
+      // The tray's head: the workflow's layouts and editor, in place of its close button
+      ctx?.setTools?.([layoutTools()]);
       return;
     }
     closeLibrary();
@@ -842,6 +844,7 @@ export function createAnalysisPanel(body, ctx) {
       if (b) { helpOpen.btn = b; b.setAttribute('aria-expanded', 'true'); } else closeHelp();
     }
     ctx?.setTitle?.(`analysis · ${overall(model)}`);
+    ctx?.setTools?.([]);
   };
   mounted.add(render);
   render();

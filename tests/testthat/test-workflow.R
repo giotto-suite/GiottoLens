@@ -673,7 +673,7 @@ test_that("a value node is wired by dragging in the space, and overridden on the
     expect_true(pump_until(function() identical(ch$nodes()$name, "value_1"), 10))
     ch$rename_node("value_1", "pcs")
 
-    br$js("document.querySelector('[data-panel=analysis] .wf-expand').click()")
+    br$js("document.querySelector('.drawer-head .wf-expand').click()")
     sp <- "[data-panel=workflow] .wf-space"
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-vnode[data-node=pcs] .wf-port-out')", sp), 30))
     # Open UMAP's settings so its ports show
@@ -740,7 +740,7 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
     expect_true(all(ch$steps()$status == "done"))
     mv <- ch$views()$id[ch$views()$step == "markers"]
 
-    br$js("document.querySelector('[data-panel=analysis] .wf-expand').click()")
+    br$js("document.querySelector('.drawer-head .wf-expand').click()")
     sp <- "[data-panel=workflow] .wf-space"
     view <- sprintf("%s .wf-view[data-view=%s]", sp, mv)
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-view').length === 2", sp), 30))
@@ -936,7 +936,7 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     # Analysis tray shows the glyphs
     sizes <- "JSON.stringify([...document.querySelectorAll('#dock .dv-groupview')].map(g => [Math.round(g.getBoundingClientRect().width), Math.round(g.getBoundingClientRect().height)]))"
     before <- br$js(sizes)
-    br$js("document.querySelector('[data-panel=analysis] .wf-expand').click()")
+    br$js("document.querySelector('.drawer-head .wf-expand').click()")
     sp <- "[data-panel=workflow] .wf-space"
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 2", sp), 30))
     expect_true(browser_wait(br, "(() => { const g = document.querySelector('#dock .lens-module-view');

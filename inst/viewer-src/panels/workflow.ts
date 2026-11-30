@@ -944,6 +944,14 @@ export function libButton(text: boolean): HTMLButtonElement {
   b.addEventListener('click', () => { libOpen ? closeLibrary() : openLibrary(); refresh(); });
   return b;
 }
+// For the tray's head (drawer.ts setTools()): the layouts, then the editor,
+// as the narrow tray has the editor at its top
+export function layoutTools(): HTMLElement {
+  const box = el('span', 'wf-head-tools');
+  box.append(layoutSwitch(), expandButton());
+  createIcons({ icons, root: box });
+  return box;
+}
 function layoutSwitch(): HTMLElement {
   const box = el('span', 'wf-layouts');
   const now = store.getState().workflowLayout;
@@ -1009,7 +1017,7 @@ export function workflowView(h: WorkflowHelpers): HTMLElement {
   openWorkflow();
   const bar = el('div', 'an-settings wf-bar');
   bar.append(el('span', 'an-region', wf?.busy ? 'running\u2026' : 'changes wait for Run'),
-    runAllButton(true), stopButton(), libButton(true), layoutSwitch(), expandButton());
+    runAllButton(true), stopButton(), libButton(true));
   root.append(bar);
   if (!wf?.ready) {
     root.append(el('div', 'panel-note', wf ? 'setting up the worker\u2026' : 'waiting for R\u2026'));
