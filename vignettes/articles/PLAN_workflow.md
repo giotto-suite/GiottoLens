@@ -14,8 +14,9 @@ Branch `exp/analysis-cards` (worktree `GiottoLens-cards`), experimental. Status 
   (filter, process, reduce, network, cluster, analyze), its **method** the param class. A step
   changes the object or reads it and returns a result (a result step).
 - **Operation**: an entry inside a Process step (Normalize, Scale, Threshold).
-- **Node**: an item off the spine, wired into steps' parameters or fed by steps' outputs: value
-  nodes now, decision nodes next, preview nodes later.
+- **Node**: an item off the spine, wired into steps' parameters or fed by steps' outputs. Ports:
+  a **value node** has an output only; a **view node** an input only (a step's result, drawn); a
+  view with an output too is the labels node and a decision node (slice 3 of the port).
 - **Wire** (used / overridden) from a node's output to a **port** (a parameter that takes one).
 - **Library**: what is dragged from: steps by kind, nodes, templates. **Template**: a ready-made
   run of steps (was "preset"). **Inputs**: the head of the spine.
@@ -163,10 +164,12 @@ GiottoDisk `dev`.
      `decide`, the `local` and `variables` step fields went with Set value. Not done: an
      override that differs showing the node's value inline in exported code (it is a comment
      line above the step instead), wires into a Process step's step fields.
-4. **Decision nodes.** A node with inputs (wired from spine steps' outputs) and a computed output;
+4. **Decision nodes.** A view node (slice 3 of the port) with an output port too; a node with
+   inputs (wired from spine steps' outputs) and a computed output;
    bound steps wait until it has a value. First: elbow pick for PCs (click the PCA elbow chart,
    or an automatic method). Then resolution sweep, number of HVFs.
 5. **Step outputs as wire sources**: e.g. a result step's marker list into enrichment's gene sets.
+   The output ports come with slice 3 of the port; wiring them into step parameters is this phase.
 6. **Tree of workflows**: per-workflow parent selection; several workflows in one viewer.
 
 ## Porting the catalog (2026-11-25)
@@ -188,14 +191,71 @@ Slices:
    co-expression (autocorrelation genes, modules), niches (neighborhood composition, niche
    clusters), interaction-changed genes, group vs group markers. Groups are a cell-group item;
    restricting them to some cells is a Subset step above.
-3. **Plots on steps, and what a click on them does**: a step's report may give panels (the
-   catalog's Vega-Lite views), docked as the catalog's are, and a `pick` mapping a click to
-   colour-by, a feature, a pair, or a parameter value (until decision nodes take that over).
-4. **The labels node**: cell-type labels by cluster, typed or suggested from a marker list, wired
-   into a step that writes `cell_type`.
+3. **View nodes: a step's results drawn, and what a click on them does** (decided 2026-11-30, see
+   below). In order, each part usable on its own:
+   1. *Results as tables with column roles, and output ports.* Every result is a long table; the
+      report marks the columns that play a role: `cell` (a cell ID), `feat` (a gene or feature
+      ID), `group` (a category: cluster, selection, niche); the rest are measures. A matrix is a
+      long table (row, column, value); cell columns are a table with a `cell` column. Whatever a
+      plot needs computed (-log10 p, cumulative variance) the report adds as a column: views
+      never transform. Each result is an output port on the step. A step may give **presets**:
+      its default view and column mapping (selection vs selection markers: scatter, x = logFC,
+      y = -log10 FDR, colour = direction). R only.
+   2. *View nodes, the table first.* A view node takes a result port; it is greyed while its
+      step is stale and redrawn when it runs. A step with results comes from the library with
+      its default view attached (templates say which); the step keeps its one-line summary and
+      the inline table moves to a table view. A click on a gene row colours the cells by it
+      (what Markers between groups had).
+   3. *Generic chart views*: bar (x, y), scatter (x, y, colour), heatmap (row, column, value),
+      each a chart type plus a mapping of result columns, drawn as Vega-Lite and dockable as a
+      chart panel (`push_panel()`'s). A view states what it needs in roles and measures (bar:
+      a category or ordinal and a number; scatter: two numbers; heatmap: two categories and a
+      number; table: anything), checked when wiring as ports' types are. The catalog's plots become preset mappings: scree and top
+      spatial genes and k scores as bars, HVF and the volcano as scatters, proximity,
+      co-expression and niche composition as heatmaps. They retire the per-analysis spec
+      functions (`.elbow_spec()`, `.de_volcano()`, ...) rather than port them. What a click does
+      comes from the roles, not the view: a row's `feat` colours the cells by it, `cell`
+      selects those cells, `group` highlights the group. Recovers the volcano and its gene click.
+   4. *Cell-column results in the existing panels.* A port carrying a per-cell column (QC
+      metrics, module scores) opens the histogram, density or scatter panel on that column,
+      with their brushing and cross-filter (a QC histogram's brush could set the threshold).
+
+   Decisions behind it:
+   - **Views are of results, not panel types.** A volcano means nothing without a comparison;
+     the dock's panel types show what the viewer always has (the cells). The chart panel
+     `push_panel()` fills is the one container; views are kinds drawn in it. A view tied to its
+     step follows reruns (the `compare_selections()` volcano is a frozen snapshot). DE tables
+     made outside a workflow: `push_panel()` already, later the Inputs node's ports.
+   - **What a row is decides where it is drawn.** Rows that are cells go to the existing
+     histogram/density/scatter panels; rows that are not (PCs, genes, groups, pairs) to the
+     chart views. The histogram panel counts cells per bin and brushes cell rules, so it cannot
+     draw a scree plot (bars already computed, no cells).
+   - **Results are typed by shape, not by analysis** (2026-11-30). Tags per analysis (`markers`,
+     `de`) would grow with analyses times views. With roles, a new method of a family costs
+     nothing or a line in the family's normalizer (Giotto's columns differ by method, as
+     `.markers_table()` handles for scran and Gini), a new family one normalizer, a new view
+     one renderer that then fits every result it can draw. Meaning specific to a plot lives in
+     presets, never in roles: the roles are only what decides a click or a fit, kept small.
+   - **Bespoke nodes stay few and generic in their input**: the labels node is a text field per
+     row of a table with a `group` column; the elbow pick is "pick a value on a bar or line
+     view" with an output port; decision nodes needing their own computation still draw through
+     the views.
+   - **Few generic views over one spec per analysis.** A view is a chart type plus column
+     mappings, which is what GiottoVisuals' `plotSpec()` describes (`feat/plot-spec`, unmerged):
+     moving the views there later swaps the renderer, not the plots. Until then no new
+     Lens-only spec functions. The scree plot has no cumulative line now; a cumulative column
+     in the PCA result or a second layer adds it.
+   - **Layout**: value nodes to the left of the spine feeding in, view nodes to the right taking
+     outputs, so wires do not cross it. In the tray's compact layout a step with views has a
+     badge that opens them. Open: whether docked views stay in the normal layout on leaving
+     the editor (as the old volcano did) or open only from the badge.
+4. **The labels node**: a view node with an output port, taking any result with a `group`
+   column (markers, each group vs rest): one row per group with a typed label, a suggestion from a marker list (as the old Automatic
+   types gave) and the top genes inline; labels out to a step that writes `cell_type`
+   (`annotateGiotto()`), as the Preprocessing tab's labels block and Cell types step did.
 5. **Rename the old tab "analyses"**, then retire it once the templates cover it.
 
-Status (2026-11-25, uncommitted):
+Status (2026-11-25; committed in 6d6d101 and d231eeb):
 - Slice 1 done: `.selection_param()` (value = a saved selection's name, `<id>_name` derived; key =
   the viewer's hash of its rules; the worker gets the cells as a dot-named variable, evaluated when
   the step runs; the code shown has `viewer$selections("name")`, also through `prepare()`).
@@ -214,7 +274,7 @@ Status (2026-11-25, uncommitted):
   group vs group, or selection vs selection (`findMarkers()`, the second side else the rest).
   An item or selection parameter a toggle hides is neither read nor needed.
 - Slice 5 started: the old tab reads "analyses".
-- Next: slice 3 (plots on steps and what clicks on them do), slice 4 (the labels node).
+- Next: slice 3 (view nodes), from its part 1; then slice 4 (the labels node).
 
 ## Detached steps, selection, copy and paste (2026-11-25, uncommitted)
 
@@ -247,7 +307,7 @@ Status (2026-11-25, uncommitted):
 
 ## Still open from earlier work
 
-- Clicking a gene in a result table to colour cells by it; per-step progress; cancel-on-change for a
+- Per-step progress (clicking a gene in a result table is slice 3 of the port); cancel-on-change for a
   running step; workflow not yet in Lens saves or unsaved-work checks; Bluster clustering (input
   depends on method); UMAP has no param class; PC ranges in steps have no upper bound against the
   PCA's components.
