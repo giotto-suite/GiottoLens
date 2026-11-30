@@ -138,11 +138,14 @@
             ncp = .(ncp), method = .(method), set_seed = .(set_seed),
             seed_number = .(seed_number), name = .(name))),
     writes = function(p) list(.item("pca", p$name)),
+    results = list(.result("elbow", "variance explained",
+        preset = .preset("bar", x = "PC", y = "variance"))),
     report = function(g, vars, p, before) {
         d <- GiottoClass::getDimReduction(g, reduction_method = "pca", name = p$name,
             output = "dimObj")
         ev <- d@misc$eigenvalues
-        list(elbow = data.frame(PC = seq_along(ev), variance = ev / sum(ev)),
+        list(elbow = data.frame(PC = seq_along(ev), variance = ev / sum(ev),
+                cumulative = cumsum(ev) / sum(ev)),
             summary = sprintf("%d components", length(ev)))
     })
 
@@ -207,11 +210,10 @@
                 objective_function = .param("objective_function", "objective function",
                     list(.ch("modularity", value = "modularity"), .ch("CPM", value = "CPM")),
                     "modularity"))),
-        .method("louvain_community", "Louvain", "LouvainCommunityClusParam",
+        .method("louvain_igraph", "Louvain", "LouvainIgraphClusParam",
             ctor = "clusterParam",
-            spec = list(resolution = list(slider = list(min = 0.01, max = 5, step = NULL,
-                log = TRUE), min = 0.001), louv_random = list(label = "random order",
-                advanced = TRUE))))),
+            spec = list(weights = NULL, resolution = list(slider = list(min = 0.01, max = 5,
+                step = NULL, log = TRUE), min = 0.001))))),
     params = c(list(.item_param("network", "nearest network", "nn_network")), .seed_params(),
         list(.name_param("", "the method, e.g. leiden_clus"))),
     reads = function(p) list(),
@@ -284,6 +286,8 @@
             number_of_simulations = .(number_of_simulations),
             adjust_method = .(adjust_method), set_seed = .(set_seed),
             seed_number = .(seed_number))),
+    results = list(.result("enrichment", "enrichment by pair", group = c("type_a", "type_b"),
+        preset = .preset("heatmap", row = "type_a", column = "type_b", value = "enrichm"))),
     report = function(g, vars, p, before) {
         e <- as.data.frame(vars$cpe$enrichm_res)
         ab <- strsplit(as.character(e$unified_int), "--", fixed = TRUE)
@@ -351,6 +355,8 @@
             return_gobject = TRUE)),
     writes = function(p) lapply(paste0(p$method, c(".z", ".p", ".padj")),
         function(n) .item("feat_meta", n)),
+    results = list(.result("spatial_genes", "spatial genes", feat = "feat",
+        preset = .preset("bar", x = "feat", y = "z"))),
     report = function(g, vars, p, before) {
         fm <- as.data.frame(GiottoClass::fDataDT(g))
         col <- function(s) fm[[paste0(p$method, s)]]
@@ -412,6 +418,7 @@
             cor_method = .(cor_method), n_modules = .(n_modules),
             cluster_method = .(cluster_method), score_stat = .(score_stat), name = .(name))),
     writes = function(p) list(.item("feat_meta", p$name), .item("spat_enrich", p$name)),
+    results = list(.result("genes", "genes by module", feat = "gene", group = "module")),
     report = function(g, vars, p, before) {
         fm <- as.data.frame(GiottoClass::fDataDT(g))
         fm <- fm[!is.na(fm[[p$name]]), , drop = FALSE]
@@ -471,6 +478,8 @@
             nr_permutations = .(nr_permutations), adjust_method = .(adjust_method),
             exclude_selected_cells_from_test = .(exclude_selected_cells_from_test),
             do_parallel = FALSE, seed_number = .(seed_number))),
+    results = list(.result("icf", "interaction-changed genes", feat = "gene",
+        group = c("cell_type", "neighbor_type"))),
     report = function(g, vars, p, before) {
         s <- as.data.frame(vars$icf$ICFscores)
         t <- data.frame(gene = as.character(s$feats), cell_type = as.character(s$cell_type),
@@ -534,6 +543,9 @@
             c("cell_ID", .(name))), by_column = TRUE, column_cell_ID = "cell_ID")
     }),
     writes = function(p) list(.item("cell_group", p$name)),
+    results = list(.result("composition", "composition by niche",
+        group = c("niche", "cell_type"),
+        preset = .preset("heatmap", row = "niche", column = "cell_type", value = "proportion"))),
     report = function(g, vars, p, before) {
         prop <- vars$prop
         types <- setdiff(names(prop), "cell_ID")
@@ -676,6 +688,10 @@
         },
         selections = if (identical(p$a_name, p$b_name)) "compare two different selections"),
     chunk = quote(markers <- .(call)),
+    # scran gives a fold change for a pair: a volcano
+    results = function(p) list(.result("markers", "markers", feat = "feat", group = "group",
+        preset = if (p$compare != "each" && p$method == "scran")
+            .preset("scatter", x = "logFC", y = "neg_log10_FDR", colour = "direction"))),
     report = function(g, vars, p, before) {
         if (p$compare == "each") {
             m <- as.data.frame(vars$markers)
@@ -683,7 +699,7 @@
             score_col <- if (p$method == "gini") "comb_score" else "logFC"
             m <- m[order(m$cluster, m[[rank_col]]), ]
             m <- do.call(rbind, lapply(split(m, m$cluster), utils::head, p$top))
-            return(list(markers = data.frame(cluster = as.character(m$cluster),
+            return(list(markers = data.frame(group = as.character(m$cluster),
                     feat = as.character(m$feats), score = m[[score_col]]),
                 summary = sprintf("%d markers in %d groups", nrow(m),
                     length(unique(m$cluster)))))
@@ -691,6 +707,12 @@
         m <- vars$markers
         if (!is.data.frame(m)) m <- m[[1L]]
         m <- .markers_table(m)
+        if (all(c("logFC", "FDR") %in% names(m))) {
+            m$neg_log10_FDR <- -log10(pmax(m$FDR, 1e-300))
+            m$direction <- ifelse(!is.na(m$FDR) & m$FDR < 0.05,
+                ifelse(m$logFC > 0, paste("higher in", p$g1_label),
+                    paste("higher in", p$g2_label)), "not significant")
+        }
         list(markers = m, summary = sprintf("%d genes, %s vs %s (%s)", nrow(m), p$g1_label,
             p$g2_label, p$method))
     })

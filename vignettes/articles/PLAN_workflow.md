@@ -274,7 +274,17 @@ Status (2026-11-25; committed in 6d6d101 and d231eeb):
   group vs group, or selection vs selection (`findMarkers()`, the second side else the rest).
   An item or selection parameter a toggle hides is neither read nor needed.
 - Slice 5 started: the old tab reads "analyses".
-- Next: slice 3 (view nodes), from its part 1; then slice 4 (the labels node).
+- Slice 3 part 1 done (2026-11-30, uncommitted): `.result()` (id, label, `cell`/`feat`/`group`
+  columns, `preset`), `.preset()` (`.views`: table, bar, scatter, heatmap, with required and
+  optional channels), a step's `results` (list or function(p)); a report giving a table it does
+  not declare, or without a column it declares, is an error of the step. `state()` gives each
+  step's `outputs` and the roles on its tables; `$outputs()` lists them. Presets: PCA elbow bar
+  (with a `cumulative` column), proximity and niche composition heatmaps, spatial genes bar,
+  scran pair markers a volcano scatter (the report adds `neg_log10_FDR`, `direction`); each vs
+  rest markers name their column `group`. Proximity's pairs are one way round: a heatmap of
+  them is half filled until the report mirrors them (part 3).
+- Clusters: Louvain is `louvain_igraph` (Giotto dropped `louvain_community`, 2026-11-30).
+- Next: slice 3 part 2 (view nodes, the table first); then slice 4 (the labels node).
 
 ## Detached steps, selection, copy and paste (2026-11-25, uncommitted)
 

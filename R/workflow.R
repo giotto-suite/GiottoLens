@@ -49,7 +49,13 @@
 #                   after the chunk: `g` the object after it (result steps: the
 #                   one they read), `vars` what the chunk assigned besides `g`,
 #                   `before` the object it read. Returns what is shown:
-#                   `summary`, `meta` (cell metadata columns), tables.
+#                   `summary`, `meta` (cell metadata columns), and the tables
+#                   `results` declares.
+#   results       : the tables its report gives (list of `.result()`), or a
+#                   function(p) of them: each an output of the step, with the
+#                   columns that play a role and the view it is drawn in by
+#                   default. A table the report gives that is not declared, or
+#                   one without a column it declares, is an error of the step.
 #   changes_cells : TRUE when the step can drop cells (a filter)
 #   check         : optional function(p) returning why the step cannot run
 #                   with these values (a reason, shown as blocked), or NULL
@@ -93,7 +99,7 @@
 .step <- function(id, label, chunk, kind, fun = "", brief = "",
                   params = list(), methods = NULL, writes = NULL, reads = NULL,
                   prepare = NULL, report = NULL, changes_cells = FALSE, check = NULL,
-                  derived = character(), defaults = NULL) {
+                  derived = character(), defaults = NULL, results = list()) {
     if (!grepl("^[A-Za-z][A-Za-z0-9_]*$", id))
         stop("[.step] step id '", id, "' is not a name", call. = FALSE)
     if (!kind %in% .step_kinds)
@@ -112,7 +118,63 @@
     list(id = id, label = label, kind = kind, fun = fun, brief = brief, params = params,
         methods = methods, chunk = chunk, object = object, writes = writes, reads = reads,
         prepare = prepare, report = report, changes_cells = isTRUE(changes_cells),
-        check = check, defaults = defaults)
+        check = check, defaults = defaults, results = results)
+}
+
+# A table a step reports under `id`, and its columns that play a role: `cell`
+# (a cell ID), `feat` (a gene or feature ID), `group` (a category: a cluster,
+# selection, niche); the others are measures. What a view needs, and what a
+# click on a row does, follow the roles. Anything a plot needs computed
+# (-log10 p) is a column of the table: views do not transform. `preset`
+# (`.preset()`) is the view it is drawn in by default; NULL, a table.
+.result <- function(id, label = id, cell = NULL, feat = NULL, group = NULL, preset = NULL)
+    list(id = id, label = label, roles = list(cell = cell, feat = feat, group = group),
+        preset = preset)
+
+# The views a result is drawn in, by the columns each takes: required, then
+# optional
+.views <- list(
+    table = list(required = character(), optional = character()),
+    bar = list(required = c("x", "y"), optional = character()),
+    scatter = list(required = c("x", "y"), optional = "colour"),
+    heatmap = list(required = c("row", "column", "value"), optional = character()))
+
+# A view of a result: `view` (a name of `.views`) and its columns, by channel
+.preset <- function(view, ...) {
+    v <- .views[[view]]
+    if (is.null(v)) stop("[.preset] no view '", view, "'; views: ",
+        paste(names(.views), collapse = ", "), call. = FALSE)
+    cols <- list(...)
+    bad <- setdiff(names(cols), c(v$required, v$optional))
+    miss <- setdiff(v$required, names(cols))
+    if (length(bad) || length(miss)) stop("[.preset] ", view, " takes ",
+        paste(c(v$required, v$optional), collapse = ", "),
+        if (length(miss)) paste0("; missing: ", paste(miss, collapse = ", ")), call. = FALSE)
+    list(view = view, columns = cols)
+}
+
+# The results step `step` declares for values `p` (none when they cannot be
+# worked out from them)
+.step_results <- function(step, p) {
+    r <- step$results
+    if (is.function(r)) tryCatch(r(p), error = function(e) list()) else r %||% list()
+}
+
+# Why a report `res` does not match the results `decl` declares, or NULL
+.results_problem <- function(decl, res) {
+    ids <- vapply(decl, `[[`, "", "id")
+    tabs <- setdiff(names(Filter(is.data.frame, res)), "meta")
+    extra <- setdiff(tabs, ids)
+    if (length(extra)) return(sprintf("reported table %s it does not declare",
+        paste0("'", extra, "'", collapse = ", ")))
+    for (o in decl) {
+        t <- res[[o$id]]
+        if (!is.data.frame(t)) return(sprintf("reported no table '%s'", o$id))
+        miss <- setdiff(c(unlist(o$roles), unlist(o$preset$columns)), names(t))
+        if (length(miss)) return(sprintf("table '%s' has no column %s", o$id,
+            paste0("'", miss, "'", collapse = ", ")))
+    }
+    NULL
 }
 
 # A value node as a step reads it: its name, `type` (the parameter type it
@@ -1261,6 +1323,23 @@
                 used_by = vapply(inp, function(x) paste(x$used_by, collapse = ", "), ""))
         },
 
+        # The results the steps give (their outputs): step, result, label, the
+        # columns playing each role (comma-separated) and the view it is drawn
+        # in by default
+        outputs = function() {
+            pl <- private$plan()
+            rows <- unlist(lapply(names(pl), function(id) lapply(pl[[id]]$results, function(o)
+                data.frame(step = id, result = o$id, label = o$label,
+                    cell = paste(o$roles$cell, collapse = ", "),
+                    feat = paste(o$roles$feat, collapse = ", "),
+                    group = paste(o$roles$group, collapse = ", "),
+                    view = o$preset$view %||% "table"))), recursive = FALSE)
+            if (!length(rows)) return(data.frame(step = character(), result = character(),
+                label = character(), cell = character(), feat = character(),
+                group = character(), view = character()))
+            do.call(rbind, rows)
+        },
+
         # The keys of the steps (NA when blocked)
         keys = function() vapply(private$plan(), function(e) e$key %||% NA_character_, ""),
 
@@ -1347,8 +1426,13 @@
                 inst <- private$get(id)
                 r <- private$results[[id]]
                 res <- if (!is.null(e$key) && identical(r$key, e$key)) r$res
-                tabs <- Filter(Negate(is.null), lapply(setdiff(names(res), "meta"), function(k)
-                    if (is.data.frame(res[[k]])) .analysis_table(res[[k]], k, k)))
+                roles <- function(o) lapply(o$roles, as.list)
+                tabs <- Filter(Negate(is.null), lapply(e$results, function(o)
+                    if (is.data.frame(res[[o$id]]))
+                        c(.analysis_table(res[[o$id]], o$id, o$label), list(roles = roles(o)))))
+                outputs <- lapply(e$results, function(o) list(id = o$id, label = o$label,
+                    roles = roles(o), view = o$preset$view %||% "table",
+                    columns = o$preset$columns %||% setNames(list(), character())))
                 fx <- .kind_effects(step$kind)
                 cols <- private$step_columns(id, res)
                 list(id = id, step = e$step, label = step$label, fun = step$fun,
@@ -1369,7 +1453,7 @@
                         offered = if (identical(par$type, "operations")) op_offered
                             else if (!is.null(step$methods)) private$offered(step$methods),
                         wire = wire_of(id, par$id), selections = sel_names)),
-                    tables = unname(tabs))
+                    outputs = unname(outputs), tables = unname(tabs))
             }
             steps <- unname(lapply(names(pl), function(id) {
                 e <- pl[[id]]
@@ -1727,6 +1811,7 @@
                     } else reads[[length(reads) + 1L]] <- it
                 }
                 why <- c(above, why)
+                e$results <- .step_results(step, p)
                 e$needs <- needs
                 e$inputs <- Filter(function(it) is.null(it$by) && !identical(it$kind, "variable"),
                     reads)
@@ -1930,6 +2015,11 @@
             if (length(r$undeclared)) {
                 private$undeclared[[id]] <- r$undeclared
                 e[c("key", "okey")] <- e$alt[c("key", "okey")]
+            }
+            bad <- .results_problem(e$results, r$result)
+            if (!is.null(bad)) {
+                private$errors[[id]] <- list(key = e$key, message = bad)
+                return(invisible())
             }
             private$errors[[id]] <- NULL
             private$results[[id]] <- list(key = e$key, res = r$result, secs = r$secs)

@@ -63,7 +63,7 @@ test_that("a workflow runs its steps in order and shows the code it ran", {
     expect_match(d$message[d$id == "cluster"], "3 clusters")
     expect_identical(d$kind, c("filter", "process", "analyze", "reduce", "network", "cluster",
         "analyze", "reduce"))
-    expect_setequal(unique(ch$result("markers")$markers$cluster), c("1", "2", "3"))
+    expect_setequal(unique(ch$result("markers")$markers$group), c("1", "2", "3"))
     code <- ch$code()
     expect_match(code, "min_det_feats_per_cell = 10L", fixed = TRUE)
     expect_match(code, "runUMAP(g, dim_reduction_to_use = \"pca\", dim_reduction_name = \"pca\"",
@@ -126,15 +126,15 @@ test_that("a method's fields come from its Giotto param class", {
     expect_identical(base$show_if$method, "log")
     cl <- .step_library()$cluster
     res <- Find(function(q) q$id == "resolution", cl$params)
-    expect_setequal(res$show_if$method %||% c("leiden_igraph", "louvain_community"),
-        c("leiden_igraph", "louvain_community"))
+    expect_setequal(res$show_if$method %||% c("leiden_igraph", "louvain_igraph"),
+        c("leiden_igraph", "louvain_igraph"))
     obj <- Find(function(q) q$id == "objective_function", cl$params)
     expect_identical(obj$show_if$method, "leiden_igraph")
-    p <- .method_fill(cl$methods, cl$params, list(method = "louvain_community", resolution = 2,
-        louv_random = FALSE, n_iterations = 20), list(method = "louvain_community"))
-    expect_identical(names(p$method_args), c("resolution", "louv_random"))
-    expect_identical(deparse(p$method_call), paste0("Giotto::clusterParam(\"louvain_community\", ",
-        "resolution = 2, louv_random = FALSE)"))
+    p <- .method_fill(cl$methods, cl$params, list(method = "louvain_igraph", resolution = 2,
+        n_iterations = 20), list(method = "louvain_igraph"))
+    expect_identical(names(p$method_args), "resolution")
+    expect_identical(deparse(p$method_call),
+        "Giotto::clusterParam(\"louvain_igraph\", resolution = 2)")
 })
 
 test_that("the method menus list what the object's expression has a method for", {
@@ -155,7 +155,7 @@ test_that("the method menus list what the object's expression has a method for",
     # gini is defined for any class only: it may read the store into memory
     expect_identical(disk$markers, "scran")
     expect_setequal(disk$pca, c("auto", "random", "irlba", "exact"))
-    expect_setequal(disk$cluster, c("leiden_igraph", "louvain_community"))
+    expect_setequal(disk$cluster, c("leiden_igraph", "louvain_igraph"))
 
     # A method the object has none for blocks the step
     ch <- .LensWorkflow$new(.local_runner(fx$g), root = "snapshot:test")
@@ -1036,6 +1036,55 @@ test_that("markers between two groups of a column, or one and the rest", {
     expect_match(msg(), "1 vs rest")
     ch$set(id, group_2 = "1")
     expect_match(msg(), "in group 1 and group 2: 1")
+})
+
+test_that("steps declare their results: the columns playing roles and the view they are drawn in", {
+    expect_error(.preset("pie", x = "a"), "no view 'pie'")
+    expect_error(.preset("bar", x = "a"), "missing: y")
+    expect_error(.preset("bar", x = "a", y = "b", colour = "c"), "takes x, y")
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    id <- ch$add("markers", params = list(compare = "groups", cluster_column = "leiden_clus",
+        group_1 = "1"))
+    o <- ch$outputs()
+    expect_identical(o$view[o$step == "pca"], "bar")
+    expect_identical(unlist(o[o$step == "markers", c("feat", "group", "view")]),
+        c(feat = "feat", group = "group", view = "table"))
+    # scran's fold change for a pair: a volcano
+    expect_identical(o$view[o$step == id], "scatter")
+    suppressMessages(ch$run())
+    m <- ch$result(id)$markers
+    expect_true(all(c("logFC", "neg_log10_FDR", "direction") %in% names(m)))
+    expect_true(all(m$direction %in% c("higher in 1", "higher in rest", "not significant")))
+    expect_equal(utils::tail(ch$result("pca")$elbow$cumulative, 1L), 1)
+    st <- Filter(function(x) x$id == id, ch$state()$steps)[[1L]]
+    expect_identical(st$outputs[[1L]]$view, "scatter")
+    expect_identical(st$outputs[[1L]]$columns$y, "neg_log10_FDR")
+    expect_identical(st$tables[[1L]]$roles$feat, list("feat"))
+    # Gini gives no fold change: a table
+    ch$set(id, method = "gini")
+    expect_identical(ch$outputs()$view[ch$outputs()$step == id], "table")
+})
+
+test_that("a report that does not give the tables its step declares is an error of the step", {
+    undeclared <- .step("undeclared", "Undeclared", kind = "analyze", reads = function(p) list(),
+        quote(n <- 1), report = function(g, vars, p, before) list(t = data.frame(a = 1)))
+    short <- .step("short", "Short", kind = "analyze", reads = function(p) list(),
+        quote(n <- 1), results = list(.result("t", feat = "gene")),
+        report = function(g, vars, p, before) list(t = data.frame(a = 1)))
+    missing <- .step("missing", "Missing", kind = "analyze", reads = function(p) list(),
+        quote(n <- 1), results = list(.result("t")),
+        report = function(g, vars, p, before) list())
+    r <- lens_workflow_local(list(undeclared, short, missing))
+    ch <- r$ch
+    for (s in c("undeclared", "short", "missing")) ch$add(s)
+    suppressMessages(ch$run())
+    d <- ch$steps()
+    expect_identical(d$status, rep("error", 3L))
+    expect_match(d$message[[1L]], "reported table 't' it does not declare")
+    expect_match(d$message[[2L]], "table 't' has no column 'gene'")
+    expect_match(d$message[[3L]], "reported no table 't'")
+    expect_null(ch$result("short"))
 })
 
 test_that("spatial genes by Moran's I, Geary's C or binSpect over a spatial network", {
