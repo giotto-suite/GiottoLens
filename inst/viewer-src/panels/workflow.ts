@@ -1377,8 +1377,8 @@ export function createLibPage(body: HTMLElement, ctx: TrayCtx): TrayHandle {
     destroy() { if (libPage === page) libPage = null; list.remove(); },
     show() { fillPage(); },
     scrollTo(id) {
-      const h = list.querySelector<HTMLElement>(`.wf-lib-anchor[data-sec="${CSS.escape(id)}"]`);
-      if (h) list.scrollTop = h.offsetTop;
+      const m = list.querySelector<HTMLElement>(`.wf-lib-mark[data-sec="${CSS.escape(id)}"]`);
+      if (m) list.scrollTop = m.offsetTop;
       pageSpy(page);
     },
   };
@@ -1395,7 +1395,11 @@ function fillPage(): void {
     const h = el('div', 'an-cat-h wf-lib-h wf-lib-anchor');
     h.dataset.sec = sc.id;
     h.append(icon(sc.ic), el('span', 'wf-lib-htitle', sc.title), el('span', 'wf-lib-count', String(sc.items.length)));
-    p.list.append(h, ...sc.items);
+    // Where the header is when not stuck: a stuck header's offsetTop is where
+    // it sticks, so jumps and the rail's mark go by this instead
+    const mark = el('div', 'wf-lib-mark');
+    mark.dataset.sec = sc.id;
+    p.list.append(mark, h, ...sc.items);
     if (!sc.items.length) p.list.append(el('div', 'panel-note wf-lib-none',
       libFilter.trim() ? 'nothing here matches the search' : 'none for this object'));
   }
@@ -1406,8 +1410,8 @@ function fillPage(): void {
 // The header at the top of the page, marked on the rail
 function pageSpy(p: { list: HTMLElement; ctx: TrayCtx }): void {
   let top: string | null = null;
-  for (const h of p.list.querySelectorAll<HTMLElement>('.wf-lib-anchor'))
-    if (h.offsetTop <= p.list.scrollTop + 4 || !top) top = h.dataset.sec ?? null;
+  for (const m of p.list.querySelectorAll<HTMLElement>('.wf-lib-mark'))
+    if (m.offsetTop <= p.list.scrollTop + 4 || !top) top = m.dataset.sec ?? null;
   p.ctx.setAnchor(top);
 }
 

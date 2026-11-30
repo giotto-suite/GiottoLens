@@ -981,10 +981,16 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     # One page; the tray's rail lists its headers and scrolls to one, marking
     # the header at the top
     expect_false(br$js("getComputedStyle(document.querySelector('.tray-rail [data-tray=library]:not([data-anchor])')).display !== 'none'"))
-    br$js("document.querySelector('.tray-rail [data-tray=library][data-anchor=cluster]').click()")
-    expect_true(browser_wait(br, "(() => { const l = document.querySelector('[data-panel=library] .wf-libpage');
-        const h = l.querySelector('.wf-lib-anchor[data-sec=cluster]'); return Math.abs(l.scrollTop - h.offsetTop) < 2; })()"))
+    at <- function(sec) sprintf("(() => { const l = document.querySelector('[data-panel=library] .wf-libpage');
+        const m = l.querySelector('.wf-lib-mark[data-sec=%s]'); return Math.abs(l.scrollTop - m.offsetTop) < 2; })()", sec)
+    jump <- function(sec) br$js(sprintf("document.querySelector('.tray-rail [data-tray=library][data-anchor=%s]').click()", sec))
+    jump("cluster")
+    expect_true(browser_wait(br, at("cluster")))
     expect_true(browser_wait(br, "document.querySelector('.tray-rail [data-anchor=cluster]').classList.contains('active')"))
+    # And back up, past headers stuck at the top
+    jump("values")
+    expect_true(browser_wait(br, at("values")))
+    expect_true(browser_wait(br, "document.querySelector('.tray-rail [data-anchor=values]').classList.contains('active')"))
 
     # The wheel pans, with Ctrl it zooms; the camera is saved
     cam <- function() br$js("window.__giottolens.store.getState().workflowSpace")
