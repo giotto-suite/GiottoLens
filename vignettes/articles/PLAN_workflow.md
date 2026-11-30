@@ -309,11 +309,18 @@ Status (2026-11-25; committed in 6d6d101 and d231eeb):
   with a `feat` column picks the gene, as a table row does. Charts are kept while their kind,
   columns and rows stay. Proximity gives each pair both ways round. The per-analysis spec
   functions stay for the old tab until it retires (slice 5).
-- The library's Views section (2026-11-30, uncommitted): Table, Bar, Scatter, Heatmap, dropped
-  in the editor on a result's port or its step (its first result the kind fits); while one is
-  dragged the result ports it fits light up and the others dim (a step that has not run takes
-  any kind). `add_view()` without a kind, as a port dragged onto the space, gives the
-  result's preset.
+- The library's Views section (committed fe04737): Table, Bar, Scatter, Heatmap. `add_view()`
+  without a kind, as a port dragged onto the space, gives the result's preset.
+- Views are placeable (2026-11-30, uncommitted): a kind dropped on the space is a view wired to
+  nothing (`add_view()` without a step); dropped on a step or near a result's port it fits, a
+  view of that result. Wired from either end: a result's port dragged to a view, or a view's
+  port to a result (`connect_view()`); a view's wire dragged off its port unwires it
+  (`disconnect_view()`), the view kept. Result and view ports are hollow until wired. While a
+  kind or a wire is dragged the ports it fits are lit and the others dim; a drop goes to the
+  nearest within 56 px on screen, or the node under the pointer, shown by a glow on the port
+  and an outline on its node. A view wired to nothing or to a step not yet run offers every
+  kind; the fit is checked on the page only (an agent wiring from R sees it at the view).
+  Messages `workflow_view_connect`, `workflow_view_disconnect`; protocol 14.
 - Templates may give value nodes wired into their steps (`nodes`): Preprocessing's `pcs` feeds
   the nearest network's and UMAP's `dimensions_to_use` (another template's takes `pcs_2`).
 - Not yet: docking a view as a panel (open question above), a `group` click, a second Markers

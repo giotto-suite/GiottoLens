@@ -19,10 +19,15 @@
 // the port of an overridden wire uses it again.
 //
 // View nodes draw a step's results: a step shows a port per result on its
-// right edge, wired to the view nodes drawing it, right of the spine beside
-// their step unless moved. Dragging from a result's port onto the space adds
-// a view there, as does a view kind of the library dropped on a result's port
-// or its step (the ports whose tables it fits light up while it is dragged). A
+// right edge (hollow until a view is wired to it), wired to the view nodes
+// drawing it, right of the spine beside their step unless moved. A view kind
+// of the library dropped on the space is a view wired to nothing; dropped on a
+// step, or near a result's port it fits, a view of that result. Dragging from
+// a result's port to a view wires it in, onto the space adds a view there;
+// dragging from a view's port to a result wires it, off its port unwires it.
+// While a view or a wire is dragged the ports it fits are lit, the others dim,
+// and a drop goes to the nearest within PORT_SNAP (or the step or view under
+// the pointer), shown by a glow on the port and its node. A
 // view shows its result once the step has run, as a table or
 // a chart (views.ts) of the kinds the table fits, with a menu per channel; a
 // click on a gene (a row, a point, a bar) colours the cells by that gene as
@@ -93,7 +98,8 @@ let anchorStep: string | null = null;     // where a Shift-click's run starts
 let keyAt = 0;                            // when a key copied, cut or pasted: its clipboard event is not again
 const fresh = new Set<string>();          // groups placed here that R has not sent yet
 // A view dropped that R has not sent yet: where it fell, and the views there were then
-let pendingView: { step: string; result: string; at: [number, number]; known: Set<string> } | null = null;
+let pendingView: { step: string | null; result: string | null; at: [number, number]; known: Set<string> } | null = null;
+const PORT_SNAP = 56;     // px on screen: a view or wire dropped this near a port it fits goes to it
 const picked = new Map<string, string>();  // by view: the gene the cells were coloured by
 // By view: its chart, kept while what it draws stays the same
 const charts = new Map<string, { key: string; el: HTMLElement; view: { finalize(): void } | null }>();
@@ -125,7 +131,7 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   // Before the page's own keys (ui/input.js: Delete removes an annotation)
   window.addEventListener('keydown', onKey, true);
   for (const t of ['copy', 'cut', 'paste']) document.addEventListener(t, onClipboard as EventListener);
-  document.addEventListener('dragend', unmarkResults);
+  document.addEventListener('dragend', unmark);
   const saved = store.getState().workflowSpace;
   cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups },
     views: { ...saved.views } }
@@ -144,8 +150,8 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
       save(true);
       window.removeEventListener('keydown', onKey, true);
       for (const t of ['copy', 'cut', 'paste']) document.removeEventListener(t, onClipboard as EventListener);
-      document.removeEventListener('dragend', unmarkResults);
-      resMarked = false;
+      document.removeEventListener('dragend', unmark);
+      lit = null;
       host?.remove();
       for (const c of charts.values()) c.view?.finalize();
       charts.clear();
@@ -431,14 +437,11 @@ function bindDrop(h: HTMLElement): void {
       if (!(e.target as HTMLElement).closest?.('.wf-gap')) e.preventDefault();
       return;
     }
-    // A view kind: onto a result it fits
+    // A view kind: onto a result it fits, else on the space
     const kind = draggedView();
     if (kind) {
-      markResults(kind);
-      const t = viewTarget(e.target as HTMLElement, kind);
-      const hit = t ? resPort(t.step, t.result) as HTMLElement | null : null;
-      if (hit !== target) { clear(); target = hit; target?.classList.add('wf-port-hover'); }
-      if (t) e.preventDefault();
+      e.preventDefault();
+      light(snapPort(markResults(kind), e.clientX, e.clientY, '.wf-step'));
       return;
     }
     // Over a gap, the gap decides; far from every gap, away from the spine
@@ -463,16 +466,19 @@ function bindDrop(h: HTMLElement): void {
     setApart(['step', 'template', 'move'].includes(dragKind() ?? '') && !node?.contains(e.target as Node));
     if (apart) e.preventDefault();
   });
-  h.addEventListener('dragleave', e => { if (e.target === host) { clear(); setApart(false); unmarkResults(); } });
+  h.addEventListener('dragleave', e => { if (e.target === host) { clear(); setApart(false); unmark(); } });
   h.addEventListener('drop', e => {
     const kind = draggedView();
     if (kind) {
-      const t = viewTarget(e.target as HTMLElement, kind);
-      clear();
-      unmarkResults();
-      if (!t) return;
       e.preventDefault();
-      sendToR('workflow_view_add', { id: t.step, result: t.result, view: kind });
+      const p = snapPort(markResults(kind), e.clientX, e.clientY, '.wf-step');
+      unmark();
+      if (p) sendToR('workflow_view_add', { id: p.dataset.step, result: p.dataset.result, view: kind });
+      else {
+        pendingView = { step: null, result: null, at: toWorld(e.clientX, e.clientY - 10),
+          known: new Set((workflowModel()?.views ?? []).map(v => v.id)) };
+        sendToR('workflow_view_add', { view: kind });
+      }
       return;
     }
     if (dragKind() === 'node') {
@@ -979,11 +985,14 @@ function drawWires(): void {
   }
   // From a step's result to the views drawing it; faded until it has run
   for (const v of workflowModel()?.views ?? []) {
+    if (!v.step || !v.result) continue;
     const a = anchor(resPort(v.step, v.result));
     const b = anchor(world.querySelector(`.wf-view[data-view="${CSS.escape(v.id)}"] .wf-port-in`));
     if (!a || !b) continue;
     const shown = !!anyStep(v.step)?.tables.some(t => t.id === v.result);
-    svg.append(pathEl(curve(a, b), 'wf-wire-path wf-wire-view' + (shown ? '' : ' wf-wire-stale')));
+    const p = pathEl(curve(a, b), 'wf-wire-path wf-wire-view' + (shown ? '' : ' wf-wire-stale'));
+    p.dataset.view = v.id;
+    svg.append(p);
   }
   if (keep) svg.append(keep);
 }
@@ -999,6 +1008,12 @@ function onPortDown(e: PointerEvent): void {
     e.preventDefault();
     e.stopPropagation();
     resultDrag(port.dataset.step!, port.dataset.result!, e);
+    return;
+  }
+  if (port.classList.contains('wf-port-in')) {
+    e.preventDefault();
+    e.stopPropagation();
+    viewDrag(port.closest<HTMLElement>('.wf-view')!.dataset.view!, e);
     return;
   }
   let node: string | undefined;
@@ -1084,7 +1099,7 @@ function wireDrag(node: string, from: { step: string; param: string } | null, e:
 function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>): HTMLElement {
   const box = el('div', 'wf-view');
   box.dataset.view = v.id;
-  const c = anyStep(v.step);
+  const c = v.step ? anyStep(v.step) : undefined;
   const out = c?.outputs?.find(o => o.id === v.result);
   const t = c?.tables.find(x => x.id === v.result) as unknown as ViewTable | undefined;
   const kind = (KINDS.includes(v.view as Kind) ? v.view : 'table') as Kind;
@@ -1111,14 +1126,17 @@ function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>)
   kindSel.value = kind;
   kindSel.disabled = !isConnected();
   kindSel.addEventListener('change', () => sendToR('workflow_view_set', { view: v.id, kind: kindSel.value }));
-  hd.append(icon(KIND_ICON[kind]), el('span', 'wf-view-name', `${c?.label ?? v.step} · ${out?.label ?? v.result}`),
-    kindSel, rm);
+  hd.append(icon(KIND_ICON[kind]), el('span', 'wf-view-name',
+    v.step ? `${c?.label ?? v.step} · ${out?.label ?? v.result}` : `${KIND_LABEL[kind]} view`), kindSel, rm);
   bindFloatMove(hd, `v:${v.id}`);
-  const port = el('span', 'wf-port wf-port-in');
+  const port = el('span', 'wf-port wf-port-in' + (v.step ? ' wf-port-used' : ''));
+  port.title = v.step ? 'drag to wire another result into it; off, to unwire it'
+    : "drag to a step's result to wire it in";
   box.append(hd, port);
   if (!t) {
     box.classList.add('wf-view-empty');
-    box.append(el('div', 'wf-view-note', !c ? 'its step is gone'
+    box.append(el('div', 'wf-view-note', !v.step ? "wired to nothing: drag from its port to a step's result"
+      : !c ? 'its step is gone'
       : c.status === 'detached' ? 'its step is detached: it does not run'
       : c.status === 'done' && !out ? `${c.label} no longer gives ${v.result}`
       : `shown when ${c.label} has run`));
@@ -1205,42 +1223,98 @@ function placeViews(views: HTMLElement[]): void {
       save();
     }
     if (!p) {
-      const step = world?.querySelector(`.wf-step[data-step="${CSS.escape(v.step)}"]`);
+      const key = v.step ?? '';
+      const step = v.step ? world?.querySelector(`.wf-step[data-step="${CSS.escape(v.step)}"]`) : null;
       const at = step ? anchor(step, true) : null;
-      const y = below.get(v.step) ?? (at ? at[1] - 14 : cam.spine[1] + 40);
+      const y = below.get(key) ?? (at ? at[1] - 14 : cam.spine[1] + 40);
       p = [x, Math.round(y)];
-      below.set(v.step, y + b.offsetHeight + 12);
+      below.set(key, y + b.offsetHeight + 12);
     }
     b.style.left = `${p[0]}px`;
     b.style.top = `${p[1]}px`;
   }
 }
 
-// A drag from a step's result port: dropped on the space, a view of it there
-function resultDrag(step: string, result: string, e: PointerEvent): void {
-  const a = anchor(resPort(step, result));
+// The port of `ports` a drop at (x, y) goes to: the nearest within PORT_SNAP,
+// else the one of the node (`box`) under the pointer
+function snapPort(ports: HTMLElement[], x: number, y: number, box: string): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let bd = PORT_SNAP;
+  for (const p of ports) {
+    const r = p.getBoundingClientRect();
+    const d = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (best) return best;
+  const over = document.elementFromPoint(x, y)?.closest(`.wf-space-world ${box}`);
+  return over ? ports.find(p => over.contains(p)) ?? null : null;
+}
+
+// The ports a drag can go to lit, the others dim (in `wf-wiring`); the one it
+// would go to glows, with its node
+let lit: HTMLElement | null = null;
+let marked: HTMLElement[] | null = null;
+function mark(all: HTMLElement[], ok: (p: HTMLElement) => boolean): HTMLElement[] {
+  if (marked) return marked;
+  host?.classList.add('wf-wiring');
+  marked = all.filter(ok);
+  for (const p of all) p.classList.add(marked.includes(p) ? 'wf-port-ok' : 'wf-port-no');
+  return marked;
+}
+function light(p: HTMLElement | null): void {
+  if (p === lit) return;
+  lit?.classList.remove('wf-port-target');
+  lit?.closest('.wf-step, .wf-view')?.classList.remove('wf-drop-target');
+  lit = p;
+  p?.classList.add('wf-port-target');
+  p?.closest('.wf-step, .wf-view')?.classList.add('wf-drop-target');
+}
+function unmark(): void {
+  light(null);
+  if (!marked) return;
+  marked = null;
+  host?.classList.remove('wf-wiring');
+  for (const p of world?.querySelectorAll<HTMLElement>('.wf-port-res, .wf-port-in') ?? [])
+    p.classList.remove('wf-port-ok', 'wf-port-no');
+}
+const resPorts = () => [...world?.querySelectorAll<HTMLElement>('.wf-port-res') ?? []];
+// While view kind `kind` is dragged from the library: the results it fits
+function markResults(kind: Kind): HTMLElement[] {
+  return mark(resPorts(), p => viewFits(p.dataset.step!, p.dataset.result!, kind));
+}
+const viewOf = (id: string) => workflowModel()?.views?.find(v => v.id === id);
+
+// A wire dragged from a port: `ends` the ports it can go to, `box` their
+// nodes; `drop(port)` on one, `away(over, x, y)` elsewhere (over: what is
+// under the pointer at x, y) after it moved
+function dragWire(from: [number, number] | null, ends: HTMLElement[], box: string, e: PointerEvent,
+  drop: (p: HTMLElement) => void, away: (over: Element | null, x: number, y: number) => void,
+  lifted: SVGPathElement | null = null): void {
   temp = pathEl('', 'wf-wire-path wf-wire-temp');
   svg?.append(temp);
-  host!.classList.add('wf-wiring');
+  lifted?.classList.add('wf-wire-lifted');
   const x0 = e.clientX;
   const y0 = e.clientY;
   let moved = false;
   const move = (m: PointerEvent) => {
     moved ||= Math.hypot(m.clientX - x0, m.clientY - y0) > 4;
-    if (a && temp) temp.setAttribute('d', curve(a, toWorldF(m.clientX, m.clientY)));
+    const p = snapPort(ends, m.clientX, m.clientY, box);
+    light(p);
+    const to = p ? anchor(p) : toWorldF(m.clientX, m.clientY);
+    if (from && temp && to) temp.setAttribute('d', from[0] <= to[0] ? curve(from, to) : curve(to, from));
   };
   const end = (m: PointerEvent | null) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', cancel);
-    host?.classList.remove('wf-wiring');
+    const p = m ? snapPort(ends, m.clientX, m.clientY, box) : null;
+    unmark();
     temp?.remove();
     temp = null;
-    const over = m && document.elementFromPoint(m.clientX, m.clientY);
-    if (!m || !moved || (over !== host && over !== world)) return;
-    pendingView = { step, result, at: toWorld(m.clientX, m.clientY - 10),
-      known: new Set((workflowModel()?.views ?? []).map(v => v.id)) };
-    sendToR('workflow_view_add', { id: step, result });
+    lifted?.classList.remove('wf-wire-lifted');
+    if (!m || !moved) return;
+    if (p) drop(p);
+    else away(document.elementFromPoint(m.clientX, m.clientY), m.clientX, m.clientY);
   };
   const up = (m: PointerEvent) => end(m);
   const cancel = () => end(null);
@@ -1249,29 +1323,31 @@ function resultDrag(step: string, result: string, e: PointerEvent): void {
   window.addEventListener('pointercancel', cancel);
 }
 
-// The result a view kind dropped on `t` draws: the port's, or its step's first
-// it fits
-function viewTarget(t: HTMLElement | null, kind: Kind): { step: string; result: string } | null {
-  const port = t?.closest<HTMLElement>('.wf-port-res');
-  if (port) return viewFits(port.dataset.step!, port.dataset.result!, kind)
-    ? { step: port.dataset.step!, result: port.dataset.result! } : null;
-  const step = t?.closest<HTMLElement>('.wf-space-world .wf-step[data-step]')?.dataset.step;
-  const out = step ? anyStep(step)?.outputs?.find(o => viewFits(step, o.id, kind)) : undefined;
-  return step && out ? { step, result: out.id } : null;
+// From a step's result port: to a view it fits, wired in; onto the space, a
+// view of it there (its preset)
+function resultDrag(step: string, result: string, e: PointerEvent): void {
+  const ins = [...world?.querySelectorAll<HTMLElement>('.wf-view .wf-port-in') ?? []];
+  const ends = mark(ins, p => {
+    const v = viewOf(p.closest<HTMLElement>('.wf-view')!.dataset.view!);
+    return !!v && viewFits(step, result, v.view as Kind);
+  });
+  dragWire(anchor(resPort(step, result)), ends, '.wf-view', e,
+    p => sendToR('workflow_view_connect', { view: p.closest<HTMLElement>('.wf-view')!.dataset.view, id: step, result }),
+    (over, x, y) => {
+      if (over !== host && over !== world) return;
+      pendingView = { step, result, at: toWorld(x, y - 10),
+        known: new Set((workflowModel()?.views ?? []).map(v => v.id)) };
+      sendToR('workflow_view_add', { id: step, result });
+    });
 }
-// While a view kind is dragged: the result ports it fits lit, the others dim
-let resMarked = false;
-function markResults(kind: Kind): void {
-  if (resMarked || !world || !host) return;
-  resMarked = true;
-  host.classList.add('wf-wiring');
-  for (const p of world.querySelectorAll<HTMLElement>('.wf-port-res'))
-    p.classList.add(viewFits(p.dataset.step!, p.dataset.result!, kind) ? 'wf-port-ok' : 'wf-port-no');
-}
-function unmarkResults(): void {
-  if (!resMarked) return;
-  resMarked = false;
-  host?.classList.remove('wf-wiring');
-  for (const p of world?.querySelectorAll<HTMLElement>('.wf-port-res') ?? [])
-    p.classList.remove('wf-port-ok', 'wf-port-no', 'wf-port-hover');
+
+// From a view's port: to a result it fits, wired in its place; off, unwired
+function viewDrag(id: string, e: PointerEvent): void {
+  const v = viewOf(id);
+  if (!v) return;
+  const ends = mark(resPorts(), p => viewFits(p.dataset.step!, p.dataset.result!, v.view as Kind));
+  const lifted = v.step ? svg?.querySelector<SVGPathElement>(`path[data-view="${CSS.escape(id)}"]`) ?? null : null;
+  dragWire(anchor(world!.querySelector(`.wf-view[data-view="${CSS.escape(id)}"] .wf-port-in`)), ends, '.wf-step', e,
+    p => sendToR('workflow_view_connect', { view: id, id: p.dataset.step, result: p.dataset.result }),
+    () => { if (v.step) sendToR('workflow_view_disconnect', { view: id }); }, lifted);
 }

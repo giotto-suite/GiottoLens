@@ -463,11 +463,14 @@
     .wf-port.wf-port-out { left: auto; right: -5px; border-color: #f59e0b; background: #f59e0b; width: 10px; height: 10px; margin-top: -5px; }
     /* View nodes: a step's results, from the ports on its right edge */
     .wf-outs { position: absolute; right: -6px; top: 9px; display: flex; flex-direction: column; gap: 5px; z-index: 1; }
-    .wf-port.wf-port-res { position: static; margin: 0; width: 10px; height: 10px; border-color: var(--accent); background: var(--accent); }
-    .wf-space .wf-port-res { pointer-events: auto; cursor: crosshair; }
+    .wf-port.wf-port-res { position: static; margin: 0; width: 10px; height: 10px; border-color: var(--accent); background: var(--bg-1); }
+    .wf-port.wf-port-res.wf-port-used, .wf-port.wf-port-in.wf-port-used { background: var(--accent); }
+    .wf-space .wf-port-res, .wf-space .wf-port-in { pointer-events: auto; cursor: crosshair; }
     .wf-space .wf-port-res:hover { box-shadow: 0 0 0 3px var(--accent-bg); }
-    .wf-wiring .wf-port-res.wf-port-ok { box-shadow: 0 0 0 3px var(--accent-bg); }
-    .wf-wiring .wf-port-res.wf-port-hover { box-shadow: 0 0 0 5px var(--accent-bg); }
+    .wf-wiring .wf-port-res.wf-port-ok, .wf-wiring .wf-port-in.wf-port-ok { box-shadow: 0 0 0 3px var(--accent-bg); }
+    .wf-port.wf-port-target { background: var(--accent) !important; opacity: 1 !important;
+      box-shadow: 0 0 0 6px var(--accent-bg), 0 0 0 9px var(--accent) !important; }
+    .wf-step.wf-drop-target, .wf-view.wf-drop-target { box-shadow: 0 0 0 2px var(--accent), 0 0 14px 2px var(--accent-bg); }
     .wf-view { position: absolute; width: 380px; padding: 4px 6px 6px; border: 1px solid var(--accent); border-radius: 6px;
       background: var(--bg-1); box-shadow: 0 2px 8px rgba(0,0,0,0.25); cursor: default; }
     .wf-view.wf-view-empty { border-style: dashed; border-color: var(--fg-4); }

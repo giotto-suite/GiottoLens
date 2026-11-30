@@ -96,7 +96,9 @@ export interface Output {
 }
 // A view node: result `result` of step `step`, drawn as `view` with the
 // columns set by channel (views.ts picks the others)
-export interface View { id: string; step: string; result: string; view: string; columns: Record<string, string> }
+export interface View {
+  id: string; step: string | null; result: string | null; view: string; columns: Record<string, string>;
+}
 interface Step {
   id: string; step: string; label: string; fun: string; kind: string; method?: string | null;
   columns: string[]; offer: boolean;
@@ -650,7 +652,8 @@ export function stepEl(c: Step, h: WorkflowHelpers): HTMLElement {
   if (spaceOpen() && c.outputs?.length) {
     const outs = el('div', 'wf-outs');
     for (const o of c.outputs) {
-      const p = el('span', 'wf-port wf-port-res');
+      const p = el('span', 'wf-port wf-port-res' +
+        ((wf?.views ?? []).some(v => v.step === c.id && v.result === o.id) ? ' wf-port-used' : ''));
       p.dataset.step = c.id;
       p.dataset.result = o.id;
       p.title = `${o.label}: drag out to draw it`;

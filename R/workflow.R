@@ -1071,7 +1071,7 @@
             private$clip <- list(steps = lapply(ids, function(id) private$get(id)[c("id", "step", "values")]),
                 nodes = unname(private$value_nodes[nodes]),
                 wires = Filter(function(w) w$step %in% ids, private$wire_list),
-                views = unname(Filter(function(v) v$step %in% ids, private$view_list)))
+                views = unname(Filter(function(v) isTRUE(v$step %in% ids), private$view_list)))
             private$notify()
             invisible(self)
         },
@@ -1306,15 +1306,21 @@
         # Add a view node drawing result `result` of step `id` (default: its
         # first) as `view` (a name of `.views`; default: the result's preset,
         # else a table) with `columns` by channel (the page picks those not
-        # given from the table); returns its id
-        add_view = function(id, result = NULL, view = NULL, columns = NULL) {
+        # given from the table); without `id`, a view wired to nothing yet.
+        # Returns its id
+        add_view = function(id = NULL, result = NULL, view = NULL, columns = NULL) {
+            if (is.null(id)) {
+                view <- view %||% "table"
+                columns <- columns %||% list()
+                .check_view(view, columns)
+                vid <- private$new_view(NULL, NULL, view, columns)
+                private$notify()
+                return(invisible(vid))
+            }
+            result <- private$view_result(id, result)
             step <- private$lib[[private$get(id)$step]]
-            ids <- vapply(.step_results(step, private$get(id)$values), `[[`, "", "id")
-            if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no results", call. = FALSE)
-            result <- result %||% ids[[1L]]
-            if (!result %in% ids) stop("[LensWorkflow] step '", id, "' gives no result '", result,
-                "'; results: ", paste(ids, collapse = ", "), call. = FALSE)
-            pre <- .step_results(step, private$get(id)$values)[[match(result, ids)]]$preset
+            outs <- .step_results(step, private$get(id)$values)
+            pre <- outs[[match(result, vapply(outs, `[[`, "", "id"))]]$preset
             if (is.null(view)) {
                 view <- pre$view %||% "table"
                 columns <- columns %||% pre$columns
@@ -1324,6 +1330,27 @@
             vid <- private$new_view(id, result, view, columns)
             private$notify()
             invisible(vid)
+        },
+
+        # Wire result `result` of step `id` (default: its first) into view
+        # `view`, in place of what it drew; its kind and columns stay
+        connect_view = function(view, id, result = NULL) {
+            if (is.null(private$view_list[[view]]))
+                stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
+            result <- private$view_result(id, result)
+            private$view_list[[view]][c("step", "result")] <- list(id, result)
+            private$notify()
+            invisible(self)
+        },
+
+        # Unwire view `view`: it stays, drawing nothing until wired again
+        disconnect_view = function(view) {
+            if (is.null(private$view_list[[view]]))
+                stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
+            private$view_list[[view]]["step"] <- list(NULL)
+            private$view_list[[view]]["result"] <- list(NULL)
+            private$notify()
+            invisible(self)
         },
 
         # Draw view `view` as `kind` (its columns then start again unless
@@ -1351,12 +1378,14 @@
             invisible(self)
         },
 
-        # The view nodes: id, step, result, view, and the columns set by
-        # channel ("x = logFC, y = ...")
+        # The view nodes: id, step and result ("" while wired to nothing), view,
+        # and the columns set by channel ("x = logFC, y = ...")
         views = function() {
             vs <- unname(private$view_list)
-            data.frame(id = vapply(vs, `[[`, "", "id"), step = vapply(vs, `[[`, "", "step"),
-                result = vapply(vs, `[[`, "", "result"), view = vapply(vs, `[[`, "", "view"),
+            data.frame(id = vapply(vs, `[[`, "", "id"),
+                step = vapply(vs, function(v) v$step %||% "", ""),
+                result = vapply(vs, function(v) v$result %||% "", ""),
+                view = vapply(vs, `[[`, "", "view"),
                 columns = vapply(vs, function(v) if (!length(v$columns)) "" else
                     paste(names(v$columns), "=", unlist(v$columns), collapse = ", "), ""))
         },
@@ -1616,8 +1645,8 @@
                 nodes = unname(lapply(private$value_nodes, function(nd) list(name = nd$name,
                     type = nd$type, value = if (!is.null(nd$value)) .value_text(nd$value)))),
                 wires = lapply(private$wire_list, function(w) w[c("node", "step", "param", "override")]),
-                views = unname(lapply(private$view_list, function(v) c(v[c("id", "step", "result",
-                    "view")], list(columns = if (length(v$columns)) v$columns
+                views = unname(lapply(private$view_list, function(v) c(list(id = v$id,
+                    step = v$step, result = v$result, view = v$view), list(columns = if (length(v$columns)) v$columns
                         else stats::setNames(list(), character()))))))
         },
 
@@ -1732,6 +1761,16 @@
             private$view_list[[id]] <- list(id = id, step = step, result = result, view = view,
                 columns = as.list(columns))
             id
+        },
+        # Result `result` of step `id` (default: its first), checked
+        view_result = function(id, result) {
+            step <- private$lib[[private$get(id)$step]]
+            ids <- vapply(.step_results(step, private$get(id)$values), `[[`, "", "id")
+            if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no results", call. = FALSE)
+            result <- result %||% ids[[1L]]
+            if (!result %in% ids) stop("[LensWorkflow] step '", id, "' gives no result '", result,
+                "'; results: ", paste(ids, collapse = ", "), call. = FALSE)
+            result
         },
 
         init = function() {
