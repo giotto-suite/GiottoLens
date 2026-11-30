@@ -119,6 +119,12 @@ test_that("R drives the viewer: select, state, view, colour, screenshot, log", {
     expect_true(browser_wait(br, paste0(
         "getComputedStyle(window.__giottolens.spatial.root).backgroundColor === 'rgb(13, 17, 23)' && ",
         "getComputedStyle(document.body).backgroundColor === 'rgb(243, 244, 246)'")))
+    # A bright theme of its own: bright panels, the spatial view dark
+    v$set_theme("paper")
+    expect_true(browser_wait(br, "document.documentElement.dataset.tone === 'light'"))
+    expect_true(browser_wait(br, paste0(
+        "getComputedStyle(window.__giottolens.spatial.root).backgroundColor === 'rgb(13, 17, 23)' && ",
+        "getComputedStyle(document.body).backgroundColor === 'rgb(245, 241, 232)'")))
     # A dark theme of its own reaches the spatial view: microscope's canvas is black
     v$set_theme("microscope")
     expect_true(browser_wait(br, paste0(
@@ -126,7 +132,8 @@ test_that("R drives the viewer: select, state, view, colour, screenshot, log", {
         "getComputedStyle(document.body).backgroundColor === 'rgb(17, 17, 19)'")))
     v$set_theme()
     expect_null(v$state()$config$theme)
-    expect_true(browser_wait(br, "document.documentElement.dataset.theme === undefined"))
+    expect_true(browser_wait(br, "document.documentElement.dataset.theme === undefined &&
+        document.documentElement.dataset.tone === undefined"))
     expect_true(browser_wait(br,
         "getComputedStyle(window.__giottolens.spatial.root).backgroundColor === 'rgb(13, 17, 23)'"))
 

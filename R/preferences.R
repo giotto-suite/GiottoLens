@@ -6,7 +6,7 @@
 # argument or R option < change made in the viewer.
 
 # The page's themes (ui/theme.ts THEMES, the token blocks in index.html)
-.lens_themes <- c("dark", "light", "graphite", "microscope", "stone", "dim")
+.lens_themes <- c("dark", "graphite", "microscope", "stone", "dim", "light", "paper", "contrast")
 
 # Built-in defaults and what each preference takes: `type` is "choice"
 # (one of `choices`), "number" (between `min` and `max`, whole with
@@ -150,11 +150,12 @@
 #' * `cat_palette`: colors of categories, `"default"`, `"vivid"` or
 #'   `"okabe_ito"`.
 #' * `tx_palette`: transcript colors, `"default"` or `"vivid"`.
-#' * `theme`: the panels and controls, one of `"dark"`, `"light"`,
-#'   `"graphite"` (neutral greys), `"microscope"` (near black, with a black
-#'   canvas), `"stone"` (warm greys) and `"dim"` (lighter, softer); the
-#'   spatial view and scatter plots are dark in every theme (see [LensViewer]
-#'   `$set_theme()`).
+#' * `theme`: the panels and controls. Dark: `"dark"`, `"graphite"`
+#'   (neutral greys), `"microscope"` (near black, with a black canvas),
+#'   `"stone"` (warm greys), `"dim"` (lighter, softer). Bright: `"light"`,
+#'   `"paper"` (warm off-white), `"contrast"` (black on white, for projectors).
+#'   The spatial view and scatter plots are dark in every theme (see
+#'   [LensViewer] `$set_theme()`).
 #' * `background`: color behind the cells, `"#rrggbb"`; unset, the theme's.
 #' * `outline_color`, `outline_width`, `outline_opacity`: cell outlines.
 #' * `selection_color`: the color selected cells draw in, `"#rrggbb"` (see

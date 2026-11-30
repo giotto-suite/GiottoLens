@@ -281,8 +281,8 @@ test_that("the styling methods check their arguments before sending", {
         list(quote(v$set_module(c("registration", "registration"))), "one of: registration, workflow"),
         list(quote(v$set_module("registration")), "no viewer connected"),
 
-        list(quote(v$set_theme("blue")), "must be one of: dark, light, graphite"),
-        list(quote(v$set_theme(c("dark", "light"))), "must be one of: dark, light, graphite"),
+        list(quote(v$set_theme("blue")), "must be one of: dark, graphite, microscope"),
+        list(quote(v$set_theme(c("dark", "light"))), "must be one of: dark, graphite, microscope"),
         list(quote(v$set_theme("light")), "no viewer connected"),
 
         list(quote(v$set_color_scale(column = c("a", "b"))), "one column name"),

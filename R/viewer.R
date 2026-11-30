@@ -1161,8 +1161,8 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   uncolored cells, image channels) are chosen for a dark
         #'   background. Part of the saved config (`state()$config$theme`,
         #'   `NULL` while it follows the preference).
-        #' @param theme `"dark"`, `"light"`, `"graphite"`, `"microscope"`,
-        #'   `"stone"` or `"dim"` (see the `theme` preference in
+        #' @param theme `"dark"`, `"graphite"`, `"microscope"`, `"stone"`,
+        #'   `"dim"`, `"light"`, `"paper"` or `"contrast"` (see the `theme` preference in
         #'   [lens_preferences()]); `NULL` goes back to the preference, dark
         #'   unless set
         set_theme = function(theme = NULL) {

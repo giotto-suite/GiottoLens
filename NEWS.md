@@ -1,8 +1,9 @@
 # GiottoLens (development version)
 
-* Four more themes beside dark and light, in Preferences or with `set_theme()`: graphite
-  (neutral greys), microscope (near black, with a black canvas), stone (warm greys) and dim
-  (lighter and softer). The canvas behind the cells follows the theme unless the background
+* Six more themes beside dark and light, in Preferences or with `set_theme()`: graphite
+  (neutral greys), microscope (near black, with a black canvas), stone (warm greys), dim
+  (lighter and softer), paper (warm off-white) and contrast (black on white with strong
+  borders, for projectors). The canvas behind the cells follows the theme unless the background
   preference is set. In the light theme, error and progress text that was pale is readable,
   and the save form and the table's filter are light.
 

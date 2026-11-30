@@ -45,11 +45,12 @@ item, adr/0024); \code{"default"} takes \code{scale_style}.
 \item \code{cat_palette}: colors of categories, \code{"default"}, \code{"vivid"} or
 \code{"okabe_ito"}.
 \item \code{tx_palette}: transcript colors, \code{"default"} or \code{"vivid"}.
-\item \code{theme}: the panels and controls, one of \code{"dark"}, \code{"light"},
-\code{"graphite"} (neutral greys), \code{"microscope"} (near black, with a black
-canvas), \code{"stone"} (warm greys) and \code{"dim"} (lighter, softer); the
-spatial view and scatter plots are dark in every theme (see \link{LensViewer}
-\verb{$set_theme()}).
+\item \code{theme}: the panels and controls. Dark: \code{"dark"}, \code{"graphite"}
+(neutral greys), \code{"microscope"} (near black, with a black canvas),
+\code{"stone"} (warm greys), \code{"dim"} (lighter, softer). Bright: \code{"light"},
+\code{"paper"} (warm off-white), \code{"contrast"} (black on white, for projectors).
+The spatial view and scatter plots are dark in every theme (see
+\link{LensViewer} \verb{$set_theme()}).
 \item \code{background}: color behind the cells, \code{"#rrggbb"}; unset, the theme's.
 \item \code{outline_color}, \code{outline_width}, \code{outline_opacity}: cell outlines.
 \item \code{selection_color}: the color selected cells draw in, \code{"#rrggbb"} (see

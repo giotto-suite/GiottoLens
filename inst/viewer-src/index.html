@@ -7,15 +7,16 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     /* Colours as tokens: dark by default, and a theme's own values with
        data-theme="<theme>" on the page (ui/theme.ts THEMES). A theme sets
-       only the tokens it changes. The spatial view and the scatter canvas
-       (.lens-dark) are dark in every theme: their colours (selection,
+       only the tokens it changes; a bright one also has data-tone="light"
+       and starts from the light theme's. The spatial view and the scatter
+       canvas (.lens-dark) are dark in every theme: their colours (selection,
        uncoloured cells, image channels) are chosen for a dark background, so
-       under the light theme they keep the default dark tokens. Their tools
+       under a bright theme they keep the default dark tokens. Their tools
        and readouts are page controls and take the page's (the spatial
        toolbar, hud and cell tooltip here, the scatter's tools by not being
        .lens-dark).
        color-scheme sets the browser's own controls to match. */
-    :root, :root[data-theme="light"] :is(.spatial-pane, .lens-dark) {
+    :root, :root[data-tone="light"] :is(.spatial-pane, .lens-dark) {
       color-scheme: dark;
       --bg-0: #0d1117; --bg-1: #111827; --bg-2: #1f2937; --bg-3: #374151;
       --fg-0: #e5e7eb; --fg-1: #d1d5db; --fg-2: #9ca3af; --fg-3: #6b7280; --fg-4: #4b5563;
@@ -75,7 +76,7 @@
       --fg-0: #cdd9e5; --fg-1: #adbac7; --fg-2: #909dab; --fg-3: #768390; --fg-4: #636e7b;
       --accent: #539bf5; --accent-fg: #6cb6ff; --accent-bg: #25395a; --accent-bg-hover: #2d4a72; --row-sel: #2b3a4c;
     }
-    :root[data-theme="light"], :root[data-theme="light"] .spatial-pane :is(.toolbar, .hud, .cell-tooltip) {
+    :root[data-tone="light"], :root[data-tone="light"] .spatial-pane :is(.toolbar, .hud, .cell-tooltip) {
       color-scheme: light;
       --bg-0: #ffffff; --bg-1: #f3f4f6; --bg-2: #e5e7eb; --bg-3: #d1d5db;
       --fg-0: #111827; --fg-1: #374151; --fg-2: #4b5563; --fg-3: #6b7280; --fg-4: #9ca3af;
@@ -87,6 +88,24 @@
       --result-text: #6d28d9; --result-line: #a78bfa; --op-text: #155e75; --op-line: #67e8f9;
       --sel: #b45309; --hilite: #b45309;
       --edge-shade: rgba(0,0,0,0.15); --hover-tint: rgba(0,0,0,0.04); --hairline: rgba(0,0,0,0.06);
+    }
+    /* Warm off-white, ink text: less glare than white */
+    :root[data-theme="paper"], :root[data-theme="paper"] .spatial-pane :is(.toolbar, .hud, .cell-tooltip) {
+      --bg-0: #fdfbf6; --bg-1: #f5f1e8; --bg-2: #e9e3d6; --bg-3: #d6cebd;
+      --fg-0: #2b2620; --fg-1: #3f3930; --fg-2: #5c554a; --fg-3: #7a7264; --fg-4: #a39a8a;
+      --accent: #3b6ea8; --accent-fg: #2d5a8e; --accent-bg: #dde7f2; --accent-bg-hover: #c9d8ea; --row-sel: #e3e8ee;
+      --tag-green-bg: #dcefe3; --tag-amber-bg: #f6ead0;
+    }
+    /* Black on white with strong borders, for projectors and screen sharing */
+    :root[data-theme="contrast"], :root[data-theme="contrast"] .spatial-pane :is(.toolbar, .hud, .cell-tooltip) {
+      --bg-0: #ffffff; --bg-1: #fafafa; --bg-2: #e0e0e0; --bg-3: #8c8c8c;
+      --fg-0: #000000; --fg-1: #111111; --fg-2: #262626; --fg-3: #404040; --fg-4: #595959;
+      --accent: #1d4ed8; --accent-fg: #1e3a8a; --accent-bg: #c7d7fe; --accent-bg-hover: #a9c1fd; --row-sel: #c7d7fe;
+      --tag-green-fg: #065f46; --tag-amber-fg: #92400e;
+      --err-icon: #b91c1c; --err-text: #991b1b; --run-text: #92400e; --warn-text: #92400e;
+      --wire-text: #78350f; --wire-line: #b45309; --wire-deep: #b45309;
+      --result-text: #5b21b6; --op-text: #164e63; --sel: #92400e; --hilite: #92400e;
+      --edge-shade: rgba(0,0,0,0.3); --hover-tint: rgba(0,0,0,0.08); --hairline: rgba(0,0,0,0.2);
     }
     .lens-dark { background: var(--canvas-bg); }
     /* Every scrollbar in the viewer's colours, panels made at runtime included */
@@ -1397,7 +1416,7 @@
     .start-bulk .start-btn:disabled { opacity: 0.45; cursor: default; }
     .start-check { margin: 0; accent-color: var(--accent-fg); cursor: pointer; }
     /* The start page and the dialog follow the theme */
-    :root[data-theme="light"] .start-row.recent:hover { background: var(--bg-1); }
+    :root[data-tone="light"] .start-row.recent:hover { background: var(--bg-1); }
   </style>
 </head>
 <body>

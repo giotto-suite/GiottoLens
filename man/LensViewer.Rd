@@ -958,8 +958,8 @@ background. Part of the saved config (\code{state()$config$theme},
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{theme}}{\code{"dark"}, \code{"light"}, \code{"graphite"}, \code{"microscope"},
-\code{"stone"} or \code{"dim"} (see the \code{theme} preference in
+      \item{\code{theme}}{\code{"dark"}, \code{"graphite"}, \code{"microscope"}, \code{"stone"},
+\code{"dim"}, \code{"light"}, \code{"paper"} or \code{"contrast"} (see the \code{theme} preference in
 \code{\link[=lens_preferences]{lens_preferences()}}); \code{NULL} goes back to the preference, dark
 unless set}
     }
