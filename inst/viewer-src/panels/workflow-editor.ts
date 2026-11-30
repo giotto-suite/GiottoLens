@@ -134,7 +134,7 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   document.addEventListener('dragend', unmark);
   const saved = store.getState().workflowSpace;
   cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups },
-    views: { ...saved.views } }
+    views: { ...saved.views }, viewsClosed: [...saved.viewsClosed ?? []] }
     : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {}, groups: {}, views: {} };
   host.classList.toggle('wf-hide-over', !!cam.hide);
   host.classList.toggle('wf-tool-select', cam.tool === 'select');
@@ -300,7 +300,7 @@ function place(): void {
 function save(now = false): void {
   clearTimeout(saveTimer);
   const put = () => actions.setWorkflowSpace({ ...cam, spine: [...cam.spine], nodes: { ...cam.nodes },
-    groups: { ...cam.groups }, views: { ...cam.views } });
+    groups: { ...cam.groups }, views: { ...cam.views }, viewsClosed: [...cam.viewsClosed ?? []] });
   if (now) put(); else saveTimer = window.setTimeout(put, 400);
 }
 
@@ -1126,13 +1126,26 @@ function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>)
   kindSel.value = kind;
   kindSel.disabled = !isConnected();
   kindSel.addEventListener('change', () => sendToR('workflow_view_set', { view: v.id, kind: kindSel.value }));
-  hd.append(icon(KIND_ICON[kind]), el('span', 'wf-view-name',
+  // Folded: its header only
+  const closed = !!cam.viewsClosed?.includes(v.id);
+  const fold = el('button', 'an-btn wf-view-fold') as HTMLButtonElement;
+  fold.title = closed ? 'show it' : 'fold it to its header';
+  fold.append(icon(closed ? 'chevron-right' : 'chevron-down'));
+  fold.addEventListener('click', e => {
+    e.stopPropagation();
+    const rest = (cam.viewsClosed ?? []).filter(x => x !== v.id);
+    cam.viewsClosed = closed ? rest : [...rest, v.id];
+    save(true);
+    renderWorkflow();
+  });
+  hd.append(fold, icon(KIND_ICON[kind]), el('span', 'wf-view-name',
     v.step ? `${c?.label ?? v.step} · ${out?.label ?? v.result}` : `${KIND_LABEL[kind]} view`), kindSel, rm);
   bindFloatMove(hd, `v:${v.id}`);
   const port = el('span', 'wf-port wf-port-in' + (v.step ? ' wf-port-used' : ''));
   port.title = v.step ? 'drag to wire another result into it; off, to unwire it'
     : "drag to a step's result to wire it in";
   box.append(hd, port);
+  if (closed) { box.classList.add('wf-view-closed'); return box; }
   if (!t) {
     box.classList.add('wf-view-empty');
     box.append(el('div', 'wf-view-note', !v.step ? "wired to nothing: drag from its port to a step's result"
@@ -1209,6 +1222,7 @@ function chartEl(v: View, kind: Kind, cols: Record<string, string>, t: ViewTable
 function placeViews(views: HTMLElement[]): void {
   const have = new Set(views.map(b => b.dataset.view!));
   for (const id of Object.keys(cam.views ?? {})) if (!have.has(id)) delete cam.views![id];
+  if (workflowModel()?.views) cam.viewsClosed = (cam.viewsClosed ?? []).filter(id => have.has(id));
   const x = cam.spine[0] + (node?.offsetWidth ?? 400) + GROUP_GAP;
   const below = new Map<string, number>();   // by step: where its next view goes
   for (const b of views) {

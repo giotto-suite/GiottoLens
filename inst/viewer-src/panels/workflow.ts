@@ -871,8 +871,8 @@ function markSources(): void {
 
 // Pipes in a gutter right of the spine, from each step to the steps it reads
 // from (and the Inputs head, for what it reads from the object): out of the
-// step read, down a lane, into the step reading, with rounded corners and an
-// arrow; pipes out of one step share their way out. Drawn once the list is
+// step read, down a lane, into the step reading, with rounded corners; pipes
+// out of one step share their way out. Drawn once the list is
 // laid out, again as its steps open and close. Longer spans run further out.
 const ARC_LANE = 5;      // px between lanes
 const ARC_LANES = 4;
@@ -908,15 +908,10 @@ function arcs(list: HTMLElement): void {
       const p = document.createElementNS(SVG_NS, 'path');
       p.setAttribute('d', `M${x0},${y1} H${xl - r} Q${xl},${y1} ${xl},${y1 + r} V${y2 - r} ` +
         `Q${xl},${y2} ${xl - r},${y2} H${x0 + 3}`);
-      p.setAttribute('marker-end', 'url(#wf-arrow)');
       p.dataset.from = d.from;
       p.dataset.to = d.to;
       svg.append(p);
     }
-    const defs = document.createElementNS(SVG_NS, 'defs');
-    defs.innerHTML = '<marker id="wf-arrow" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" ' +
-      'markerHeight="5" orient="auto"><path d="M6,0 L0,3 L6,6 z"/></marker>';
-    svg.prepend(defs);
     markSources();
   };
   const obs = new ResizeObserver(draw);

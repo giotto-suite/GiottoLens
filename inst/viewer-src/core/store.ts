@@ -44,7 +44,7 @@ export type WorkflowLayout = 'full' | 'compact' | 'symbols';
 export interface WorkflowSpace {
   x: number; y: number; k: number; spine: [number, number];
   nodes?: Record<string, [number, number]>; groups?: Record<string, [number, number]>;
-  views?: Record<string, [number, number]>; hide?: boolean;
+  views?: Record<string, [number, number]>; viewsClosed?: string[]; hide?: boolean;
   tool?: 'pan' | 'select';
 }
 
