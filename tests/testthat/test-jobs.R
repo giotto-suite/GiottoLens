@@ -166,8 +166,16 @@ test_that("a worker that exits twice in a row stops jobs until restart_worker()"
     expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 2)
     expect_null(priv$job_profile)
     expect_length(jv$v$jobs()$id, 0L)
+    # A page that connects hears that jobs are stopped, and of the restart
+    testthat::skip_if_not_installed("websocket")
+    a <- ws_client(ws_url(jv$v), load = priv$load_seq)
+    on.exit(a$ws$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() length(ws_msgs(a, "worker")) > 0L))
+    expect_true(ws_msgs(a, "worker")[[1L]]$data$stopped)
 
     expect_identical(jv$v$restart_worker(), jv$v)
+    expect_true(pump_until(function() length(ws_msgs(a, "worker")) > 1L))
+    expect_false(ws_msgs(a, "worker")[[2L]]$data$stopped)
     expect_identical(priv$run_job("t", "one", function(g) 1), 1)
     # A job ended on the new worker: one exit restarts again
     expect_error(priv$run_job("t", "die", die), "the next job starts another")

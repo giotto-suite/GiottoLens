@@ -4,6 +4,9 @@
 // the running jobs and the last FINISHED_KEPT finished ones, in memory (a
 // reload starts with only the running ones), and cancels a job with the
 // `cancel_job` ask. viewer$jobs() and viewer$cancel_job() are the same in R.
+// When R's worker exits twice in a row, jobs stop until it is restarted: R
+// says so with a `worker` message, and the popover's Restart worker sends the
+// `restart_worker` ask (viewer$restart_worker()).
 // @ts-ignore: plain JS module
 import { onMessage, askR } from '../core/comms.js';
 // @ts-ignore: plain JS module
@@ -25,9 +28,11 @@ export const FINISHED_KEPT = 5;
 const running = new Map<number, Job>();
 let finished: Job[] = [];
 const listeners = new Set<() => void>();
+let stopped: { log: string } | null = null;   // jobs wait for a restart
 
 export const runningJobs = (): Job[] => [...running.values()];
 export const finishedJobs = (): Job[] => finished;
+export const workerStopped = () => stopped;
 export function onJobs(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -45,11 +50,20 @@ export function noteJob(m: Omit<Job, 'started'> & { started?: number }) {
   listeners.forEach(fn => fn());
 }
 
+// One `worker` message: whether jobs are stopped
+export function noteWorker(m: { stopped: boolean; log?: string }) {
+  stopped = m.stopped ? { log: m.log ?? '' } : null;
+  listeners.forEach(fn => fn());
+}
+
 // For tests
-export function resetJobs() { running.clear(); finished = []; }
+export function resetJobs() { running.clear(); finished = []; stopped = null; }
 
 // Before initComms(), like every handler
-export function initJobs() { onMessage('job', noteJob); }
+export function initJobs() {
+  onMessage('job', noteJob);
+  onMessage('worker', noteWorker);
+}
 
 export function elapsed(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -66,9 +80,11 @@ export function jobsButton(button: HTMLElement): () => void {
 
   const sync = () => {
     const n = running.size;
-    badge.textContent = n ? String(n) : '';
+    badge.textContent = n ? String(n) : stopped ? '!' : '';
+    badge.classList.toggle('jobs-badge-stopped', !n && !!stopped);
     button.classList.toggle('busy', n > 0);
-    button.title = n ? `${n} job${n === 1 ? '' : 's'} running` : 'jobs';
+    button.title = n ? `${n} job${n === 1 ? '' : 's'} running`
+      : stopped ? 'jobs stopped: the R worker exited' : 'jobs';
     if (pop.isConnected) render();
   };
 
@@ -91,12 +107,22 @@ export function jobsButton(button: HTMLElement): () => void {
     };
     const run = runningJobs(), done = finishedJobs();
     pop.innerHTML =
+      (stopped ? `<div class="jobs-stopped"><div class="jobs-stopped-msg">The R worker exited twice in a row, ` +
+        `so jobs are stopped. What it printed is in <span class="jobs-log">${escapeHtml(stopped.log)}</span>.</div>` +
+        `<button class="gate-btn jobs-restart">Restart worker</button></div>` : '') +
       `<div class="jobs-head">running</div>` +
       (run.length ? run.map(row).join('') : `<div class="jobs-none">no jobs running</div>`) +
       (done.length ? `<div class="jobs-head">finished</div>` + done.map(row).join('') : '');
   }
 
   pop.addEventListener('click', e => {
+    const r = (e.target as HTMLElement).closest('.jobs-restart') as HTMLButtonElement | null;
+    if (r) {
+      r.disabled = true;
+      // R's `worker` message clears the notice
+      askR('restart_worker', {}).catch(() => { r.disabled = false; });
+      return;
+    }
     const b = (e.target as HTMLElement).closest('.job-cancel');
     if (!b) return;
     const id = Number((b.closest('.job-row') as HTMLElement).dataset.id);

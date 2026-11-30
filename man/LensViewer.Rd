@@ -1785,8 +1785,8 @@ first). Its result is never applied.
 \subsection{\code{LensViewer$restart_worker()}}{
   Start the jobs' R worker again. When it exits, the
 next job starts another; when that one exits too before ending a
-job, jobs fail at once until this is called. Jobs running are
-cancelled.
+job, jobs fail at once until this is called, or until the jobs
+button's Restart worker in the viewer. Jobs running are cancelled.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$restart_worker()}

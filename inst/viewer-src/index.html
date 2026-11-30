@@ -1063,6 +1063,12 @@
     .job-bar span { display: block; height: 100%; background: var(--accent); }
     .job-what, .job-msg { margin-top: 2px; color: var(--fg-3); overflow-wrap: anywhere; }
     .job-row.state-error .job-msg { color: #fca5a5; }
+    .rail-badge.jobs-badge-stopped { background: #f87171; }
+    .jobs-stopped { padding: 4px 0 8px; border-bottom: 1px solid var(--bg-2); }
+    .jobs-stopped-msg { color: #fca5a5; line-height: 1.4; }
+    :root[data-theme="light"] .jobs-stopped-msg { color: #b91c1c; }
+    .jobs-log { font-family: monospace; overflow-wrap: anywhere; }
+    .jobs-restart { margin-top: 6px; padding: 3px 10px; font-size: 11px; }
     :root[data-theme="light"] .job-row.state-error .job-msg { color: #b91c1c; }
     /* The info button's popover (ui/info.ts) */
     .info-popover { width: 320px; max-height: 75vh; }

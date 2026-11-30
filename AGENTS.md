@@ -339,6 +339,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - A job writes to the project's vault (the daemon's artifact dump); never a temp source.
 - Cancelling interrupts (`stop_mirai()`, dispatcher on); a cancel rejects the job's promise
   like an error, so it is told apart by the job's own flag.
+- A daemon that exits is noticed while jobs run and before each starts (`.job_daemon_lost()`):
+  its jobs end with an error and the next job starts another. A second exit before a job
+  ends stops jobs (`worker_lost`) until `restart_worker()`; R tells the page with a `worker`
+  message, and the jobs popover's Restart worker sends the `restart_worker` ask. Never
+  restart one on a timer: the page asks again for items it lacks.
 
 ### Analysis (adr/0021, adr/0022)
 
@@ -404,7 +409,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 11)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 15)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -600,7 +605,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `set_layer()`, `set_mark()`, `set_outline()`, `set_annotation_style()`, `set_selection_color()`, `set_theme()`, `set_module()`, `set_image()`, `add_image()`,
 `register_image()`, `clear_registration()`,
 `registered_image()`, `add_registered_image()`, `show_genes()`, `push_metadata()`, `catalog()`, `pull()`,
-`push_panel()`, `remove_panel()`, `jobs()`, `cancel_job()`, `save()`, `saves()`, `open_save()`,
+`push_panel()`, `remove_panel()`, `jobs()`, `cancel_job()`, `restart_worker()`, `save()`, `saves()`, `open_save()`,
 `delete_save()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,

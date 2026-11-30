@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteJob, runningJobs, finishedJobs, resetJobs, elapsed, FINISHED_KEPT } from '../../ui/jobs.ts';
+import { noteJob, noteWorker, onJobs, runningJobs, finishedJobs, resetJobs, workerStopped, elapsed, FINISHED_KEPT }
+  from '../../ui/jobs.ts';
 
 describe('jobs the page keeps', () => {
   beforeEach(resetJobs);
@@ -18,6 +19,18 @@ describe('jobs the page keeps', () => {
   it(`keep the last ${FINISHED_KEPT} finished, newest first`, () => {
     for (let i = 1; i <= FINISHED_KEPT + 2; i++) noteJob({ id: i, label: `j${i}`, state: 'done' });
     expect(finishedJobs().map(j => j.id)).toEqual([7, 6, 5, 4, 3]);
+  });
+
+  it('keep whether jobs are stopped, with the worker log, until R says they are not', () => {
+    let heard = 0;
+    const off = onJobs(() => heard++);
+    expect(workerStopped()).toBeNull();
+    noteWorker({ stopped: true, log: '/tmp/s/jobs/worker.log' });
+    expect(workerStopped()).toEqual({ log: '/tmp/s/jobs/worker.log' });
+    noteWorker({ stopped: false });
+    expect(workerStopped()).toBeNull();
+    expect(heard).toBe(2);
+    off();
   });
 
   it('show elapsed time in seconds, then minutes', () => {

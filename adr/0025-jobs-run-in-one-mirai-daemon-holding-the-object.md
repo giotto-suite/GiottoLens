@@ -59,8 +59,9 @@ job and a long R loop at once, and the held object is intact afterwards.
   jobs run (every 2 s) and before each job starts. Its jobs end with an error that names its
   log (what it printed, in the session folder) and the next job starts a new daemon, which
   loads the object again. If that one exits too before ending a job, jobs fail at once until
-  `restart_worker()`: the page asks again for an item it lacks, so a job that kills the
-  daemon would otherwise reload the object and die over and over.
+  `restart_worker()` or the jobs popover's Restart worker: the page asks again for an item
+  it lacks, so a job that kills the daemon would otherwise reload the object and die over
+  and over.
 
 ## Alternatives considered
 

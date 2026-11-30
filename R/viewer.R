@@ -1874,14 +1874,15 @@ LensViewer <- R6::R6Class("LensViewer",
 
         #' @description Start the jobs' R worker again. When it exits, the
         #'   next job starts another; when that one exits too before ending a
-        #'   job, jobs fail at once until this is called. Jobs running are
-        #'   cancelled.
+        #'   job, jobs fail at once until this is called, or until the jobs
+        #'   button's Restart worker in the viewer. Jobs running are cancelled.
         #' @returns The viewer, invisibly
         restart_worker = function() {
             for (id in names(private$running_jobs)) private$cancel(id, "the R worker was restarted")
             .job_stop_daemon(private$job_profile)
             private$job_profile <- NULL
             private$worker_lost <- 0L
+            private$worker_message()
             invisible(self)
         },
 
@@ -2791,6 +2792,10 @@ LensViewer <- R6::R6Class("LensViewer",
                 # A job the page started (its `job` messages carry the id)
                 cancel_job = list(data = list(cancelled = is.numeric(dat$id) && length(dat$id) == 1L &&
                     private$cancel(dat$id))),
+                restart_worker = {
+                    self$restart_worker()
+                    list(data = list(restarted = TRUE))
+                },
                 # The cell table's rows in view: IDs of cell indices (0-based).
                 # The page keys nothing by ID (adr/0002).
                 cell_ids = {
@@ -3246,7 +3251,12 @@ LensViewer <- R6::R6Class("LensViewer",
                 job$lost <- TRUE
                 job$end("error", msg = why)
             }
+            if (private$worker_lost >= 2L) private$worker_message()
         },
+        # Whether jobs are stopped, for the page's restart button
+        worker_json = function() .encode_ws_message("worker",
+            list(stopped = private$worker_lost >= 2L, log = private$worker_log())),
+        worker_message = function() if (self$connected()) private$broadcast(private$worker_json()),
         worker_log = function() file.path(private$session, "jobs", "worker.log"),
         cancel = function(id, why = "cancelled") {
             job <- private$running_jobs[[as.character(id)]]
@@ -3661,6 +3671,7 @@ LensViewer <- R6::R6Class("LensViewer",
                                 ws$send(.encode_ws_message("push_panel", c(p, list(restore = TRUE))))
                             # Jobs already running: a reload or a new tab lists them too
                             for (j in priv$running_jobs) ws$send(priv$job_json(j, "running"))
+                            if (priv$worker_lost >= 2L) ws$send(priv$worker_json())
                             ws$send(.encode_ws_message("selections", priv$saved_msg()))
                             if (!is.null(priv$lens_analysis)) priv$lens_analysis$on_ready(ws)
                             if (!is.null(priv$lens_workflow))
