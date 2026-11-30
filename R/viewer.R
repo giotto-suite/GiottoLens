@@ -2101,6 +2101,12 @@ LensViewer <- R6::R6Class("LensViewer",
                 workflow_connect = ch$connect(one(dat$node), one(dat$id), one(dat$param)),
                 workflow_disconnect = ch$disconnect(one(dat$id), one(dat$param)),
                 workflow_override = ch$override(one(dat$id), one(dat$param), isTRUE(dat$on)),
+                workflow_view_add = ch$add_view(one(dat$id), if (!is.null(dat$result)) one(dat$result)),
+                workflow_view_remove = ch$remove_view(one(dat$view)),
+                # A gene of a result: the cells coloured by it as the step read it
+                workflow_pick = private$color_item(ch$feature_item(one(dat$id), one(dat$feat)),
+                    function(r) if (!is.null(r$error)) private$add_log("error",
+                        list(where = type, message = r$error))),
                 workflow_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
                 workflow_cancel = ch$cancel())
         }, error = function(e) {
@@ -2320,12 +2326,17 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             cat <- private$need_catalog(site)
             ref <- .parse_item_key(key, site)
-            # An analysis's item names the step result it is read from
-            # (adr/0021); others, a catalog source of the snapshot shown
+            # An analysis's or workflow's item names the object it is read
+            # from (adr/0021); others, a catalog source of the snapshot shown
             if (startsWith(ref$method %||% "", "analysis:")) {
                 job <- if (!is.null(private$lens_analysis)) private$lens_analysis$item_job(key)
                 if (is.null(job))
                     stop("[", site, "] '", key, "' is not an item of the analysis", call. = FALSE)
+                res <- "item"
+            } else if (startsWith(ref$method %||% "", "workflow:")) {
+                job <- if (!is.null(private$lens_workflow)) private$lens_workflow$item_job(key)
+                if (is.null(job))
+                    stop("[", site, "] '", key, "' is not an item of the workflow", call. = FALSE)
                 res <- "item"
             } else {
                 src <- .catalog_source_for(cat, ref, site)
@@ -3596,7 +3607,8 @@ LensViewer <- R6::R6Class("LensViewer",
                         workflow_op_set = , workflow_node_add = , workflow_node_set = ,
                         workflow_node_rename = , workflow_node_remove = , workflow_connect = ,
                         workflow_disconnect = , workflow_override = , workflow_run = , workflow_cancel = ,
-                        workflow_detach = , workflow_attach = , workflow_copy = , workflow_paste =
+                        workflow_detach = , workflow_attach = , workflow_copy = , workflow_paste = ,
+                        workflow_view_add = , workflow_view_remove = , workflow_pick =
                             priv$workflow_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear)

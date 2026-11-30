@@ -705,6 +705,74 @@ test_that("a value node is wired by dragging in the space, and overridden on the
     expect_length(br$errors(), 0L)
 })
 
+test_that("in the editor view nodes draw a step's results, and a gene row colours the cells by it", {
+    skip_on_cran()
+    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+        "needs Giotto with processData(ANY, list)")
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$workflow()
+    expect_true(pump_until(function() ch$ready(), 60))
+    for (k in c("process", "pca", "nn_network", "cluster", "markers")) ch$add(k)
+    ch$add_operation("process", "normalize")
+    ch$add_operation("process", "normalize", params = list(method = "log"))
+    ch$set("pca", feats_to_use = "all", ncp = 10)
+    suppressMessages(ch$run())
+    expect_true(all(ch$steps()$status == "done"))
+    mv <- ch$views()$id[ch$views()$step == "markers"]
+
+    br$js("document.querySelector('[data-panel=analysis] .wf-expand').click()")
+    sp <- "[data-panel=workflow] .wf-space"
+    view <- sprintf("%s .wf-view[data-view=%s]", sp, mv)
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-view').length === 2", sp), 30))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .an-trow').length > 0", view), 30))
+    # The steps' tables are in their views, wired from the steps' result ports
+    expect_identical(br$js(sprintf("document.querySelectorAll('%s .wf-space-list .an-table').length", sp)), 0L)
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-wires .wf-wire-view:not(.wf-wire-stale)').length === 2", sp), 30))
+
+    # A gene row: the cells coloured by the gene as the step read it
+    gene <- br$js(sprintf("(() => { const r = document.querySelector('%s .an-trow');
+        const i = [...r.closest('table').querySelectorAll('th')].findIndex(h => h.textContent.startsWith('feat'));
+        const g = r.children[i].textContent; r.click(); return g; })()", view))
+    expect_true(browser_wait(br, "String(window.__giottolens.store.getState().colorBy).includes('workflow')", 30))
+    key <- br$js("window.__giottolens.store.getState().colorBy")
+    ref <- .parse_item_key(key, "test")
+    expect_identical(c(ref$item, ref$name), c(gene, "normalized"))
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s .wf-view-note')?.textContent === 'cells coloured by %s'", view, gene), 30))
+
+    centre <- function(sel) unlist(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2]; })()", sel)))
+    input <- br$session$Input
+    drag_to <- function(from, to) {
+        input$dispatchMouseEvent(type = "mousePressed", x = from[[1]], y = from[[2]], button = "left", clickCount = 1)
+        input$dispatchMouseEvent(type = "mouseMoved", x = (from[[1]] + to[[1]]) / 2, y = (from[[2]] + to[[2]]) / 2,
+            button = "left", buttons = 1)
+        input$dispatchMouseEvent(type = "mouseMoved", x = to[[1]], y = to[[2]], button = "left", buttons = 1)
+        input$dispatchMouseEvent(type = "mouseReleased", x = to[[1]], y = to[[2]], button = "left", clickCount = 1)
+    }
+    # A result's port dragged onto the space: another view of it, where it fell
+    port <- sprintf("%s .wf-step[data-step=markers] .wf-port-res[data-result=markers]", sp)
+    p <- centre(port)
+    space <- unlist(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height]; })()", sp)))
+    to <- c(p[[1]] - 250, space[[2]] + space[[4]] - 60)
+    drag_to(p, to)
+    expect_true(pump_until(function() nrow(ch$views()) == 3L, 10))
+    nv <- setdiff(ch$views()$id, c(mv, ch$views()$id[ch$views()$step == "pca"]))
+    nview <- sprintf("%s .wf-view[data-view=%s]", sp, nv)
+    expect_true(browser_wait(br, sprintf("!!document.querySelector('%s')", nview), 30))
+    at <- unlist(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect(); return [r.x, r.y]; })()", nview)))
+    expect_lt(abs(at[[1]] - to[[1]]), 40)
+    # Removed by its button
+    br$js(sprintf("document.querySelector('%s .wf-remove').click()", nview))
+    expect_true(pump_until(function() nrow(ch$views()) == 2L, 10))
+    expect_length(br$errors(), 0L)
+})
+
 test_that("the steps show as lines, or as glyphs in a narrow tray its edge is dragged to", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
@@ -1064,6 +1132,50 @@ test_that("steps declare their results: the columns playing roles and the view t
     # Gini gives no fold change: a table
     ch$set(id, method = "gini")
     expect_identical(ch$outputs()$view[ch$outputs()$step == id], "table")
+})
+
+test_that("view nodes draw a step's results; a gene of one is read as the step read it", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    # A step with results comes with a table view of each
+    v <- ch$views()
+    expect_identical(v$step, c("pca", "markers"))
+    expect_identical(v$result, c("elbow", "markers"))
+    expect_identical(unique(v$view), "table")
+    expect_error(ch$add_view("umap"), "gives no results")
+    expect_error(ch$add_view("markers", "nope"), "no result 'nope'; results: markers")
+    expect_error(ch$add_view("markers", view = "bar"), "only table views")
+    id <- ch$add_view("markers")
+    expect_identical(nrow(ch$views()), 3L)
+    ch$remove_view(id)
+    expect_error(ch$remove_view(id), "no view")
+    expect_identical(ch$state()$views[[2L]][c("step", "result", "view")],
+        list(step = "markers", result = "markers", view = "table"))
+    # Copied with their steps; gone with them
+    ch$copy("markers")
+    g <- ch$paste()
+    pasted <- ch$detached()$id[ch$detached()$group == g]
+    expect_identical(ch$views()$step[[3L]], pasted)
+    ch$remove(pasted)
+    expect_false(pasted %in% ch$views()$step)
+    expect_identical(nrow(ch$add("hvf", views = FALSE) |> (\(x) ch$views())()), 2L)
+    ch$remove("hvf")
+    # The table's gene column is what a click colours by
+    suppressMessages(ch$run())
+    st <- Filter(function(x) x$id == "markers", ch$state()$steps)[[1L]]
+    expect_identical(st$tables[[1L]]$feat, "feat")
+    gene <- ch$result("markers")$markers$feat[[1L]]
+    key <- ch$feature_item("markers", gene)
+    ref <- .parse_item_key(key, "test")
+    expect_identical(ref$name, "normalized")
+    expect_match(ref$method, "^workflow:")
+    job <- ch$item_job(key)
+    vals <- r$priv$runner$call(job$fun, job$args)
+    expect_identical(names(vals), c("cell_ID", "item"))
+    expect_true(is.numeric(vals$item) && nrow(vals) > 0L)
+    expect_null(ch$item_job("@nope"))
+    expect_error(r$priv$runner$call(job$fun, utils::modifyList(job$args, list(feat = "nope"))),
+        "'nope' is not a feature")
 })
 
 test_that("a report that does not give the tables its step declares is an error of the step", {

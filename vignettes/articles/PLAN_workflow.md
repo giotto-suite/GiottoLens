@@ -284,7 +284,21 @@ Status (2026-11-25; committed in 6d6d101 and d231eeb):
   rest markers name their column `group`. Proximity's pairs are one way round: a heatmap of
   them is half filled until the report mirrors them (part 3).
 - Clusters: Louvain is `louvain_igraph` (Giotto dropped `louvain_community`, 2026-11-30).
-- Next: slice 3 part 2 (view nodes, the table first); then slice 4 (the labels node).
+- Slice 3 part 2 done (2026-11-30, uncommitted): view nodes (`add_view(id, result, view)`,
+  `remove_view()`, `views()`; `add(views = TRUE)` gives a step a table view of each result,
+  templates too; copied and pasted with their steps, removed with them). Only `table` views so
+  far. In the editor a step shows a port per result on its right edge, wired to its views (to
+  the right of the spine, level with the step, unless moved; positions in
+  `workflowSpace.views`); a result's port dragged onto the space adds a view where it fell. A
+  view shows its table once the step has run (faded wire and a note until then); in the editor
+  a result with a view is not drawn in its step. A click on a gene row (`feat` role) colours
+  the cells by it as the step read it: `feature_item()` keys an item `workflow:<hash of the
+  object the step read>` with the step's expression values (else normalized, else the last
+  made); the viewer reads it through `item_job()` (`.cw_item()` in the worker), as the old
+  tab's `analysis:` items. Messages `workflow_view_add`, `workflow_view_remove`,
+  `workflow_pick`; protocol 12. The tray keeps its steps' tables inline (no nodes there), so
+  no badge yet; a `group` row click does nothing yet.
+- Next: slice 3 part 3 (chart views from the presets); then slice 4 (the labels node).
 
 ## Detached steps, selection, copy and paste (2026-11-25, uncommitted)
 

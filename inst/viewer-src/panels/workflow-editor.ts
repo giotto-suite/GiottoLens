@@ -18,6 +18,12 @@
 // off a port moves it to another or, dropped elsewhere, removes it; clicking
 // the port of an overridden wire uses it again.
 //
+// View nodes draw a step's results: a step shows a port per result on its
+// right edge, wired to the view nodes drawing it, right of the spine beside
+// their step unless moved. Dragging from a result's port onto the space adds
+// a view there. A view shows its result once the step has run; a click on a
+// gene row colours the cells by that gene as the step read it.
+//
 // Steps dragged off the spine and dropped away from its gaps are detached
 // (workflow.ts): each drop makes a group beside it, moved by its head, whose
 // steps keep their settings and wires but do not run. A step of the library
@@ -42,8 +48,9 @@ import { setModule } from './modules.ts';
 import {
   workflowModel, workflowHelpers, workflowDragging, dragKind, stepEl, spine, inputsEl, runAllButton,
   stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
+  anyStep,
 } from './workflow.ts';
-import type { ValueNode, Wire, LooseGroup } from './workflow.ts';
+import type { ValueNode, Wire, LooseGroup, View } from './workflow.ts';
 
 const K_MIN = 0.25;
 const K_MAX = 2;
@@ -78,6 +85,9 @@ let pendingPaste: { group: string; nodes: string[] } | null = null;
 let anchorStep: string | null = null;     // where a Shift-click's run starts
 let keyAt = 0;                            // when a key copied, cut or pasted: its clipboard event is not again
 const fresh = new Set<string>();          // groups placed here that R has not sent yet
+// A view dropped that R has not sent yet: where it fell, and the views there were then
+let pendingView: { step: string; result: string; at: [number, number]; known: Set<string> } | null = null;
+const picked = new Map<string, string>();  // by view: the gene the cells were coloured by
 
 const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -106,8 +116,9 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   window.addEventListener('keydown', onKey, true);
   for (const t of ['copy', 'cut', 'paste']) document.addEventListener(t, onClipboard as EventListener);
   const saved = store.getState().workflowSpace;
-  cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups } }
-    : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {}, groups: {} };
+  cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups },
+    views: { ...saved.views } }
+    : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {}, groups: {}, views: {} };
   host.classList.toggle('wf-hide-over', !!cam.hide);
   host.classList.toggle('wf-tool-select', cam.tool === 'select');
   // Fitted once laid out, when no camera was saved
@@ -169,11 +180,13 @@ function renderSpace(h: NonNullable<ReturnType<typeof workflowHelpers>>): void {
   const nodes = (ch?.ready ? ch.nodes ?? [] : []).map((n, i) => valueNodeEl(n, i));
   const loose = ch?.ready ? ch.loose ?? [] : [];
   const groups = loose.map(g => groupEl(g, h));
-  world.replaceChildren(svg, node, ...nodes, ...groups);
+  const views = (ch?.ready ? ch.views ?? [] : []).map(v => viewNodeEl(v, h));
+  world.replaceChildren(svg, node, ...nodes, ...views, ...groups);
   createIcons({ icons, root: host });
   place();
   if (ch?.ready) {
     placeGroups(groups);
+    placeViews(views);
     keepSelected(loose);
   }
   // Wires follow steps opened and closed
@@ -265,7 +278,7 @@ function place(): void {
 function save(now = false): void {
   clearTimeout(saveTimer);
   const put = () => actions.setWorkflowSpace({ ...cam, spine: [...cam.spine], nodes: { ...cam.nodes },
-    groups: { ...cam.groups } });
+    groups: { ...cam.groups }, views: { ...cam.views } });
   if (now) put(); else saveTimer = window.setTimeout(put, 400);
 }
 
@@ -836,6 +849,8 @@ function bindFloatMove(hd: HTMLElement, key: string): void {
     const items = floating(key).map(k => {
       const box = k.startsWith('n:')
         ? world?.querySelector<HTMLElement>(`.wf-vnode[data-node="${CSS.escape(k.slice(2))}"]`)
+        : k.startsWith('v:')
+        ? world?.querySelector<HTMLElement>(`.wf-view[data-view="${CSS.escape(k.slice(2))}"]`)
         : world?.querySelector<HTMLElement>(`.wf-loose[data-group="${CSS.escape(k.slice(2))}"]`);
       return box ? { k, box, x: box.offsetLeft, y: box.offsetTop } : null;
     }).filter((x): x is NonNullable<typeof x> => !!x);
@@ -852,6 +867,7 @@ function bindFloatMove(hd: HTMLElement, key: string): void {
         it.box.style.left = `${p[0]}px`;
         it.box.style.top = `${p[1]}px`;
         if (it.k.startsWith('n:')) cam.nodes = { ...cam.nodes, [it.k.slice(2)]: p };
+        else if (it.k.startsWith('v:')) cam.views = { ...cam.views, [it.k.slice(2)]: p };
         else cam.groups = { ...cam.groups, [it.k.slice(2)]: p };
       }
       drawWires();
@@ -867,8 +883,10 @@ function bindFloatMove(hd: HTMLElement, key: string): void {
     window.addEventListener('pointercancel', up);
   });
 }
-// What a drag of node or group `key` (`n:` / `g:`) moves
+// What a drag of node, view or group `key` (`n:` / `v:` / `g:`) moves: a view
+// moves alone
 function floating(key: string): string[] {
+  if (key.startsWith('v:')) return [key];
   const loose = workflowModel()?.loose ?? [];
   const groupOn = (g: LooseGroup) => g.steps.some(c => selected.has(`s:${c.id}`));
   const on = key.startsWith('n:') ? selected.has(key) : loose.some(g => `g:${g.group}` === key && groupOn(g));
@@ -923,14 +941,30 @@ function drawWires(): void {
     p.dataset.param = w.param;
     svg.append(p);
   }
+  // From a step's result to the views drawing it; faded until it has run
+  for (const v of workflowModel()?.views ?? []) {
+    const a = anchor(resPort(v.step, v.result));
+    const b = anchor(world.querySelector(`.wf-view[data-view="${CSS.escape(v.id)}"] .wf-port-in`));
+    if (!a || !b) continue;
+    const shown = !!anyStep(v.step)?.tables.some(t => t.id === v.result);
+    svg.append(pathEl(curve(a, b), 'wf-wire-path wf-wire-view' + (shown ? '' : ' wf-wire-stale')));
+  }
   if (keep) svg.append(keep);
 }
+const resPort = (step: string, result: string) => world?.querySelector(
+  `.wf-step[data-step="${CSS.escape(step)}"] .wf-port-res[data-result="${CSS.escape(result)}"]`) ?? null;
 
 // A drag from a node's output port, or from the port at a wire's end
 function onPortDown(e: PointerEvent): void {
   if (e.button !== 0) return;
   const port = (e.target as HTMLElement).closest<HTMLElement>('.wf-port');
   if (!port || !world?.contains(port) || !isConnected()) return;
+  if (port.classList.contains('wf-port-res')) {
+    e.preventDefault();
+    e.stopPropagation();
+    resultDrag(port.dataset.step!, port.dataset.result!, e);
+    return;
+  }
   let node: string | undefined;
   let from: { step: string; param: string } | null = null;
   if (port.classList.contains('wf-port-out')) node = port.dataset.node;
@@ -1003,6 +1037,111 @@ function wireDrag(node: string, from: { step: string; param: string } | null, e:
     temp?.remove();
     temp = null;
   };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', cancel);
+}
+
+// ── View nodes ───────────────────────────────────────────────────────────────
+
+// A view node: its step's result, drawn once the step has run
+function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>): HTMLElement {
+  const box = el('div', 'wf-view');
+  box.dataset.view = v.id;
+  const c = anyStep(v.step);
+  const out = c?.outputs?.find(o => o.id === v.result);
+  const hd = el('div', 'wf-view-hd');
+  hd.title = 'drag to move';
+  const rm = el('button', 'an-btn wf-remove') as HTMLButtonElement;
+  rm.title = 'remove this view';
+  rm.append(icon('x'));
+  rm.disabled = !isConnected();
+  rm.addEventListener('click', e => {
+    e.stopPropagation();
+    if (cam.views) { delete cam.views[v.id]; save(true); }
+    sendToR('workflow_view_remove', { view: v.id });
+  });
+  hd.append(icon('table'), el('span', 'wf-view-name', `${c?.label ?? v.step} · ${out?.label ?? v.result}`), rm);
+  bindFloatMove(hd, `v:${v.id}`);
+  const port = el('span', 'wf-port wf-port-in');
+  box.append(hd, port);
+  const t = c?.tables.find(x => x.id === v.result);
+  if (t) {
+    box.append(h.tableBlock(`wfv/${v.id}`, t, feat => {
+      picked.set(v.id, feat);
+      sendToR('workflow_pick', { id: v.step, feat });
+      renderWorkflow();
+    }));
+    const g = picked.get(v.id);
+    if (g) box.append(el('div', 'wf-view-note', `cells coloured by ${g}`));
+  } else {
+    box.classList.add('wf-view-empty');
+    box.append(el('div', 'wf-view-note', !c ? 'its step is gone'
+      : c.status === 'detached' ? 'its step is detached: it does not run'
+      : c.status === 'done' && !out ? `${c.label} no longer gives ${v.result}`
+      : `shown when ${c.label} has run`));
+  }
+  return box;
+}
+
+// Views where they were put (a view just dropped where it fell), the others
+// right of the spine level with their step; positions of views gone are dropped
+function placeViews(views: HTMLElement[]): void {
+  const have = new Set(views.map(b => b.dataset.view!));
+  for (const id of Object.keys(cam.views ?? {})) if (!have.has(id)) delete cam.views![id];
+  const x = cam.spine[0] + (node?.offsetWidth ?? 400) + GROUP_GAP;
+  const below = new Map<string, number>();   // by step: where its next view goes
+  for (const b of views) {
+    const v = workflowModel()?.views?.find(w => w.id === b.dataset.view);
+    if (!v) continue;
+    let p = cam.views?.[v.id];
+    if (!p && pendingView && pendingView.step === v.step && pendingView.result === v.result &&
+        !pendingView.known.has(v.id)) {
+      p = pendingView.at;
+      pendingView = null;
+      cam.views = { ...cam.views, [v.id]: p };
+      save();
+    }
+    if (!p) {
+      const step = world?.querySelector(`.wf-step[data-step="${CSS.escape(v.step)}"]`);
+      const at = step ? anchor(step, true) : null;
+      const y = below.get(v.step) ?? (at ? at[1] - 14 : cam.spine[1] + 40);
+      p = [x, Math.round(y)];
+      below.set(v.step, y + b.offsetHeight + 12);
+    }
+    b.style.left = `${p[0]}px`;
+    b.style.top = `${p[1]}px`;
+  }
+}
+
+// A drag from a step's result port: dropped on the space, a view of it there
+function resultDrag(step: string, result: string, e: PointerEvent): void {
+  const a = anchor(resPort(step, result));
+  temp = pathEl('', 'wf-wire-path wf-wire-temp');
+  svg?.append(temp);
+  host!.classList.add('wf-wiring');
+  const x0 = e.clientX;
+  const y0 = e.clientY;
+  let moved = false;
+  const move = (m: PointerEvent) => {
+    moved ||= Math.hypot(m.clientX - x0, m.clientY - y0) > 4;
+    if (a && temp) temp.setAttribute('d', curve(a, toWorldF(m.clientX, m.clientY)));
+  };
+  const end = (m: PointerEvent | null) => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel);
+    host?.classList.remove('wf-wiring');
+    temp?.remove();
+    temp = null;
+    const over = m && document.elementFromPoint(m.clientX, m.clientY);
+    if (!m || !moved || (over !== host && over !== world)) return;
+    pendingView = { step, result, at: toWorld(m.clientX, m.clientY - 10),
+      known: new Set((workflowModel()?.views ?? []).map(v => v.id)) };
+    sendToR('workflow_view_add', { id: step, result });
+  };
+  const up = (m: PointerEvent) => end(m);
+  const cancel = () => end(null);
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', cancel);

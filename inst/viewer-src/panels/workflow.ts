@@ -86,12 +86,20 @@ interface Template { id: string; label: string; brief: string; steps: string[] }
 interface LibOp { id: string; label: string; brief: string; ctor: string; methods?: string[] | null }
 interface OpInst { id: string; op: string; label: string; brief: string; ctor: string; params: Param[] }
 interface Table { id: string; title: string; [k: string]: unknown }
+// A result a step gives (an output port): the columns playing each role, the
+// view it is drawn in by default and that view's columns
+export interface Output {
+  id: string; label: string; roles: Record<'cell' | 'feat' | 'group', string[]>;
+  view: string; columns: Record<string, string>;
+}
+// A view node: result `result` of step `step`, drawn as `view`
+export interface View { id: string; step: string; result: string; view: string }
 interface Step {
   id: string; step: string; label: string; fun: string; kind: string; method?: string | null;
   columns: string[]; offer: boolean;
   object: boolean; declared: boolean; changes_cells: boolean;
   status: string; message: string; elapsed?: number; secs?: number;
-  reads_from: string[]; params: Param[]; tables: Table[];
+  reads_from: string[]; params: Param[]; tables: Table[]; outputs?: Output[];
   needs?: (Need & { below?: string | null })[];
 }
 // What the workflow reads from the object; `filled` false: what a step needs
@@ -102,7 +110,7 @@ export interface LooseGroup { group: string; steps: Step[] }
 interface WorkflowState {
   ready: boolean; steps: Step[]; gaps: Item[][]; busy: boolean; disk?: boolean; inputs?: Input[];
   library: LibStep[]; templates: Template[]; ops: LibOp[]; nodes?: ValueNode[]; wires?: Wire[];
-  loose?: LooseGroup[]; clip?: number;
+  loose?: LooseGroup[]; clip?: number; views?: View[];
 }
 // `move`: steps `ids` (from the spine or detached groups) by the step `id` grabbed
 export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string }
@@ -113,7 +121,7 @@ export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: stri
 export interface WorkflowHelpers {
   paramsBlock(step: { id: string; params: Param[] }, send: (id: string, param: string, value: string) => void,
     key: string, rerender: () => void): HTMLElement;
-  tableBlock(stepId: string, t: Table): HTMLElement;
+  tableBlock(stepId: string, t: Table, onFeat?: ((feat: string) => void) | null): HTMLElement;
   refresh(): void;
 }
 
@@ -623,6 +631,18 @@ export function stepEl(c: Step, h: WorkflowHelpers): HTMLElement {
     box.classList.toggle('an-collapsed');
   });
   box.append(hd, ...stepDetail(c, h));
+  // In the editor: its results, each a port a view node is wired from
+  if (spaceOpen() && c.outputs?.length) {
+    const outs = el('div', 'wf-outs');
+    for (const o of c.outputs) {
+      const p = el('span', 'wf-port wf-port-res');
+      p.dataset.step = c.id;
+      p.dataset.result = o.id;
+      p.title = `${o.label}: drag out to draw it`;
+      outs.append(p);
+    }
+    box.append(outs);
+  }
   return box;
 }
 
@@ -653,7 +673,9 @@ function stepDetail(c: Step, h: WorkflowHelpers): HTMLElement[] {
     `wf/${c.id}`, h.refresh);
   wireControls(c, block);
   body.append(block);
-  for (const t of c.tables) body.append(h.tableBlock(`wf/${c.id}`, t));
+  // In the editor a result with a view node is drawn there
+  const viewed = (t: Table) => spaceOpen() && (wf?.views ?? []).some(v => v.step === c.id && v.result === t.id);
+  for (const t of c.tables) if (!viewed(t)) body.append(h.tableBlock(`wf/${c.id}`, t));
   out.push(body);
   return out;
 }

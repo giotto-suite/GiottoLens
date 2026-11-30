@@ -751,6 +751,20 @@
     out
 }
 
+# One feature's `values` per cell in the object of object key `okey` (the
+# object a step read): an item the viewer reads to colour the cells by a gene
+# of a result
+.cw_item <- function(g, okey, feat, values, spat_unit, feat_type, state = NULL) {
+    w <- if (is.null(state)) get0(".lens_c", envir = globalenv(), inherits = FALSE) else state
+    obj <- if (is.null(w)) NULL else if (identical(okey, w$root)) w$base else w$cache[[okey]]
+    if (is.null(obj)) stop("the step this gene is read from is no longer held; run it again")
+    if (!feat %in% GiottoClass::featIDs(obj, feat_type = feat_type))
+        stop("'", feat, "' is not a feature of the object")
+    d <- as.data.frame(suppressMessages(GiottoClass::spatValues(obj, feats = feat,
+        spat_unit = spat_unit, feat_type = feat_type, expression_values = values)))
+    data.frame(cell_ID = as.character(d$cell_ID), item = as.numeric(d[[feat]]))
+}
+
 # One step, on the object of object key `parent`. `code` is the filled chunk
 # in a list (do.call() would evaluate it as an argument). A result step's
 # vars and report are kept by `key`. An object step's object is kept by
@@ -922,7 +936,7 @@
         # Add step `step` at position `at` (default: the end) with parameter
         # values `params`, or with `group` to the end of that detached group
         # (made if new); returns its id in the workflow
-        add = function(step, at = NULL, params = list(), group = NULL) {
+        add = function(step, at = NULL, params = list(), group = NULL, views = TRUE) {
             private$init()
             if (!step %in% names(private$lib))
                 stop("[LensWorkflow] no step '", step, "'; steps: ",
@@ -940,6 +954,9 @@
                 private$spine <- new
             }
             if (length(params)) do.call(self$set, c(list(id), params))
+            # Its results drawn: a table view of each
+            if (isTRUE(views)) for (o in .step_results(private$lib[[step]], private$get(id)$values))
+                private$new_view(id, o$id, "table")
             private$notify()
             invisible(id)
         },
@@ -976,6 +993,7 @@
         remove = function(id) {
             private[[private$home(id)]][[id]] <- NULL
             private$wire_list <- Filter(function(w) !identical(w$step, id), private$wire_list)
+            private$view_list <- Filter(function(v) !identical(v$step, id), private$view_list)
             for (k in c("results", "held", "errors", "undeclared")) private[[k]][[id]] <- NULL
             private$notify()
             invisible(self)
@@ -1033,7 +1051,8 @@
                 stop("[LensWorkflow] nothing to copy", call. = FALSE)
             private$clip <- list(steps = lapply(ids, function(id) private$get(id)[c("id", "step", "values")]),
                 nodes = unname(private$value_nodes[nodes]),
-                wires = Filter(function(w) w$step %in% ids, private$wire_list))
+                wires = Filter(function(w) w$step %in% ids, private$wire_list),
+                views = unname(Filter(function(v) v$step %in% ids, private$view_list)))
             private$notify()
             invisible(self)
         },
@@ -1067,6 +1086,7 @@
                         group = group)
                 }
             } else group <- NULL
+            for (v in cl$views) private$new_view(ids[[v$step]], v$result, v$view)
             for (w in cl$wires) {
                 node <- if (w$node %in% names(renamed)) renamed[[w$node]] else w$node
                 if (is.null(private$value_nodes[[node]])) next
@@ -1264,6 +1284,71 @@
             invisible(self)
         },
 
+        # Add a view node drawing result `result` of step `id` (default: its
+        # first) as `view`; returns its id. Only tables are drawn so far
+        add_view = function(id, result = NULL, view = "table") {
+            step <- private$lib[[private$get(id)$step]]
+            ids <- vapply(.step_results(step, private$get(id)$values), `[[`, "", "id")
+            if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no results", call. = FALSE)
+            result <- result %||% ids[[1L]]
+            if (!result %in% ids) stop("[LensWorkflow] step '", id, "' gives no result '", result,
+                "'; results: ", paste(ids, collapse = ", "), call. = FALSE)
+            if (!identical(view, "table"))
+                stop("[LensWorkflow] only table views are drawn so far", call. = FALSE)
+            vid <- private$new_view(id, result, view)
+            private$notify()
+            invisible(vid)
+        },
+
+        remove_view = function(view) {
+            if (is.null(private$view_list[[view]]))
+                stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
+            private$view_list[[view]] <- NULL
+            private$notify()
+            invisible(self)
+        },
+
+        # The view nodes: id, step, result, view
+        views = function() {
+            vs <- unname(private$view_list)
+            data.frame(id = vapply(vs, `[[`, "", "id"), step = vapply(vs, `[[`, "", "step"),
+                result = vapply(vs, `[[`, "", "result"), view = vapply(vs, `[[`, "", "view"))
+        },
+
+        # The item key of feature `feat` as step `id` read it: its values in
+        # the object the step read (its expression parameter's, else the
+        # normalized values there, else the last made), for the viewer to
+        # colour the cells by (`item_job()`)
+        feature_item = function(id, feat) {
+            e <- private$plan()[[id]]
+            if (is.null(e)) stop("[LensWorkflow] step '", id, "' is not in the workflow",
+                call. = FALSE)
+            if (!is.null(e$blocked) || is.null(e$parent))
+                stop("[LensWorkflow] step '", id, "' cannot run yet", call. = FALSE)
+            par <- Find(function(q) identical(q$type, "item") && identical(q$kind, "expression"),
+                private$lib[[e$step]]$params)
+            values <- if (!is.null(par)) e$p[[par$id]]$name else {
+                ex <- vapply(Filter(function(it) identical(it$kind, "expression"), e$avail),
+                    `[[`, "", "name")
+                if (!length(ex)) stop("[LensWorkflow] no expression values above '", id, "'",
+                    call. = FALSE)
+                if ("normalized" %in% ex) "normalized" else ex[[length(ex)]]
+            }
+            key <- .item_key("expression", private$feat_type, feat, name = values,
+                method = paste0("workflow:", .key_hash(e$parent)))
+            private$item_keys[[key]] <- list(okey = e$parent, feat = feat, values = values)
+            key
+        },
+
+        # The job that reads an item key `feature_item()` made, or NULL
+        item_job = function(key) {
+            ref <- private$item_keys[[key]]
+            if (is.null(ref)) return(NULL)
+            list(label = paste("read", ref$feat), fun = .cw_item, args = list(okey = ref$okey,
+                feat = ref$feat, values = ref$values, spat_unit = private$spat_unit,
+                feat_type = private$feat_type))
+        },
+
         # The value nodes: name, type, value (as code; "" without one), and the
         # ports they are wired to (`step$param`, comma-separated; overridden
         # ones in `overridden_by`)
@@ -1429,7 +1514,8 @@
                 roles <- function(o) lapply(o$roles, as.list)
                 tabs <- Filter(Negate(is.null), lapply(e$results, function(o)
                     if (is.data.frame(res[[o$id]]))
-                        c(.analysis_table(res[[o$id]], o$id, o$label), list(roles = roles(o)))))
+                        c(.analysis_table(res[[o$id]], o$id, o$label, feat = o$roles$feat[1L]),
+                            list(roles = roles(o)))))
                 outputs <- lapply(e$results, function(o) list(id = o$id, label = o$label,
                     roles = roles(o), view = o$preset$view %||% "table",
                     columns = o$preset$columns %||% setNames(list(), character())))
@@ -1470,7 +1556,8 @@
                 list(group = g, steps = unname(lapply(ids, function(id) {
                     step <- private$lib[[private$loose[[id]]$step]]
                     step_out(id, list(step = step$id, declared = is.function(step$reads),
-                        avail = private$avail_end, from = character(), needs = list()),
+                        avail = private$avail_end, from = character(), needs = list(),
+                        results = .step_results(step, private$loose[[id]]$values)),
                         list(status = "detached", message = ""))
                 })))
             })
@@ -1482,7 +1569,8 @@
                 disk = disk, library = lib(disk), templates = templates, ops = ops,
                 nodes = unname(lapply(private$value_nodes, function(nd) list(name = nd$name,
                     type = nd$type, value = if (!is.null(nd$value)) .value_text(nd$value)))),
-                wires = lapply(private$wire_list, function(w) w[c("node", "step", "param", "override")]))
+                wires = lapply(private$wire_list, function(w) w[c("node", "step", "param", "override")]),
+                views = unname(lapply(private$view_list, function(v) v[c("id", "step", "result", "view")])))
         },
 
         # Columns steps of a colouring kind made by running since the last call
@@ -1574,6 +1662,9 @@
         selections = NULL,       # function() of the viewer's saved selections, by name:
                                  # list(key (its rules), cells = function() its cell IDs)
         value_nodes = list(),    # value nodes by name: list(name, type, value (R))
+        view_list = list(),      # view nodes by id: list(id, step, result, view)
+        view_seq = 0L,
+        item_keys = list(),      # feature_item() keys: list(okey, feat, values)
         wire_list = list(),      # wires: list(node, step, param, override)
         results = list(),        # by id: list(key, res, secs): done at that key
         held = list(),           # by id: the object key the worker was last given
@@ -1586,6 +1677,13 @@
         want = NULL,             # list(through, tries) while an async run goes on
         recent = character(),
         avail_end = list(),
+
+        new_view = function(step, result, view) {
+            private$view_seq <- private$view_seq + 1L
+            id <- paste0("view_", private$view_seq)
+            private$view_list[[id]] <- list(id = id, step = step, result = result, view = view)
+            id
+        },
 
         init = function() {
             if (!is.null(private$info)) return(invisible())

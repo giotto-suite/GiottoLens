@@ -461,6 +461,23 @@
     .wf-vnode-value { width: 100%; box-sizing: border-box; font-family: monospace; }
     .wf-vnode-uses { margin-top: 3px; font-size: 10px; color: var(--fg-3); }
     .wf-port.wf-port-out { left: auto; right: -5px; border-color: #f59e0b; background: #f59e0b; width: 10px; height: 10px; margin-top: -5px; }
+    /* View nodes: a step's results, from the ports on its right edge */
+    .wf-outs { position: absolute; right: -6px; top: 9px; display: flex; flex-direction: column; gap: 5px; z-index: 1; }
+    .wf-port.wf-port-res { position: static; margin: 0; width: 10px; height: 10px; border-color: var(--accent); background: var(--accent); }
+    .wf-space .wf-port-res { pointer-events: auto; cursor: crosshair; }
+    .wf-space .wf-port-res:hover { box-shadow: 0 0 0 3px var(--accent-bg); }
+    .wf-view { position: absolute; width: 380px; padding: 4px 6px 6px; border: 1px solid var(--accent); border-radius: 6px;
+      background: var(--bg-1); box-shadow: 0 2px 8px rgba(0,0,0,0.25); cursor: default; }
+    .wf-view.wf-view-empty { border-style: dashed; border-color: var(--fg-4); }
+    .wf-view-hd { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; cursor: move; user-select: none; touch-action: none; }
+    .wf-view-hd > svg { width: 12px; height: 12px; color: var(--accent); }
+    .wf-view-name { flex: 1; font-weight: 600; color: var(--fg-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wf-view .wf-remove { padding: 1px 3px; }
+    .wf-view .an-table { margin-top: 0; }
+    .wf-view-note { margin-top: 3px; font-size: 10px; color: var(--fg-3); }
+    .wf-port.wf-port-in { left: -5px; top: 13px; margin-top: -5px; width: 10px; height: 10px; border-color: var(--accent); background: var(--bg-1); }
+    .wf-wire-view { stroke: var(--accent); }
+    .wf-wire-view.wf-wire-stale { stroke-opacity: 0.35; stroke-dasharray: 4 4; }
     /* A module's view alone (panels/dock.ts focusView()): no tab bar */
     .lens-module-view > .dv-tabs-and-actions-container { display: none; }
     /* The workflow editor (panels/workflow-editor.ts): a dock view, the workflow module's */

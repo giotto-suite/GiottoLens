@@ -286,8 +286,8 @@ function paramRow(step, p, send) {
 }
 
 // A result table: filter, sort by a header click, a click on a gene row
-// colors the cells by it
-function tableBlock(stepId, t) {
+// colors the cells by it (`onFeat(gene)` when given, else the analysis's)
+function tableBlock(stepId, t, onFeat = null) {
   const key = `${stepId}/${t.id}`;
   if (!tableState.has(key)) tableState.set(key, { filter: '', sort: null, desc: true });
   const ts = tableState.get(key);
@@ -323,6 +323,7 @@ function tableBlock(stepId, t) {
         row.classList.add('an-trow');
         row.title = `color cells by ${r[featIdx]}`;
         row.addEventListener('click', () => {
+          if (onFeat) { onFeat(String(r[featIdx])); return; }
           featureNote = { feat: String(r[featIdx]), pending: true };
           sendToR('analysis_feature', { step: stepId, feat: String(r[featIdx]) });
           refresh();
