@@ -347,6 +347,11 @@
       padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--bg-2); }
     .wf-sym-tools .an-btn { display: inline-flex; padding: 3px; }
     .wf-sym-tools .an-btn svg { width: 12px; height: 12px; }
+    .wf-sym-tools .wf-modes-sw { flex-direction: column; margin: 0 0 4px; }
+    .wf-sym-tools .wf-modes-sw .an-btn, .wf-sym-tools .wf-modes-sw .an-btn + .an-btn { border-radius: 0; border-left: 1px solid var(--bg-3); }
+    .wf-sym-tools .wf-modes-sw .an-btn + .an-btn { border-top: none; }
+    .wf-sym-tools .wf-modes-sw .an-btn:first-child { border-radius: 3px 3px 0 0; }
+    .wf-sym-tools .wf-modes-sw .an-btn:last-child { border-radius: 0 0 3px 3px; }
     .wf-sym-wait { color: var(--fg-3); text-align: center; }
     .wf-sym-list { display: flex; flex-direction: column; align-items: center; padding: 0; }
     .wf-sym-list::before { left: 50%; margin-left: -1px; }
@@ -496,6 +501,8 @@
       background-image: radial-gradient(circle, var(--bg-3) 1px, transparent 1.2px); cursor: grab;
       color: var(--fg-1); font-size: 11px; }
     .wf-space.wf-panning { cursor: grabbing; }
+    .wf-space.wf-space-held, .wf-space.wf-space-held * { cursor: grab !important; }
+    .wf-space.wf-space-held.wf-panning, .wf-space.wf-space-held.wf-panning * { cursor: grabbing !important; }
     .wf-space-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
     .wf-space-bar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 4px;
       pointer-events: none; z-index: 1; }
@@ -1099,7 +1106,8 @@
       background: var(--bg-0); border-bottom: 1px solid var(--bg-2); color: var(--fg-2); font: 11px monospace; }
     .tray-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tray-tools { display: inline-flex; align-items: center; gap: 2px; }
-    .tray-tools .wf-head-tools, .tray-tools .wf-layouts { display: inline-flex; align-items: center; gap: 2px; }
+    .tray-tools .wf-head-tools { display: inline-flex; align-items: center; gap: 8px; }
+    .tray-tools .wf-layouts { display: inline-flex; align-items: center; margin-left: 0; }
     .tray-tools .an-btn { display: inline-flex; align-items: center; padding: 2px 4px; }
     .tray-tools .an-btn svg { width: 12px; height: 12px; }
     .tray-rail-sep { width: 20px; height: 1px; margin: 2px 0; background: var(--bg-3); }

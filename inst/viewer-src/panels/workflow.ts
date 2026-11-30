@@ -33,16 +33,18 @@
 // one), an overridden one the control, the node faded on a line under it
 // ("use"). The strip at the top lists the nodes; "+ value" adds one.
 //
-// Three layouts of the same workflow (store `workflowLayout`): `full`, each
-// step in full; `compact`, a line each (kind glyph, label, method, the values
-// it takes), opened in place; `symbols`, a glyph each on the spine in a narrow
-// tray (panels/drawer.ts), coloured by status, which a click opens as a line.
-// Order, status and what a step takes read the same in all three, and all
-// three take dragged steps. The expand button opens the workflow editor
-// (panels/workflow-editor.ts), a module: its view alone in the data area and
-// the library in the tray, one page whose headers the tray's rail lists
-// (createLibPage()); the Analysis tray then shows the glyphs, as its outline,
-// and a glyph brings its step into view.
+// Three modes, switched by one set of buttons (modeButtons()): `tab`, the
+// workflow in the tray, in one of two layouts (store `workflowLayout`): `full`,
+// each step in full, or `compact`, a line each (kind glyph, label, method, the
+// values it takes), opened in place, switched in the tray's head; `rail`
+// (layout `symbols`), a glyph each on the spine in a narrow tray
+// (panels/drawer.ts), coloured by status, which a click opens as a line; and
+// `full`, the workflow editor (panels/workflow-editor.ts), a module: its view
+// alone in the data area and the library in the tray, one page whose headers
+// the tray's rail lists (createLibPage()); the Analysis tray then shows the
+// glyphs, as its outline, and a glyph brings its step into view. Order,
+// status and what a step takes read the same in all of them, and all take
+// dragged steps. The tab mode comes back in the layout it had.
 //
 // Steps dragged off the spine in the workflow editor are detached: R keeps
 // them in groups beside it (`loose`), with their values and wires, and runs,
@@ -137,11 +139,21 @@ const KIND_ICON: Record<string, string> = {
   decide: 'variable', filter: 'funnel', process: 'sliders-horizontal', reduce: 'chart-scatter',
   network: 'waypoints', cluster: 'shapes', analyze: 'microscope',
 };
+// The tab mode's layouts
 const LAYOUTS: [WorkflowLayout, string, string][] = [
   ['full', 'rows-3', 'the steps in full'],
   ['compact', 'list', 'a line per step'],
-  ['symbols', 'panel-left-close', 'a glyph per step, in a narrow tray'],
 ];
+type Mode = 'rail' | 'tab' | 'full';
+const MODES: [Mode, string, string][] = [
+  ['rail', 'panel-left-close', 'a glyph per step, in a narrow tray'],
+  ['tab', 'panel-left-open', 'the steps in the tray'],
+  ['full', 'maximize-2', 'the workflow editor'],
+];
+// The tab mode's layout, kept while another mode is shown
+let tabLayout: WorkflowLayout = store.getState().workflowLayout === 'compact' ? 'compact' : 'full';
+store.subscribe(s => s.workflowLayout, l => { if (l !== 'symbols') tabLayout = l; });
+export const lastTabLayout = (): WorkflowLayout => tabLayout;
 const KIND_LABEL: Record<string, string> = {
   expression: 'expression values', pca: 'a PCA', umap: 'a UMAP', nn_network: 'a nearest network',
   spatial_network: 'a spatial network', spatial_locs: 'spatial locations',
@@ -944,12 +956,32 @@ export function libButton(text: boolean): HTMLButtonElement {
   b.addEventListener('click', () => { libOpen ? closeLibrary() : openLibrary(); refresh(); });
   return b;
 }
-// For the tray's head (drawer.ts setTools()): the layouts, then the editor,
-// as the narrow tray has the editor at its top
+// For the tray's head (drawer.ts setTools()): the tab's layouts, then the
+// modes, as the narrow tray has the modes at its top
 export function layoutTools(): HTMLElement {
   const box = el('span', 'wf-head-tools');
-  box.append(layoutSwitch(), expandButton());
+  box.append(layoutSwitch(), modeButtons());
   createIcons({ icons, root: box });
+  return box;
+}
+const modeNow = (): Mode => spaceOpen() ? 'full' : store.getState().workflowLayout === 'symbols' ? 'rail' : 'tab';
+function setMode(m: Mode): void {
+  if (m === 'full') { enterEditor(); return; }
+  if (spaceOpen()) setModule(null);
+  actions.setWorkflowLayout(m === 'rail' ? 'symbols' : tabLayout);
+}
+// The modes, the one shown marked
+function modeButtons(): HTMLElement {
+  const box = el('span', 'wf-layouts wf-modes-sw');
+  const now = modeNow();
+  for (const [m, ic, title] of MODES) {
+    const b = el('button', 'an-btn' + (m === now ? ' active' : '') + (m === 'full' ? ' wf-expand' : '')) as HTMLButtonElement;
+    b.dataset.wfmode = m;
+    b.title = title;
+    b.append(icon(ic));
+    b.addEventListener('click', () => { if (m !== modeNow()) setMode(m); });
+    box.append(b);
+  }
   return box;
 }
 function layoutSwitch(): HTMLElement {
@@ -997,13 +1029,6 @@ function enterEditor(): void {
   if (spaceOpen()) { renderWorkflow(); return; }
   try { setModule('workflow'); } catch (e) { reportError(e, 'workflow editor'); }
 }
-function expandButton(): HTMLButtonElement {
-  const b = el('button', 'an-btn wf-expand') as HTMLButtonElement;
-  b.title = 'open the workflow editor';
-  b.append(icon('maximize-2'));
-  b.addEventListener('click', enterEditor);
-  return b;
-}
 
 export const openWorkflow = (): void => { if (!opened && isConnected()) { opened = true; sendToR('workflow_open', {}); } };
 
@@ -1030,28 +1055,13 @@ export function workflowView(h: WorkflowHelpers): HTMLElement {
   return root;
 }
 
-// The narrow tray: back to lines (or, with the space open, close it), run,
-// stop, the library, then the glyphs
+// The narrow tray: the modes, run, stop, the library, then the glyphs
 function symbolView(): HTMLElement {
   const root = el('div', 'wf-root wf-symbols');
   anchor = root;
   openWorkflow();
   const tools = el('div', 'wf-sym-tools');
-  if (spaceOpen()) {
-    const shut = el('button', 'an-btn wf-unexpand') as HTMLButtonElement;
-    shut.title = 'leave the workflow editor';
-    shut.append(icon('minimize-2'));
-    shut.addEventListener('click', () => setModule(null));
-    tools.append(shut);
-  } else {
-    const wide = el('button', 'an-btn') as HTMLButtonElement;
-    wide.title = 'show the steps as lines';
-    wide.dataset.layout = 'compact';
-    wide.append(icon('panel-left-open'));
-    wide.addEventListener('click', () => actions.setWorkflowLayout('compact'));
-    tools.append(wide, expandButton());
-  }
-  tools.append(runAllButton(false), stopButton());
+  tools.append(modeButtons(), runAllButton(false), stopButton());
   // With the space open the library is beside it
   if (!spaceOpen()) tools.append(libButton(false));
   root.append(tools);

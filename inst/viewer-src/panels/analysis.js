@@ -16,7 +16,7 @@ import {
   tableRows, draftParams, paramShown, controlsOthers, progressText, progressFraction,
 } from './analysis-model.ts';
 import { categoryPalette } from '../render/colors.ts';
-import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging, layoutTools } from './workflow.ts';
+import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging, layoutTools, lastTabLayout } from './workflow.ts';
 import { spaceOpen } from './workflow-editor.ts';
 
 const model = emptyModel();
@@ -854,7 +854,7 @@ export function createAnalysisPanel(body, ctx) {
     // The drawer's edge dragged past its narrowest, or a strip dragged out
     narrow(on) {
       if (mode !== 'workflow' || spaceOpen()) return false;
-      actions.setWorkflowLayout(on ? 'symbols' : 'compact');
+      actions.setWorkflowLayout(on ? 'symbols' : lastTabLayout());
       return true;
     },
   };

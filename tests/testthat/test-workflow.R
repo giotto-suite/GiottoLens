@@ -673,7 +673,7 @@ test_that("a value node is wired by dragging in the space, and overridden on the
     expect_true(pump_until(function() identical(ch$nodes()$name, "value_1"), 10))
     ch$rename_node("value_1", "pcs")
 
-    br$js("document.querySelector('.drawer-head .wf-expand').click()")
+    br$js("document.querySelector('.drawer-head [data-wfmode=full]').click()")
     sp <- "[data-panel=workflow] .wf-space"
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-vnode[data-node=pcs] .wf-port-out')", sp), 30))
     # Open UMAP's settings so its ports show
@@ -740,7 +740,7 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
     expect_true(all(ch$steps()$status == "done"))
     mv <- ch$views()$id[ch$views()$step == "markers"]
 
-    br$js("document.querySelector('.drawer-head .wf-expand').click()")
+    br$js("document.querySelector('.drawer-head [data-wfmode=full]').click()")
     sp <- "[data-panel=workflow] .wf-space"
     view <- sprintf("%s .wf-view[data-view=%s]", sp, mv)
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-view').length === 2", sp), 30))
@@ -914,6 +914,13 @@ test_that("the steps show as lines, or as glyphs in a narrow tray its edge is dr
     expect_true(browser_wait(br,
         "!!document.querySelector('.wf-line.wf-open[data-step=umap] .an-step-body') && !document.getElementById('drawer').classList.contains('narrow')", 30))
     expect_identical(br$js("document.getElementById('drawer').getBoundingClientRect().width"), 360L)
+    # The modes, one set of buttons: the rail, then the tab in the layout it had
+    br$js("document.querySelector('.drawer-head [data-wfmode=rail]').click()")
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().workflowLayout === 'symbols'", 30))
+    expect_true(browser_wait(br, "document.querySelector('.wf-sym-tools [data-wfmode=rail]')?.classList.contains('active')", 30))
+    br$js("document.querySelector('.wf-sym-tools [data-wfmode=tab]').click()")
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().workflowLayout === 'compact'", 30))
+    expect_true(browser_wait(br, "document.querySelector('.drawer-head [data-wfmode=tab]')?.classList.contains('active')", 30))
     expect_length(br$errors(), 0L)
 })
 
@@ -936,7 +943,7 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     # Analysis tray shows the glyphs
     sizes <- "JSON.stringify([...document.querySelectorAll('#dock .dv-groupview')].map(g => [Math.round(g.getBoundingClientRect().width), Math.round(g.getBoundingClientRect().height)]))"
     before <- br$js(sizes)
-    br$js("document.querySelector('.drawer-head .wf-expand').click()")
+    br$js("document.querySelector('.drawer-head [data-wfmode=full]').click()")
     sp <- "[data-panel=workflow] .wf-space"
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-step').length === 2", sp), 30))
     expect_true(browser_wait(br, "(() => { const g = document.querySelector('#dock .lens-module-view');
@@ -1029,7 +1036,8 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     # Left, the panes and the tray are as they were; entered again (from R
     # too), it opens where it was
     k <- cam()$k
-    br$js(sprintf("document.querySelector('%s .wf-space-close').click()", sp))
+    # Left by the tray's tab mode (the right rail's module button leaves it too)
+    br$js("document.querySelector('.wf-sym-tools [data-wfmode=tab]').click()")
     expect_true(browser_wait(br, "!document.querySelector('[data-panel=workflow]') && !document.getElementById('drawer').classList.contains('narrow')"))
     expect_null(br$js("window.__giottolens.store.getState().module"))
     expect_false("workflow" %in% v$panels()$id)

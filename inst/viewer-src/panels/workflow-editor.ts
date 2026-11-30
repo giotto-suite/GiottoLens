@@ -53,7 +53,6 @@ import type { WorkflowSpace } from '../core/store.ts';
 import { sendToR, isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
 import type { PanelCtx, PanelHandle } from './dock.ts';
-import { setModule } from './modules.ts';
 import {
   workflowModel, workflowHelpers, workflowDragging, dragKind, stepEl, spine, inputsEl, runAllButton,
   stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
@@ -130,6 +129,8 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   host.addEventListener('pointermove', e => { pointer = [e.clientX, e.clientY]; });
   // Before the page's own keys (ui/input.js: Delete removes an annotation)
   window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', onKeyUp, true);
+  window.addEventListener('blur', letSpaceGo);
   for (const t of ['copy', 'cut', 'paste']) document.addEventListener(t, onClipboard as EventListener);
   document.addEventListener('dragend', unmark);
   const saved = store.getState().workflowSpace;
@@ -149,6 +150,9 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
     destroy() {
       save(true);
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', letSpaceGo);
+      spaceHeld = false;
       for (const t of ['copy', 'cut', 'paste']) document.removeEventListener(t, onClipboard as EventListener);
       document.removeEventListener('dragend', unmark);
       lit = null;
@@ -282,9 +286,7 @@ function renderBar(): void {
       save();
       renderBar();
       createIcons({ icons, root: host! });
-    }, 'wf-space-hide' + (cam.hide ? ' active' : '')),
-    btn('log-out', 'leave the workflow editor: the tray and the panes as they were', () => setModule(null),
-      'wf-space-close'));
+    }, 'wf-space-hide' + (cam.hide ? ' active' : '')));
 }
 
 function place(): void {
@@ -338,33 +340,51 @@ function fit(): void {
 // A drag on the background pans, as does the middle button anywhere; with the
 // select tool, or Shift, it draws a marquee. A click on the background clears
 // the selection
+// The background pans (the middle button anywhere); with the select tool, or
+// Shift, a drag on it is a marquee. While Space is held a drag anywhere pans,
+// over steps and nodes too, whatever the tool
+let spaceHeld = false;
 function bindPan(h: HTMLElement): void {
+  h.addEventListener('pointerdown', e => {
+    if (!spaceHeld || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pan(h, e);
+  }, true);
   h.addEventListener('pointerdown', e => {
     const t = e.target as HTMLElement;
     if (!(e.button === 1 || (e.button === 0 && (t === host || t === world)))) return;
     e.preventDefault();
     if (e.button === 0 && (cam.tool === 'select' || e.shiftKey)) { marquee(e); return; }
-    h.setPointerCapture(e.pointerId);
-    h.classList.add('wf-panning');
-    const x0 = e.clientX - cam.x;
-    const y0 = e.clientY - cam.y;
-    let moved = false;
-    const move = (m: PointerEvent) => {
-      moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 3;
-      cam.x = m.clientX - x0; cam.y = m.clientY - y0; place();
-    };
-    const up = () => {
-      if (!moved && e.button === 0 && !e.shiftKey) setSelection([]);
-      h.classList.remove('wf-panning');
-      h.removeEventListener('pointermove', move);
-      h.removeEventListener('pointerup', up);
-      h.removeEventListener('pointercancel', up);
-      save();
-    };
-    h.addEventListener('pointermove', move);
-    h.addEventListener('pointerup', up);
-    h.addEventListener('pointercancel', up);
+    pan(h, e);
   });
+}
+function holdSpace(on: boolean): void {
+  if (spaceHeld === on) return;
+  spaceHeld = on;
+  host?.classList.toggle('wf-space-held', on);
+}
+function pan(h: HTMLElement, e: PointerEvent): void {
+  h.setPointerCapture(e.pointerId);
+  h.classList.add('wf-panning');
+  const x0 = e.clientX - cam.x;
+  const y0 = e.clientY - cam.y;
+  let moved = false;
+  const move = (m: PointerEvent) => {
+    moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 3;
+    cam.x = m.clientX - x0; cam.y = m.clientY - y0; place();
+  };
+  const up = () => {
+    if (!moved && e.button === 0 && !e.shiftKey && !spaceHeld) setSelection([]);
+    h.classList.remove('wf-panning');
+    h.removeEventListener('pointermove', move);
+    h.removeEventListener('pointerup', up);
+    h.removeEventListener('pointercancel', up);
+    save();
+  };
+  h.addEventListener('pointermove', move);
+  h.addEventListener('pointerup', up);
+  h.addEventListener('pointercancel', up);
 }
 
 // The wheel pans, with Ctrl or Cmd (a trackpad's pinch) it zooms at the
@@ -710,6 +730,13 @@ function onSelectClick(e: MouseEvent): void {
 
 function onKey(e: KeyboardEvent): void {
   if (!host?.isConnected || !host.offsetParent || typing(document.activeElement)) return;
+  // Space held: pan, until it is let go
+  if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    e.stopPropagation();
+    holdSpace(true);
+    return;
+  }
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
   const done = () => { e.preventDefault(); e.stopPropagation(); };
@@ -728,6 +755,11 @@ function onKey(e: KeyboardEvent): void {
     pasteAt();
   }
 }
+
+function onKeyUp(e: KeyboardEvent): void {
+  if (e.code === 'Space') letSpaceGo();
+}
+const letSpaceGo = () => holdSpace(false);
 
 // Copy, cut and paste as clipboard events: what an IDE's viewer pane sends
 // for its menu's shortcuts
