@@ -258,6 +258,13 @@ function paramRow(step, p, send) {
     row.append(p.type === 'range' ? rangeBox(step, p, send) : numberBox(step, p, send));
     return row;
   }
+  // Labels come from a labels node wired in; the step's own value has none
+  if (p.type === 'labels') {
+    let n = 0;
+    try { n = p.value ? Object.keys(JSON.parse(p.value)).length : 0; } catch (_) { /* none */ }
+    row.append(el('span', 'an-summary', n ? `${n} labelled` : 'wire a labels node'));
+    return row;
+  }
   if (p.type === 'text') {
     const box = el('input', 'an-sel an-text');
     box.type = 'text'; box.spellcheck = false; box.value = p.value ?? '';

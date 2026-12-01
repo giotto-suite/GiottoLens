@@ -79,7 +79,13 @@ interface Param {
   [k: string]: unknown;
 }
 // A value node: `type` and `value` (as code) wait for its first wire
-export interface ValueNode { name: string; type?: string | null; value?: string | null }
+// A labels node (type 'labels') also has the result it takes its groups from,
+// its labels by group, and the groups with their first genes
+export interface ValueNode {
+  name: string; type?: string | null; value?: string | null;
+  from?: { step: string; result: string } | null; labels?: Record<string, string>;
+  groups?: { group: string; feats: string[] }[];
+}
 export interface Wire { node: string; step: string; param: string; override: boolean }
 interface LibStep {
   id: string; label: string; kind: string; fun: string; brief: string;
@@ -127,7 +133,7 @@ interface WorkflowState {
 // `move`: steps `ids` (from the spine or detached groups) by the step `id` grabbed
 export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string }
   | { kind: 'move'; id: string; ids: string[] }
-  | { kind: 'op'; op: string } | { kind: 'opmove'; step: string; op: string } | { kind: 'node' }
+  | { kind: 'op'; op: string } | { kind: 'opmove'; step: string; op: string } | { kind: 'node'; type?: 'labels' }
   | { kind: 'view'; view: ViewKind };
 
 // What analysis.js lends the view: its parameter rows and result tables
@@ -253,6 +259,8 @@ export function gapProblem(at: number): string | null {
   return null;
 }
 export const dragKind = (): string | null => dragging?.kind ?? null;
+// The type of the value node dragged from the library ('labels'), or null
+export const draggedNodeType = (): string | null => dragging?.kind === 'node' ? dragging.type ?? null : null;
 // The view kind dragged from the library, or null
 export const draggedView = (): ViewKind | null => dragging?.kind === 'view' ? dragging.view : null;
 // Whether result `result` of step `step` can be drawn as `kind`: by its
@@ -264,11 +272,11 @@ export function viewFits(step: string, result: string, kind: ViewKind): boolean 
   return !t || fitKinds(t).includes(kind);
 }
 // A name for a new value node: value_1, value_2, ...
-export function nextNodeName(): string {
+export function nextNodeName(base = 'value'): string {
   const taken = new Set((wf?.nodes ?? []).map(n => n.name));
   let i = taken.size + 1;
-  while (taken.has(`value_${i}`)) i++;
-  return `value_${i}`;
+  while (taken.has(`${base}_${i}`)) i++;
+  return `${base}_${i}`;
 }
 // What the step dragged would lack in gap `at`
 function lacksAt(at: number): Need[] {
@@ -1295,6 +1303,16 @@ function librarySections(keepEmpty = false): Section[] {
       { kind: 'node' }, () => sendToR('workflow_node_add', { name: nextNodeName() }), [],
       'add a value node');
     it.dataset.node = 'value';
+    values.push(it);
+  }
+  if (match('labels', 'cell types', 'annotate', 'node')) {
+    const it = libItem('Labels', 'A label per group of a result with groups, such as the clusters ' +
+      'of Markers, with each group\'s first genes beside it. Wire a result into its left port and ' +
+      'its output into Cell types, which writes the labels as a column.',
+      { kind: 'node', type: 'labels' },
+      () => sendToR('workflow_node_add', { name: nextNodeName('labels'), type: 'labels' }), [],
+      'add a labels node');
+    it.dataset.node = 'labels';
     values.push(it);
   }
   out.push({ id: 'values', title: 'values', ic: 'variable', items: values });

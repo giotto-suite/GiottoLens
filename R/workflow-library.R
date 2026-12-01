@@ -237,6 +237,38 @@
         list(meta = meta, summary = sprintf("%d clusters", length(lv)))
     })
 
+# Names the groups of a column from a labels node wired in, which takes its
+# groups from a result (Markers: one row per cluster with its first genes)
+.steplib_cell_types <- function() .step("cell_types", "Cell types", kind = "cluster",
+    fun = "annotateGiotto",
+    brief = "Names the groups of a column, such as clusters, with labels typed in a labels node.",
+    params = list(
+        .item_param("cluster_column", "groups", "cell_group"),
+        .labels_param("labels", "labels"),
+        .name_param("cell_type")),
+    reads = function(p) list(),
+    prepare = function(p) {
+        if (!nzchar(p$name %||% "")) p$name <- "cell_type"
+        p
+    },
+    check = function(p) if (!length(p$labels)) "wire a labels node into labels",
+    chunk = quote(
+        g <- Giotto::annotateGiotto(g, annotation_vector = .(labels),
+            cluster_column = .(cluster_column$name), name = .(name))),
+    writes = function(p) list(.item("cell_group", p$name)),
+    report = function(g, vars, p, before) {
+        cm <- as.data.frame(GiottoClass::pDataDT(g))
+        v <- as.character(cm[[p$name]])
+        lv <- unique(unname(p$labels))
+        lv <- c(lv, setdiff(sort(unique(v[!is.na(v)])), lv))
+        meta <- data.frame(cell_ID = as.character(cm$cell_ID))
+        meta[[p$name]] <- factor(v, levels = lv)
+        n_na <- sum(is.na(v))
+        list(meta = meta, summary = sprintf("%d cell types over %d groups%s",
+            length(unique(v[!is.na(v)])), length(p$labels),
+            if (n_na) sprintf("; %d cells in groups not labelled", n_na) else ""))
+    })
+
 .steplib_spatial_network <- function() .step("spatial_network", "Spatial network",
     kind = "network", fun = "createSpatialNetwork",
     brief = "Links each cell to its spatial neighbors.",
@@ -739,11 +771,14 @@
     steps = c(list(list(step = "filter"), list(step = "process", operations = list(
             list(op = "normalize", params = list(method = "library")),
             list(op = "normalize", params = list(method = "log"))))),
-        lapply(c("hvf", "pca", "nn_network", "cluster", "markers", "umap"),
+        lapply(c("hvf", "pca", "nn_network", "cluster", "markers", "umap", "cell_types"),
             function(k) list(step = k))),
-    # The PCs the network and UMAP use, set once for both
+    # The PCs the network and UMAP use, set once for both; the clusters'
+    # labels, by their markers
     nodes = list(list(name = "pcs", wires = list(c("nn_network", "dimensions_to_use"),
-        c("umap", "dimensions_to_use")))))
+        c("umap", "dimensions_to_use"))),
+        list(name = "labels", type = "labels", from = c("markers", "markers"),
+            wires = list(c("cell_types", "labels")))))
 
 .template_interactions <- function() list(id = "interactions", label = "Spatial interactions",
     brief = "Which groups of cells are neighbors more or less often than by chance.",

@@ -253,6 +253,16 @@ Slices:
    column (markers, each group vs rest): one row per group with a typed label, a suggestion from a marker list (as the old Automatic
    types gave) and the top genes inline; labels out to a step that writes `cell_type`
    (`annotateGiotto()`), as the Preprocessing tab's labels block and Cell types step did.
+   - **Done, part 1 (2026-12-01):** a value node of type `labels` rather than a view with an
+     output: value nodes already have output ports, wires, keys and the `# Values` code, so
+     what is new is its input (`label_from(name, id, result)`, a result with a `group` role)
+     and the page drawing it as rows (group, label, first 5 genes). A group left unlabelled
+     keeps its own name (`node_out()`). The Cell types step (`annotateGiotto()`, kind cluster)
+     takes it through a `labels` parameter; Preprocessing ends with it, a labels node fed by
+     Markers. Messages `workflow_label`, `workflow_label_from`; protocol 16. Decision nodes
+     (phase 4) can be value nodes with an input the same way. Not yet: suggestions from a
+     marker list (an Automatic types step, PAGE or hypergeometric, whose result the labels
+     node reads as a second input), and carrying labels over when clusters change.
 5. **Rename the old tab "analyses"**, then retire it once the templates cover it.
 
 Status (2026-11-25; committed in 6d6d101 and d231eeb):
@@ -325,7 +335,7 @@ Status (2026-11-25; committed in 6d6d101 and d231eeb):
   the nearest network's and UMAP's `dimensions_to_use` (another template's takes `pcs_2`).
 - Not yet: docking a view as a panel (open question above), a `group` click, a second Markers
   table (expression by group) for dot plots and the labels node.
-- Next: slice 4 (the labels node), or docking.
+- Next: slice 4 part 2 (suggestions from a marker list), or docking.
 
 ## Detached steps, selection, copy and paste (2026-11-25, uncommitted)
 

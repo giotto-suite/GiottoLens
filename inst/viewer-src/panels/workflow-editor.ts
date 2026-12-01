@@ -54,7 +54,7 @@ import { sendToR, isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
 import type { PanelCtx, PanelHandle } from './dock.ts';
 import {
-  workflowModel, workflowHelpers, workflowDragging, dragKind, stepEl, spine, inputsEl, runAllButton,
+  workflowModel, workflowHelpers, workflowDragging, dragKind, draggedNodeType, stepEl, spine, inputsEl, runAllButton,
   stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
   anyStep, draggedView, viewFits,
 } from './workflow.ts';
@@ -481,10 +481,11 @@ function bindDrop(h: HTMLElement): void {
     }
     if (dragKind() === 'node') {
       e.preventDefault();
-      const name = nextNodeName();
+      const type = draggedNodeType();
+      const name = nextNodeName(type ?? 'value');
       cam.nodes = { ...cam.nodes, [name]: toWorld(e.clientX, e.clientY) };
       save(true);
-      sendToR('workflow_node_add', { name });
+      sendToR('workflow_node_add', type ? { name, type } : { name });
       return;
     }
     if (target) {
@@ -881,9 +882,27 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
     if (cam.nodes) { delete cam.nodes[n.name]; save(true); }
     sendToR('workflow_node_remove', { name: n.name });
   });
-  const ic = icon('variable');
+  const labels = n.type === 'labels';
+  if (labels) box.classList.add('wf-vnode-labels');
+  const ic = icon(labels ? 'tags' : 'variable');
   hd.append(ic, name, el('span', 'wf-vnode-type', n.type ?? 'no type yet'), rm);
   bindFloatMove(hd, `n:${n.name}`);
+  const ws = (workflowModel()?.wires ?? []).filter(w => w.node === n.name);
+  const over = ws.filter(w => w.override).length;
+  const uses = el('div', 'wf-vnode-uses', !ws.length ? 'not wired' :
+    `${ws.length - over} used` + (over ? `, ${over} overridden` : ''));
+  const out = el('span', 'wf-port wf-port-out');
+  out.dataset.node = n.name;
+  out.title = 'drag to a parameter\'s port to wire this value into it';
+  if (labels) {
+    // Its groups come in on the left, from a result with a group column
+    const inp = el('span', 'wf-port wf-port-in wf-port-groups' + (n.from ? ' wf-port-used' : ''));
+    inp.dataset.node = n.name;
+    inp.title = n.from ? `groups from ${n.from.step} (${n.from.result}); drag off to unwire`
+      : 'drag a result with groups here (Markers, each group vs rest)';
+    box.append(hd, labelsBody(n), uses, inp, out);
+    return box;
+  }
   const input = el('input', 'an-sel wf-vnode-value') as HTMLInputElement;
   input.type = 'text';
   input.spellcheck = false;
@@ -896,14 +915,38 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
   };
   input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); });
   input.addEventListener('change', commit);
-  const ws = (workflowModel()?.wires ?? []).filter(w => w.node === n.name);
-  const over = ws.filter(w => w.override).length;
-  const uses = el('div', 'wf-vnode-uses', !ws.length ? 'not wired' :
-    `${ws.length - over} used` + (over ? `, ${over} overridden` : ''));
-  const out = el('span', 'wf-port wf-port-out');
-  out.dataset.node = n.name;
-  out.title = 'drag to a parameter\'s port to wire this value into it';
   box.append(hd, input, uses, out);
+  return box;
+}
+
+// A labels node's rows: the group, its label (the group's own name until one
+// is typed) and the group's first genes
+function labelsBody(n: ValueNode): HTMLElement {
+  const box = el('div', 'wf-labels');
+  const groups = n.groups ?? [];
+  if (!groups.length) {
+    box.append(el('div', 'panel-note wf-labels-none', n.from
+      ? 'its groups show once that step has run' : 'drag a result with groups onto its left port'));
+    return box;
+  }
+  for (const g of groups) {
+    const row = el('div', 'wf-lrow');
+    row.dataset.group = g.group;
+    const inp = el('input', 'an-sel wf-linput') as HTMLInputElement;
+    inp.type = 'text';
+    inp.spellcheck = false;
+    inp.placeholder = g.group;
+    inp.value = n.labels?.[g.group] ?? '';
+    inp.disabled = !isConnected();
+    inp.title = `label for group ${g.group}; empty, it keeps its own name`;
+    inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); });
+    inp.addEventListener('change', () =>
+      sendToR('workflow_label', { name: n.name, group: g.group, label: inp.value.trim() }));
+    const feats = el('span', 'wf-lfeats', g.feats.join(' '));
+    feats.title = g.feats.join(', ');
+    row.append(el('span', 'wf-lgroup', g.group), inp, feats);
+    box.append(row);
+  }
   return box;
 }
 
@@ -1024,8 +1067,20 @@ function drawWires(): void {
     p.dataset.view = v.id;
     svg.append(p);
   }
+  // From a step's result to the labels nodes taking their groups from it
+  for (const n of workflowModel()?.nodes ?? []) {
+    if (!n.from) continue;
+    const a = anchor(resPort(n.from.step, n.from.result));
+    const b = anchor(groupsPort(n.name));
+    if (!a || !b) continue;
+    const p = pathEl(curve(a, b), 'wf-wire-path wf-wire-view' + (n.groups?.length ? '' : ' wf-wire-stale'));
+    p.dataset.labels = n.name;
+    svg.append(p);
+  }
   if (keep) svg.append(keep);
 }
+const groupsPort = (node: string) =>
+  world?.querySelector(`.wf-vnode[data-node="${CSS.escape(node)}"] .wf-port-groups`) ?? null;
 const resPort = (step: string, result: string) => world?.querySelector(
   `.wf-step[data-step="${CSS.escape(step)}"] .wf-port-res[data-result="${CSS.escape(result)}"]`) ?? null;
 
@@ -1038,6 +1093,12 @@ function onPortDown(e: PointerEvent): void {
     e.preventDefault();
     e.stopPropagation();
     resultDrag(port.dataset.step!, port.dataset.result!, e);
+    return;
+  }
+  if (port.classList.contains('wf-port-groups')) {
+    e.preventDefault();
+    e.stopPropagation();
+    groupsDrag(port.dataset.node!, e);
     return;
   }
   if (port.classList.contains('wf-port-in')) {
@@ -1367,22 +1428,43 @@ function dragWire(from: [number, number] | null, ends: HTMLElement[], box: strin
   window.addEventListener('pointercancel', cancel);
 }
 
-// From a step's result port: to a view it fits, wired in; onto the space, a
-// view of it there (its preset)
+// Whether result `result` of step `step` has a group column, which a labels
+// node takes its groups from
+function grouped(step: string, result: string): boolean {
+  return !!anyStep(step)?.outputs?.find(o => o.id === result)?.roles?.group?.length;
+}
+
+// From a step's result port: to a view it fits, or a labels node when it has
+// groups, wired in; onto the space, a view of it there (its preset)
 function resultDrag(step: string, result: string, e: PointerEvent): void {
-  const ins = [...world?.querySelectorAll<HTMLElement>('.wf-view .wf-port-in') ?? []];
+  const ins = [...world?.querySelectorAll<HTMLElement>('.wf-view .wf-port-in, .wf-vnode .wf-port-groups') ?? []];
   const ends = mark(ins, p => {
+    if (p.classList.contains('wf-port-groups')) return grouped(step, result);
     const v = viewOf(p.closest<HTMLElement>('.wf-view')!.dataset.view!);
     return !!v && viewFits(step, result, v.view as Kind);
   });
-  dragWire(anchor(resPort(step, result)), ends, '.wf-view', e,
-    p => sendToR('workflow_view_connect', { view: p.closest<HTMLElement>('.wf-view')!.dataset.view, id: step, result }),
+  dragWire(anchor(resPort(step, result)), ends, '.wf-view, .wf-vnode', e,
+    p => p.classList.contains('wf-port-groups')
+      ? sendToR('workflow_label_from', { name: p.dataset.node, id: step, result })
+      : sendToR('workflow_view_connect', { view: p.closest<HTMLElement>('.wf-view')!.dataset.view, id: step, result }),
     (over, x, y) => {
       if (over !== host && over !== world) return;
       pendingView = { step, result, at: toWorld(x, y - 10),
         known: new Set((workflowModel()?.views ?? []).map(v => v.id)) };
       sendToR('workflow_view_add', { id: step, result });
     });
+}
+
+// From a labels node's groups port: to a result with groups, wired in its
+// place; off, unwired
+function groupsDrag(name: string, e: PointerEvent): void {
+  const n = workflowModel()?.nodes?.find(x => x.name === name);
+  if (!n) return;
+  const ends = mark(resPorts(), p => grouped(p.dataset.step!, p.dataset.result!));
+  const lifted = n.from ? svg?.querySelector<SVGPathElement>(`path[data-labels="${CSS.escape(name)}"]`) ?? null : null;
+  dragWire(anchor(groupsPort(name)), ends, '.wf-step', e,
+    p => sendToR('workflow_label_from', { name, id: p.dataset.step, result: p.dataset.result }),
+    () => { if (n.from) sendToR('workflow_label_from', { name }); }, lifted);
 }
 
 // From a view's port: to a result it fits, wired in its place; off, unwired

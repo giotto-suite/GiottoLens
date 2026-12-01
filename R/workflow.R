@@ -194,7 +194,7 @@
 
 # The node types a parameter of type `type` takes a wire from (its port)
 .bindable <- function(type) switch(type %||% "", range = "range", number = "number",
-    text = "text", character())
+    text = "text", labels = "labels", character())
 
 # A node's value of type `type` from `value` (R value, or text from the page:
 # "1:12", "15")
@@ -323,6 +323,14 @@
 
 # A parameter naming an item of `kind`; empty takes the first of `prefer`
 # the object has, else the last made above the step
+# The types of value nodes; and how many genes a labels node shows a group by
+.node_types <- c("range", "number", "text", "labels")
+.label_feats <- 5L
+
+# A parameter taking labels by group, from a labels node wired into it
+.labels_param <- function(id, label) list(id = id, label = label, type = "labels",
+    choices = list(), default = "")
+
 .item_param <- function(id, label, kind, prefer = character()) {
     list(id = id, label = label, type = "item", kind = kind, prefer = prefer,
         choices = list(), default = "")
@@ -1003,7 +1011,9 @@
                 name <- nd$name
                 k <- 1L
                 while (name %in% names(private$value_nodes)) name <- paste0(nd$name, "_", k <- k + 1L)
-                self$add_node(name)
+                self$add_node(name, type = nd$type)
+                if (!is.null(nd$from)) self$label_from(name, ids[[match(nd$from[[1L]], steps)]],
+                    if (length(nd$from) > 1L) nd$from[[2L]])
                 for (w in nd$wires) self$connect(name, ids[[match(w[[1L]], steps)]], w[[2L]])
             }
             invisible(ids)
@@ -1232,8 +1242,9 @@
                 while ((name <- paste0("value_", n)) %in% names(private$value_nodes)) n <- n + 1L
             }
             private$check_node_name(name)
-            if (!is.null(type) && !type %in% c("range", "number", "text"))
-                stop("[LensWorkflow] `type` must be \"range\", \"number\" or \"text\"", call. = FALSE)
+            if (!is.null(type) && !type %in% .node_types)
+                stop("[LensWorkflow] `type` must be one of: ", paste(.node_types, collapse = ", "),
+                    call. = FALSE)
             if (!is.null(value) && is.null(type))
                 stop("[LensWorkflow] a value needs its `type`", call. = FALSE)
             private$value_nodes[[name]] <- list(name = name, type = type,
@@ -1263,6 +1274,47 @@
                 if (identical(private$wire_list[[i]]$node, name)) private$wire_list[[i]]$node <- to
             private$notify()
             invisible(self)
+        },
+
+        # Labels node `name` (a value node of type "labels") takes its groups
+        # from result `result` of step `id` (default: its first result with a
+        # group column): a label per group, the group's first genes beside it.
+        # A group left unlabelled keeps its own name. `id` NULL: from nothing.
+        label_from = function(name, id = NULL, result = NULL) {
+            nd <- private$node(name)
+            if (!identical(nd$type, "labels"))
+                stop("[LensWorkflow] node '", name, "' is a ", nd$type %||% "node with no type",
+                    ", not labels", call. = FALSE)
+            private$value_nodes[[name]]["from"] <- list(if (!is.null(id))
+                list(step = id, result = private$group_result(id, result)))
+            private$notify()
+            invisible(self)
+        },
+        # Label group `group` of labels node `name` ("" takes its label away)
+        set_label = function(name, group, label) {
+            nd <- private$node(name)
+            if (!identical(nd$type, "labels"))
+                stop("[LensWorkflow] node '", name, "' is not a labels node", call. = FALSE)
+            if (!is.character(group) || length(group) != 1L || is.na(group) || !nzchar(group))
+                stop("[LensWorkflow] `group` must be one group name", call. = FALSE)
+            v <- as.list(nd$value %||% character())
+            v[[group]] <- label %||% ""
+            private$value_nodes[[name]]$value <- private$node_value(name, "labels", v)
+            private$notify()
+            invisible(self)
+        },
+        # The groups of labels node `name`: group, label ("" for none), and its
+        # first genes
+        labels = function(name) {
+            nd <- private$node(name)
+            gs <- private$node_groups(nd)
+            lab <- nd$value %||% character()
+            data.frame(group = vapply(gs, `[[`, "", "group"),
+                label = vapply(gs, function(x) {
+                    l <- unname(lab[x$group])
+                    if (length(l) && !is.na(l)) l else ""
+                }, ""),
+                feats = vapply(gs, function(x) paste(x$feats, collapse = ", "), ""))
         },
 
         # Remove node `name` and its wires
@@ -1446,7 +1498,10 @@
             nms <- vapply(nd, `[[`, "", "name")
             data.frame(name = nms,
                 type = vapply(nd, function(x) x$type %||% "", ""),
-                value = vapply(nd, function(x) if (is.null(x$value)) "" else .value_text(x$value), ""),
+                value = vapply(nd, function(x) {
+                    v <- private$node_out(x)
+                    if (!length(v)) "" else .value_text(v)
+                }, ""),
                 used_by = by(nms, FALSE), overridden_by = by(nms, TRUE))
         },
 
@@ -1655,8 +1710,12 @@
                 inputs = lapply(private$inputs_of(pl), function(x)
                     c(x[c("kind", "name", "filled")], list(used_by = as.list(x$used_by)))),
                 disk = disk, library = lib(disk), templates = templates, ops = ops,
-                nodes = unname(lapply(private$value_nodes, function(nd) list(name = nd$name,
-                    type = nd$type, value = if (!is.null(nd$value)) .value_text(nd$value)))),
+                nodes = unname(lapply(private$value_nodes, function(nd) c(list(name = nd$name,
+                    type = nd$type, value = if (!is.null(nd$value)) .value_text(nd$value)),
+                    if (identical(nd$type, "labels")) list(from = nd$from,
+                        labels = as.list(nd$value %||% stats::setNames(character(), character())),
+                        groups = lapply(private$node_groups(nd), function(x)
+                            list(group = x$group, feats = as.list(x$feats))))))),
                 wires = lapply(private$wire_list, function(w) w[c("node", "step", "param", "override")]),
                 views = unname(lapply(private$view_list, function(v) c(list(id = v$id,
                     step = v$step, result = v$result, view = v$view), list(columns = if (length(v$columns)) v$columns
@@ -1679,7 +1738,8 @@
                 spine = unname(lapply(private$spine, inst)),
                 loose = unname(lapply(private$loose, function(i) c(inst(i), list(group = i$group)))),
                 nodes = unname(lapply(private$value_nodes, function(n)
-                    list(name = n$name, type = n$type, value = n$value))),
+                    list(name = n$name, type = n$type, value = if (identical(n$type, "labels"))
+                        as.list(n$value) else n$value, from = n$from))),
                 wires = private$wire_list,
                 views = unname(lapply(private$view_list, function(v) list(id = v$id, step = v$step,
                     result = v$result, view = v$view, columns = v$columns))),
@@ -1741,11 +1801,22 @@
             for (n in snap$nodes %||% list()) {
                 ok <- is.list(n) && !inherits(tryCatch(private$check_node_name(n$name),
                     error = function(e) e), "error") &&
-                    (is.null(n$type) || isTRUE(n$type %in% c("range", "number", "text")))
-                val <- if (ok && !is.null(n$type)) tryCatch(list(.node_value(n$type, unlist(n$value))),
+                    (is.null(n$type) || isTRUE(n$type %in% .node_types))
+                raw <- if (ok && !identical(n$type, "labels")) unlist(n$value) else n$value
+                val <- if (ok && !is.null(n$type)) tryCatch(list(.node_value(n$type, raw)),
                     error = function(e) NULL) else list(NULL)
                 if (!ok || is.null(val)) { lose(paste("value", if (one(n$name)) n$name else "")); next }
-                private$value_nodes[[n$name]] <- list(name = n$name, type = n$type, value = val[[1L]])
+                from <- NULL
+                if (identical(n$type, "labels") && is.list(n$from)) {
+                    f <- n$from
+                    res <- if (one(f$step) && f$step %in% c(names(spine), names(loose)))
+                        tryCatch(private$group_result(f$step, if (one(f$result)) f$result),
+                            error = function(e) NULL)
+                    if (is.null(res)) lose(paste("where", n$name, "takes its groups from"))
+                    else from <- list(step = f$step, result = res)
+                }
+                private$value_nodes[[n$name]] <- list(name = n$name, type = n$type, value = val[[1L]],
+                    from = from)
             }
             private$wire_list <- list()
             for (w in snap$wires %||% list()) {
@@ -1849,9 +1920,10 @@
         code = function() {
             pl <- private$plan()
             out <- sprintf("# g: the object of %s", private$root)
-            set <- Filter(function(nd) !is.null(nd$value), private$value_nodes)
-            if (length(set)) out <- c(out, "", "# Values", vapply(set, function(nd)
-                paste(nd$name, "<-", .value_text(nd$value)), ""))
+            outs <- lapply(private$value_nodes, private$node_out)
+            set <- Filter(function(v) length(v) > 0L, outs)
+            if (length(set)) out <- c(out, "", "# Values", vapply(names(set), function(n)
+                paste(n, "<-", .value_text(set[[n]])), ""))
             for (id in names(pl)) {
                 e <- pl[[id]]
                 lab <- private$lib[[e$step]]$label
@@ -1906,6 +1978,53 @@
         recent = character(),
         hashes = list(),         # table_files(): key hashes by key
         avail_end = list(),
+
+        # Result `result` of step `id` (default: its first with a group
+        # column), checked to have one
+        group_result = function(id, result = NULL) {
+            outs <- .step_results(private$lib[[private$get(id)$step]], private$get(id)$values)
+            grouped <- Filter(function(o) length(o$roles$group) > 0L, outs)
+            ids <- vapply(grouped, `[[`, "", "id")
+            if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no result with groups",
+                call. = FALSE)
+            result <- result %||% ids[[1L]]
+            if (!result %in% ids) stop("[LensWorkflow] step '", id, "' gives no result '", result,
+                "' with groups; results with groups: ", paste(ids, collapse = ", "), call. = FALSE)
+            result
+        },
+        # A labels node's groups, from the last result of the step it takes
+        # them from: list(group, feats (the first .label_feats genes of the
+        # group, in the table's order)), in group order
+        node_groups = function(nd) {
+            from <- nd$from
+            r <- if (!is.null(from)) private$results[[from$step]]
+            t <- r$res[[from$result]]
+            if (!is.data.frame(t)) return(list())
+            inst <- tryCatch(private$get(from$step), error = function(e) NULL)
+            if (is.null(inst)) return(list())
+            o <- Find(function(o) identical(o$id, from$result),
+                .step_results(private$lib[[inst$step]], inst$values))
+            gcol <- o$roles$group[1L]
+            fcol <- o$roles$feat[1L]
+            if (is.null(gcol) || !gcol %in% names(t)) return(list())
+            g <- as.character(t[[gcol]])
+            lv <- unique(g[!is.na(g)])
+            lv <- lv[.group_order(lv)]
+            lapply(lv, function(k) list(group = k, feats = if (!is.null(fcol) && fcol %in% names(t))
+                utils::head(as.character(t[[fcol]][!is.na(g) & g == k]), .label_feats) else character()))
+        },
+        # What a node gives the parameters wired from it: a labels node's
+        # labels over every group it has, a group without one by its own name
+        node_out = function(nd) {
+            if (!identical(nd$type, "labels")) return(nd$value)
+            gs <- vapply(private$node_groups(nd), `[[`, "", "group")
+            lab <- nd$value %||% character()
+            if (!length(gs)) return(lab)
+            out <- stats::setNames(gs, gs)
+            hit <- intersect(names(lab), gs)
+            out[hit] <- lab[hit]
+            out
+        },
 
         # Result `r`'s tables (`tabs`: their names, default the data frames it
         # holds) by file: workflow/<hash of its key>-<table>.parquet
@@ -2147,17 +2266,20 @@
                                !private$wire_list[[w]]$override) {
                         node <- private$wire_list[[w]]$node
                         nd <- private$value_nodes[[node]]
-                        bad <- if (is.null(nd$value)) sprintf("value '%s' has no value", node)
+                        val <- private$node_out(nd)
+                        bad <- if (identical(nd$type, "labels") && !length(val))
+                                sprintf("labels '%s' has no groups: take them from a result", node)
+                            else if (is.null(val)) sprintf("value '%s' has no value", node)
                             else if (!nd$type %in% .bindable(par$type))
                                 sprintf("value '%s' is a %s, not a %s", node, nd$type, par$type)
-                            else tryCatch({ .param_key(par, nd$value, private$info$disk); NULL },
+                            else tryCatch({ .param_key(par, val, private$info$disk); NULL },
                                 error = function(err) sprintf("value '%s' does not fit %s: %s",
                                     node, par$label, conditionMessage(err)))
                         if (!is.null(bad)) { why <- c(why, bad); next }
-                        reads[[length(reads) + 1L]] <- c(.variable(node, nd$type, nd$value),
-                            list(src = paste("value", .value_text(nd$value))))
+                        reads[[length(reads) + 1L]] <- c(.variable(node, nd$type, val),
+                            list(src = paste("value", .value_text(val))))
                         bound[[par$id]] <- list(var = node)
-                        p[par$id] <- list(.param_r(par, .param_key(par, nd$value, private$info$disk)))
+                        p[par$id] <- list(.param_r(par, .param_key(par, val, private$info$disk)))
                     } else p[par$id] <- list(.param_r(par, key))
                 }
                 why <- c(why, private$method_problem(step$methods, inst$values))

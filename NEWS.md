@@ -1,5 +1,12 @@
 # GiottoLens (development version)
 
+* Workflows label clusters as cell types: a labels node lists the groups of a result (the
+  clusters of Markers) with each group's first genes and a box for its label, and the new
+  Cell types step writes the labels as a column with `annotateGiotto()`. The Preprocessing
+  template ends with both. In the editor a result is wired into a labels node's left port; the
+  library offers labels nodes beside values. From R: `add_node(type = "labels")`,
+  `label_from()`, `set_label()` and `labels()` on the workflow.
+
 * A workflow is part of the viewer's work: `save()` keeps its steps, values, value nodes,
   wires and views, and each step's last result, and `open_save()` brings them back with the
   results shown. The objects the steps made are not saved: a step that needs one runs the
