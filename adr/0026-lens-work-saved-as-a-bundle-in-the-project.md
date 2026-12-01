@@ -53,6 +53,12 @@ save sets `keep = TRUE` on its snapshot (`snapshotMetadata()`).
   the values cannot drift from the key, and opening a bundle needs no job. Working metadata
   lives in the bundle, not the vault: no snapshot reaches it, so in the vault it would be
   pruned. Exporting a column into a giotto snapshot is a separate, explicit step.
+- a workflow (added 2026-12-01): its steps with their values, value nodes, wires and views
+  as JSON, and each step's last result with its key, the result's tables as parquet in
+  `workflow/`. The objects its steps made are not kept: opened again, a step whose key still
+  matches shows its result, and a step that needs an object makes it again by running the
+  steps above it. Every value read back goes through the checks a value set from R or the
+  page goes through, since values become the code steps run.
 
 Not stored: the stores, the cell table and the manifest (derived from the snapshot), the item
 cache, job progress, the access token and the URL. Rules that list cells by position apply

@@ -342,6 +342,90 @@ test_that("steps run as jobs in the viewer's daemon", {
         "spatial_network:rebased"))
 })
 
+test_that("a workflow is saved with its results, and opens with them; steps make the objects again", {
+    skip_on_cran()
+    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+        "needs Giotto with processData(ANY, list)")
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    ch <- lens_workflow_preprocess(v$workflow())
+    ch$set("cluster", resolution = 0.5)
+    ch$add_node("n_feats", 25, "number")
+    ch$add("hvf", group = "spare")
+    vw <- ch$views()$id[ch$views()$step == "markers"]
+    ch$set_view(vw, "bar")
+    expect_match(lens_priv(v)$unsaved_work(), "a workflow")
+    ch$run()
+    expect_true(all(ch$steps()$status == "done"))
+    code <- ch$code()
+    markers <- ch$result("markers")$markers
+    tag <- suppressMessages(v$save("wf"))
+    st <- jsonlite::fromJSON(file.path(td, "lens", tag, "state.json"), simplifyVector = FALSE)
+    expect_true(all(file.exists(file.path(td, "lens", tag, .bundle_files(st)))))
+    expect_true(any(grepl("^workflow/[0-9a-f]{16}-markers\\.parquet$", .bundle_files(st))))
+    v$close()
+
+    v2 <- suppressMessages(launch_lens(project = td, open = FALSE))
+    on.exit(suppressMessages(v2$close(discard = TRUE)), add = TRUE, after = FALSE)
+    suppressMessages(v2$open_save("wf"))
+    ch2 <- lens_priv(v2)$lens_workflow
+    expect_false(is.null(ch2))
+    # As it was, with its results, and nothing to save
+    expect_identical(ch2$steps()$id, ch$steps()$id)
+    expect_true(all(ch2$steps()$status == "done"))
+    expect_identical(ch2$code(), code)
+    expect_identical(ch2$detached(), ch$detached())
+    expect_identical(ch2$nodes()$name, ch$nodes()$name)
+    expect_identical(ch2$wires(), ch$wires())
+    expect_identical(ch2$views(), ch$views())
+    expect_equal(ch2$result("markers")$markers, markers, ignore_attr = TRUE)
+    expect_null(lens_priv(v2)$unsaved_work())
+    # A page that connects is sent it, its result tables included
+    skip_if_not_installed("websocket")
+    a <- ws_client(ws_url(v2), load = lens_priv(v2)$load_seq)
+    on.exit(a$ws$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() length(ws_msgs(a, "workflow_state")) > 0L))
+    sent <- ws_msgs(a, "workflow_state")[[1L]]$data
+    mk <- Find(function(x) identical(x$id, "markers"), sent$steps)
+    expect_identical(mk$status, "done")
+    expect_identical(mk$tables[[1L]]$id, "markers")
+    expect_length(sent$views, nrow(ch$views()))
+    # A change below: the worker holds nothing, so the steps above make the
+    # object again first
+    p2 <- get("private", ch2$.__enclos_env__)
+    n <- length(p2$runs)
+    ch2$set("umap", min_dist = 0.2)
+    ch2$run()
+    expect_true(all(ch2$steps()$status == "done"))
+    ran <- vapply(p2$runs[seq_along(p2$runs) > n], `[[`, "", "id")
+    expect_true(all(c("filter", "pca", "umap") %in% ran))
+})
+
+test_that("a saved workflow's values are checked as set() checks them", {
+    r <- lens_workflow_local()
+    ch <- lens_workflow_preprocess(r$ch)
+    ch$add_node("pcs_n", 1:8, "range")
+    snap <- jsonlite::fromJSON(.bundle_json(ch$snapshot()), simplifyVector = FALSE)
+    i <- match("pca", vapply(snap$spine, `[[`, "", "id"))
+    snap$spine[[i]]$values$ncp <- "system('touch x')"
+    j <- match("process", vapply(snap$spine, `[[`, "", "id"))
+    snap$spine[[j]]$values$param[[1L]]$op <- "nothing"
+    snap$spine[[length(snap$spine) + 1L]] <- list(id = "x;y", step = "pca", values = list())
+    snap$wires[[length(snap$wires) + 1L]] <- list(node = "pcs_n", step = "umap", param = "nope")
+    r2 <- lens_workflow_local()
+    left <- r2$ch$restore(snap, function(f) NULL)
+    expect_true(all(c("pca$ncp", "process$param", "a step", "a wire") %in% left))
+    d <- r2$ch$steps()
+    expect_identical(d$id, ch$steps()$id)
+    expect_false(grepl("system", r2$ch$code()))
+    expect_identical(r2$ch$nodes()$name, c("pcs", "pcs_n"))
+    expect_identical(r2$ch$restore(list(version = 2L), function(f) NULL),
+        "the workflow (saved by another version)")
+})
+
 test_that("the Steps view takes steps dragged in from the library and runs them", {
     skip_on_cran()
     fx <- lens_analysis_fixture()

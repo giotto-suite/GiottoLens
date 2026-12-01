@@ -1,5 +1,11 @@
 # GiottoLens (development version)
 
+* A workflow is part of the viewer's work: `save()` keeps its steps, values, value nodes,
+  wires and views, and each step's last result, and `open_save()` brings them back with the
+  results shown. The objects the steps made are not saved: a step that needs one runs the
+  steps above it again. Showing another object or closing warns about a workflow not saved,
+  as for other work.
+
 * Six more themes beside dark and light, in Preferences or with `set_theme()`: graphite
   (neutral greys), microscope (near black, with a black canvas), stone (warm greys), dim
   (lighter and softer), paper (warm off-white) and contrast (black on white with strong

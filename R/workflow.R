@@ -1663,6 +1663,143 @@
                         else stats::setNames(list(), character()))))))
         },
 
+        # Whether there is anything to keep: steps, value nodes or views
+        has_work = function() length(private$spine) + length(private$loose) +
+            length(private$value_nodes) + length(private$view_list) > 0L,
+
+        # What a Lens save keeps (state.json's `workflow`, adr/0026): the steps
+        # with their values, detached groups, value nodes, wires, views, and
+        # each step's last result with its key. A result's tables are named by
+        # file, `result_tables()` gives them to write; the objects the worker
+        # held are not kept, so a step that needs one runs the steps above it
+        # again.
+        snapshot = function() {
+            inst <- function(i) list(id = i$id, step = i$step, values = i$values)
+            list(version = 1L,
+                spine = unname(lapply(private$spine, inst)),
+                loose = unname(lapply(private$loose, function(i) c(inst(i), list(group = i$group)))),
+                nodes = unname(lapply(private$value_nodes, function(n)
+                    list(name = n$name, type = n$type, value = n$value))),
+                wires = private$wire_list,
+                views = unname(lapply(private$view_list, function(v) list(id = v$id, step = v$step,
+                    result = v$result, view = v$view, columns = v$columns))),
+                view_seq = private$view_seq,
+                results = lapply(private$results, function(r) list(key = r$key, secs = r$secs,
+                    fields = Filter(function(x) is.atomic(x) && length(x) == 1L, r$res),
+                    tables = private$table_files(r))))
+        },
+        # The results' tables as list(file, table), for snapshot()'s files
+        result_tables = function() unlist(unname(lapply(private$results, function(r) {
+            fs <- private$table_files(r)
+            lapply(names(fs), function(t) list(file = fs[[t]], table = r$res[[t]]))
+        })), recursive = FALSE),
+
+        # Rebuild what snapshot() gave, read back from a save. Others may write
+        # to the project, and values end up in the code steps run: each is
+        # checked as set() checks it, and what does not check out is left out.
+        # `read_table(file)` reads a result table, NULL when it cannot; a
+        # result missing one is left out (the step shows as not run). Returns
+        # what was left out, as text.
+        restore = function(snap, read_table) {
+            left <- character()
+            lose <- function(what) left <<- c(left, what)
+            one <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+            disk <- isTRUE(private$info$disk)
+            if (!is.list(snap) || !identical(as.integer(snap$version), 1L))
+                return("the workflow (saved by another version)")
+            inst <- function(s) {
+                if (!is.list(s) || !one(s$id) || !grepl("^[A-Za-z][A-Za-z0-9_]*$", s$id) ||
+                        !one(s$step) || is.null(private$lib[[s$step]])) {
+                    lose("a step")
+                    return(NULL)
+                }
+                step <- private$lib[[s$step]]
+                vals <- .step_defaults(step, disk, private$info)
+                for (par in step$params) {
+                    v <- if (is.list(s$values)) s$values[[par$id]]
+                    if (is.null(v)) next
+                    key <- tryCatch(private$checked_value(par, v, disk), error = function(e) NULL)
+                    if (is.null(key)) lose(paste0(s$id, "$", par$id)) else vals[par$id] <- list(key)
+                }
+                list(id = s$id, step = s$step, values = vals)
+            }
+            spine <- list()
+            loose <- list()
+            for (s in snap$spine %||% list()) {
+                i <- inst(s)
+                if (!is.null(i) && !i$id %in% names(spine)) spine[[i$id]] <- i
+            }
+            for (s in snap$loose %||% list()) {
+                i <- inst(s)
+                if (is.null(i) || i$id %in% c(names(spine), names(loose))) next
+                if (!one(s$group)) { lose(i$id); next }
+                loose[[i$id]] <- c(i, list(group = s$group))
+            }
+            private$spine <- spine
+            private$loose <- loose
+            private$value_nodes <- list()
+            for (n in snap$nodes %||% list()) {
+                ok <- is.list(n) && !inherits(tryCatch(private$check_node_name(n$name),
+                    error = function(e) e), "error") &&
+                    (is.null(n$type) || isTRUE(n$type %in% c("range", "number", "text")))
+                val <- if (ok && !is.null(n$type)) tryCatch(list(.node_value(n$type, unlist(n$value))),
+                    error = function(e) NULL) else list(NULL)
+                if (!ok || is.null(val)) { lose(paste("value", if (one(n$name)) n$name else "")); next }
+                private$value_nodes[[n$name]] <- list(name = n$name, type = n$type, value = val[[1L]])
+            }
+            private$wire_list <- list()
+            for (w in snap$wires %||% list()) {
+                nd <- if (is.list(w) && one(w$node)) private$value_nodes[[w$node]]
+                par <- if (!is.null(nd) && one(w$step) && w$step %in% c(names(spine), names(loose)) &&
+                    one(w$param)) tryCatch(private$port(w$step, w$param), error = function(e) NULL)
+                if (is.null(par) || (!is.null(nd$type) && !nd$type %in% .bindable(par$type)) ||
+                        !is.na(private$wire_at(w$step, w$param))) { lose("a wire"); next }
+                private$wire_list[[length(private$wire_list) + 1L]] <- list(node = w$node,
+                    step = w$step, param = w$param, override = isTRUE(w$override))
+            }
+            private$view_list <- list()
+            for (v in snap$views %||% list()) {
+                cols <- if (is.list(v$columns)) Filter(one, v$columns) else list()
+                if (!is.list(v) || !one(v$id) || !grepl("^view_[0-9]+$", v$id) ||
+                        inherits(tryCatch(.check_view(v$view, cols), error = function(e) e), "error")) {
+                    lose("a view")
+                    next
+                }
+                step <- result <- NULL
+                if (!is.null(v$step)) {
+                    result <- if (one(v$step) && v$step %in% c(names(spine), names(loose)))
+                        tryCatch(private$view_result(v$step, if (one(v$result)) v$result),
+                            error = function(e) NULL)
+                    if (is.null(result)) lose(paste("the wire into", v$id)) else step <- v$step
+                }
+                private$view_list[[v$id]] <- list(id = v$id, step = step, result = result,
+                    view = v$view, columns = cols)
+            }
+            seqs <- as.integer(sub("^view_", "", names(private$view_list)))
+            private$view_seq <- max(c(0L, seqs, suppressWarnings(as.integer(snap$view_seq))),
+                na.rm = TRUE)
+            private$results <- list()
+            for (id in intersect(names(snap$results %||% list()), c(names(spine), names(loose)))) {
+                r <- snap$results[[id]]
+                if (!is.list(r) || !one(r$key)) next
+                fields <- Filter(function(x) is.atomic(x) && length(x) == 1L, r$fields %||% list())
+                res <- fields
+                want <- private$table_files(list(key = r$key, res = r$tables %||% list()), names(r$tables))
+                for (t in names(want)) {
+                    tab <- if (identical(r$tables[[t]], want[[t]])) read_table(want[[t]])
+                    if (!is.data.frame(tab)) { res <- NULL; break }
+                    res[[t]] <- tab
+                }
+                if (is.null(res)) { lose(paste("the results of", id)); next }
+                private$results[[id]] <- list(key = r$key, res = res,
+                    secs = suppressWarnings(as.numeric(r$secs %||% NA)))
+            }
+            private$held <- list()
+            private$errors <- list()
+            private$notify()
+            unique(left)
+        },
+
         # Columns steps of a colouring kind made by running since the last call
         # (not by reusing a result), to colour by: the last one is the one
         take_color = function() {
@@ -1767,7 +1904,40 @@
         running = NULL,          # list(id, key, t0, job) of the step running
         want = NULL,             # list(through, tries) while an async run goes on
         recent = character(),
+        hashes = list(),         # table_files(): key hashes by key
         avail_end = list(),
+
+        # Result `r`'s tables (`tabs`: their names, default the data frames it
+        # holds) by file: workflow/<hash of its key>-<table>.parquet
+        table_files = function(r, tabs = names(Filter(is.data.frame, r$res))) {
+            h <- private$hashes[[r$key]]
+            if (is.null(h)) h <- private$hashes[[r$key]] <- .key_hash(r$key)
+            tabs <- Filter(function(t) grepl("^[A-Za-z][A-Za-z0-9_]*$", t), tabs %||% character())
+            stats::setNames(as.list(sprintf("workflow/%s-%s.parquet", h, tabs)), tabs)
+        },
+        # A saved value of parameter `par` as its key, checked as set() checks it
+        checked_value = function(par, v, disk) {
+            one <- function(x) is.character(x) && length(x) == 1L && !is.na(x)
+            if (identical(par$type, "operations")) {
+                ops <- list()
+                for (st in v) {
+                    if (!is.list(st) || !one(st$id) || !one(st$op) || !st$op %in% par$accepts ||
+                            is.null(private$ops[[st$op]]) || st$id %in% vapply(ops, `[[`, "", "id"))
+                        stop("not an operation")
+                    def <- private$ops[[st$op]]
+                    vals <- .step_defaults(def, disk, NULL)
+                    for (q in def$params) {
+                        x <- if (is.list(st$values)) st$values[[q$id]]
+                        if (!is.null(x)) vals[q$id] <- list(private$checked_value(q, x, disk))
+                    }
+                    ops[[length(ops) + 1L]] <- list(id = st$id, op = st$op, values = vals)
+                }
+                return(ops)
+            }
+            if (!one(v)) stop("not a key")
+            if (par$type %in% c("item", "selection")) return(v)
+            .param_key(par, v, disk)
+        },
 
         new_view = function(step, result, view, columns = list()) {
             private$view_seq <- private$view_seq + 1L

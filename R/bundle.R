@@ -163,7 +163,9 @@
     one <- function(u) if (is.character(u) && length(u) == 1L) sub("^work/", "", u) else ""
     files <- c(vapply(state$meta$columns %||% list(), function(cl) one(cl$url), ""),
         vapply(state$pushed %||% list(), function(p) one(p$data_url), ""),
-        vapply(state$de %||% list(), function(d) one(d$file), ""))
+        vapply(state$de %||% list(), function(d) one(d$file), ""),
+        unlist(lapply(state$workflow$results %||% list(), function(r)
+            vapply(r$tables %||% list(), one, ""))) %||% character())
     files[nzchar(files) & !grepl("(^|/)\\.\\.?(/|$)|\\\\|^/", files)]
 }
 

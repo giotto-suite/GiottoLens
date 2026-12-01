@@ -2867,8 +2867,9 @@ LensViewer <- R6::R6Class("LensViewer",
             private$saved_sig <- private$work_sig()
         },
 
-        # The work, as state.json holds it. Comparison tables are in de/;
-        # here only what tells them apart.
+        # The work, as state.json holds it. Comparison tables are in de/ and
+        # a workflow's result tables in workflow/; here only what tells them
+        # apart.
         state_list = function() list(
             rules = private$rule_set, combine = private$combine,
             annotations = .annotations_rows(self$annotations), registration = private$registration_msg,
@@ -2877,7 +2878,9 @@ LensViewer <- R6::R6Class("LensViewer",
             col_types = private$col_types, added = unname(private$added_args),
             de = lapply(names(private$de), function(id) c(list(id = id,
                 file = paste0("de/", id, ".parquet")),
-                private$de[[id]][setdiff(names(private$de[[id]]), "table")]))),
+                private$de[[id]][setdiff(names(private$de[[id]]), "table")])),
+            workflow = if (!is.null(private$lens_workflow) && private$lens_workflow$has_work())
+                private$lens_workflow$snapshot()),
         work_sig = function() .bundle_json(private$state_list()),
 
         bundle_info = function(kind) list(format = .bundle_format, kind = kind,
@@ -2901,6 +2904,13 @@ LensViewer <- R6::R6Class("LensViewer",
             for (d in st$de) {
                 f <- file.path(w, d$file)
                 if (!file.exists(f)) arrow::write_parquet(private$de[[d$id]]$table, f)
+            }
+            # Named by their result's key: written once
+            if (!is.null(st$workflow)) for (t in private$lens_workflow$result_tables()) {
+                f <- file.path(w, t$file)
+                if (file.exists(f)) next
+                dir.create(dirname(f), showWarnings = FALSE)
+                arrow::write_parquet(t$table, f)
             }
             .write_json_atomic(st, file.path(w, "state.json"))
             if (!is.null(private$config_json))
@@ -3098,6 +3108,20 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             seqs <- suppressWarnings(as.integer(sub("^de-", "", names(private$de))))
             private$de_seq <- max(c(0L, seqs), na.rm = TRUE)
+            # The workflow: its steps, nodes, wires and views, and its results
+            # with their tables; the objects its steps made are rebuilt when a
+            # step needs them
+            if (is.list(st$workflow)) {
+                ch <- tryCatch(private$start_workflow(site), error = function(e) e)
+                left <- if (inherits(ch, "error")) paste("the workflow:", conditionMessage(ch))
+                    else ch$restore(st$workflow, function(f) {
+                        src <- .bundle_file(w, f)
+                        if (!is.null(src)) tryCatch(as.data.frame(arrow::read_parquet(src)),
+                            error = function(e) NULL)
+                    })
+                if (length(left)) dropped <- c(dropped, paste("from the workflow:",
+                    paste(left, collapse = ", ")))
+            }
             for (a in st$added %||% list()) {
                 r <- tryCatch(self$add_image(as.character(a$file), name = as.character(a$name),
                     type = as.character(a$type)), error = function(e) e)
@@ -3344,6 +3368,8 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(self$registration)) parts <- c(parts, "image registration")
             if (!is.null(private$lens_analysis) && private$lens_analysis$has_work())
                 parts <- c(parts, "an analysis")
+            if (!is.null(private$lens_workflow) && private$lens_workflow$has_work())
+                parts <- c(parts, "a workflow")
             if (length(parts)) paste(parts, collapse = ", ")
         },
 

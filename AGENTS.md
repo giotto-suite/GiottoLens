@@ -201,7 +201,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Untiled geometry stores are one tile (`.store_tiles()`); `.check_tile_store()` caps them
   (`.lens_untiled_max`, measured; update the comment when re-measuring).
 - `set_object()` refuses to drop work not saved (`unsaved_work()`: `lens_work()` — rules,
-  annotations, saved selections, pushed panels, added images, registration, an analysis; settings alone
+  annotations, saved selections, pushed panels, added images, registration, an analysis, a workflow; settings alone
   are not counted — when `work_sig()` differs from the last save or opening) without
   `discard = TRUE`, and checks before changing anything. A switch from the page goes through
   the same argument after the page's own confirmation (`open`, `open_save` asks, code
@@ -235,6 +235,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   the work was last written (`written_at`), not the beat.
 - Bundles are JSON and parquet; never `saveRDS()`/`qs2` into one. Read a bundle's files only
   through `.bundle_file()` (a regular file inside it, no link): copies land in the project.
+- A workflow is in `state.json` as `$snapshot()` (steps, values, nodes, wires, views, and each
+  step's last result by key) with its result tables in `workflow/<key hash>-<table>.parquet`,
+  written once. `$restore()` checks every value as `set()` does (values become the code
+  steps run) and never sets up the worker; the objects steps made are not saved, so a step
+  that needs one reruns the steps above it.
 
 ### Cells and selection (adr/0001, adr/0002, adr/0010)
 
