@@ -266,7 +266,7 @@ holds an argument of the platform's \code{createGiotto*Object()} as the
 reader would use it. Nothing is written.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$detect_dataset(dir, platform = "xenium")}
+    \preformatted{LensViewer$detect_dataset(dir, platform = "xenium", options = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -275,11 +275,13 @@ reader would use it. Nothing is written.
       \item{\code{dir}}{The platform's output folder}
       \item{\code{platform}}{\code{"xenium"}, \code{"merscope"}, \code{"atera"}, \code{"cosmx"}, \code{"visium"},
 \code{"visiumhd"} or \code{"stereoseq"}}
+      \item{\code{options}}{Named values of the platform form's options, such as
+\code{list(type = "cell")} for Stereo-seq; \code{NULL} for none}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    A list: \code{dir}, \code{info} (what the run's files say), \code{notes}
+    A list: \code{dir}, \code{options}, \code{info} (what the run's files say), \code{notes}
 (the reader's messages and warnings), \code{fields} (\code{key} the
 argument, \code{value}, \code{default}, \code{type}), \code{name} (the sample's name
 from the run's files, else the dataset folder's), \code{name_source},

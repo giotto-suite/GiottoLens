@@ -672,7 +672,11 @@ test_that("CosMx: detection fills the form with the export's control probe names
         c("version", "load_transcripts", "load_expression")],
         list(version = "v6", load_transcripts = FALSE, load_expression = TRUE))
     expect_null(.import_form_args(f, list(load_expression = FALSE), "t")$load_expression)
-    expect_error(.import_form_args(f, list(version = "v7"), "t"), "`version` must be")
+    ver <- field(f, "version")
+    expect_identical(ver$type, "choice")
+    expect_identical(vapply(ver$choices, `[[`, "", "value"), c("default", "v6", "legacy"))
+    expect_error(.import_form_args(f, list(version = "v7"), "t"),
+        "`version` must be one of default, v6, legacy")
     expect_error(.import_form_args(f, list(load_transcripts = FALSE, load_expression = FALSE), "t"),
         "load the transcripts or the expression matrix")
 })
@@ -720,8 +724,9 @@ test_that("Visium HD: an outs folder; reader and create_gobject() arguments", {
     expect_identical(.import_args_check(.import_spec("visiumhd", "t"), a, "t", f$dir), a)
     expect_error(.import_args_check(.import_spec("visiumhd", "t"), list(nope = 1), "t", f$dir),
         "not an argument of Giotto::importVisiumHD\\(\\): nope")
+    expect_identical(field(f, "expression_source")$type, "choice")
     expect_error(.import_form_args(f, list(expression_source = "all"), "t"),
-        "`expression_source` must be")
+        "`expression_source` must be one of raw, filtered")
 })
 
 test_that("Visium: an outs folder; reader and create_gobject() arguments", {
@@ -739,8 +744,12 @@ test_that("Visium: an outs folder; reader and create_gobject() arguments", {
     expect_identical(a, list(expression_source = "filtered", load_polygons = FALSE))
     expect_identical(.import_reader_split(.import_spec("visium", "t"), a),
         list(reader = list(expression_source = "filtered"), create = list(load_polygons = FALSE)))
+    expect_identical(vapply(field(f, "expression_source")$choices, `[[`, "", "value"),
+        c("raw", "filtered"))
+    expect_identical(vapply(field(f, "feature_id_type")$choices, `[[`, "", "value"),
+        c("symbol", "ensembl"))
     expect_error(.import_form_args(f, list(feature_id_type = "gene"), "t"),
-        "`feature_id_type` must be")
+        "`feature_id_type` must be one of symbol, ensembl")
     expect_identical(.import_detect("visium", dirname(d), NULL, "t")$dir, normalizePath(d))
 })
 
@@ -775,10 +784,72 @@ test_that("Stereo-seq: detection fills the form from the SAW output", {
     f <- suppressWarnings(.import_detect("stereoseq", d, NULL, "t"))
     expect_null(f$problem)
     expect_match(field(f, "gef_path")$value, "\\.gef$")
-    expect_identical(.import_form_args(f, list(), "t"), list())
-    expect_identical(.import_form_args(f, list(type = "cell"), "t"), list(type = "cell"))
+    has_tx <- "load_transcripts" %in% vapply(f$fields, `[[`, "", "key")
+    tx <- if (has_tx) list(load_transcripts = TRUE) else list()
+    expect_identical(.import_form_args(f, list(), "t"), tx)
+    expect_identical(.import_form_args(f, list(type = "cell"), "t"), c(list(type = "cell"), tx))
     expect_error(.import_form_args(f, list(bin_size = "100"), "t"), "`bin_size` must be")
     expect_error(.import_form_args(f, list(gef_path = ""), "t"), "`gef_path`: no file; give one")
+    ty <- field(f, "type")
+    expect_identical(ty$type, "choice")
+    expect_identical(ty$value, "bin")
+    expect_true(ty$redetect)
+    expect_identical(vapply(ty$choices, `[[`, "", "value"), c("bin", "cell"))
+    expect_length(f$options, 0L)
+    bin <- field(f, "bin_size")
+    expect_identical(bin$type, "choice")
+    expect_identical(bin$value, "bin100")
+    expect_identical(vapply(bin$choices, `[[`, "", "value"),
+        paste0("bin", c(1, 5, 10, 20, 50, 100, 150, 200)))
+    expect_identical(vapply(bin$choices, `[[`, "", "label")[c(1, 5, 6)],
+        c("bin1 (0.5 \u00b5m)", "bin50 (25 \u00b5m)", "bin100 (50 \u00b5m)"))
+    expect_identical(.import_form_args(f, list(bin_size = "bin50"), "t"),
+        c(list(bin_size = "bin50"), tx))
+    expect_error(.import_form_args(f, list(bin_size = "bin25"), "t"), "`bin_size` must be one of")
+    if (has_tx) {
+        expect_true(field(f, "load_transcripts")$value)
+        expect_false(field(f, "load_transcripts")$default)
+        expect_identical(.import_form_args(f, list(load_transcripts = FALSE), "t"), list())
+        expect_error(.import_form_args(f, list(load_binpoints = TRUE), "t"),
+            "unknown field: load_binpoints")
+    }
+})
+
+test_that("Stereo-seq: type cell detects the cell bin .gef and its fields", {
+    skip_no_giotto()
+    d <- datasets_dir("stereoseq_mini_mouse_eyeball")
+    f <- suppressWarnings(.import_detect("stereoseq", d, NULL, "t", options = list(type = "cell")))
+    expect_null(f$problem)
+    expect_identical(f$options, list(type = "cell"))
+    expect_identical(field(f, "type")$value, "cell")
+    expect_match(field(f, "gef_path")$value, "cellbin\\.gef$")
+    keys <- vapply(f$fields, `[[`, "", "key")
+    expect_false(any(c("bin_size", "mask_path", "load_mask") %in% keys))
+    expect_true(field(f, "load_polygons")$value)
+    tx <- if ("load_transcripts" %in% keys) list(load_transcripts = TRUE) else list()
+    expect_identical(.import_form_args(f, list(), "t"), c(list(type = "cell"), tx))
+    expect_error(.import_detect("stereoseq", d, NULL, "t", options = list(size = 1)),
+        "`options` must be named by the form's options: type")
+    expect_error(.import_detect("stereoseq", d, NULL, "t", options = list(type = c("a", "b"))),
+        "option `type` must be one value")
+})
+
+test_that("Stereo-seq types: bin for a binned .gef, cell for a cell bin .gef", {
+    d <- withr::local_tempdir()
+    expect_identical(.import_stereoseq_types(d), character())
+    dir.create(file.path(d, "feature_expression"))
+    file.create(file.path(d, "feature_expression", "C1.adjusted.cellbin.gef"))
+    expect_identical(.import_stereoseq_types(d), "cell")
+    file.create(file.path(d, "C1.tissue.gef"))
+    expect_identical(.import_stereoseq_types(d), c("bin", "cell"))
+})
+
+test_that("Stereo-seq bin sizes: bin1 to bin200 without a .gef, with the current size", {
+    s <- .import_stereoseq_sizes("", "bin30")
+    expect_identical(vapply(s, `[[`, "", "value"),
+        paste0("bin", c(1, 5, 10, 20, 30, 50, 100, 150, 200)))
+    expect_identical(s[[1L]]$label, "bin1")
+    expect_length(.import_stereoseq_sizes(file.path(tempdir(), "none.gef")), 8L)
 })
 
 test_that("the import job imports Atera, CosMx, Visium HD and Stereo-seq folders", {

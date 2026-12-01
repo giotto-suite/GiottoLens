@@ -43,8 +43,8 @@
   with the run's details from `experiment.json`. Choosing the experiment folder asks for a
   region folder. `import_dataset(platform = "merscope")` does the same from R.
 * "Add dataset…" also takes a Visium Space Ranger `outs` folder (`platform = "visium"`),
-  imported with `importVisium(backend = )` and `create_gobject()`: raw or filtered expression,
-  gene symbols or Ensembl IDs, spot metadata, the hires image and spot polygons, with the
+  imported with `importVisium(backend = )` and `create_gobject()`: raw or filtered expression and
+  gene symbols or Ensembl IDs (rows of buttons), spot metadata, the hires image and spot polygons, with the
   run's details from `metrics_summary.csv`. Choosing the folder above `outs` reads `outs`.
 * Bins with `array_row` / `array_col` on a hexagonal grid (Visium spots: columns of even rows
   even) are drawn as hexagons the spot spacing across, turned with the grid, where they were
@@ -57,9 +57,10 @@
   import that did not end (R stopped during it) is removed the same way when importing into
   the project again. A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as
   empty for a new project.
-* Bin points (Stereo-seq `load_binpoints`, Visium HD `load_transcripts`) are not shown in the
-  viewer: a snapshot with them opens without points, with a message, where it stopped with
-  "points must be a giottoPoints, not giottoBinPoints". The import form says so.
+* Bin points (Visium HD `load_transcripts`, Stereo-seq `load_binpoints` from R) are not shown
+  in the viewer: a snapshot with them opens without points, with a message, where it stopped
+  with "points must be a giottoPoints, not giottoBinPoints". The Visium HD import form says
+  so; the Stereo-seq form does not offer bin points.
 * A snapshot opens on the spatial unit with expression: "cell" if it has expression, else
   the first unit that has (`bin100` of a Stereo-seq bin import, whose `cell` polygons are
   the tissue mask), then "cell". Preprocessing stopped with "Requested expression info not
@@ -74,11 +75,21 @@
   `create_gobject()`. Atera's form is the Xenium one (no gene panel), with the run's details
   from `experiment.spatial`. CosMx's form loads the expression matrix (`load_expression =
   TRUE`), sets the feature types from the control probe names in it (`Negative`,
-  `SystemControl`) and has the export's `version`.
+  `SystemControl`) and has the export's `version` (buttons: Default, v6, Legacy). Its
+  cell metadata path shows as needed while "Load cell metadata" is on.
   Visium HD's form takes the `outs` folder and has the bin size (a row of buttons, one per
-  `square_<size>um` folder: 2 µm, 8 µm, 16 µm), raw or filtered expression,
-  tissue only and hexagon polygons; Stereo-seq's has the .gef, image, mask, bin type and size.
-  These imports show no checklist of steps.
+  `square_<size>um` folder: 2 µm, 8 µm, 16 µm), raw or filtered expression (buttons),
+  tissue only and hexagon polygons; Stereo-seq's has the .gef, image and mask, the type
+  (buttons: "Square bins" of the binned .gef or "Cell bins" of the cell bin .gef, for the
+  .gef files in the folder; picking one detects the folder again for that type, so the form
+  shows that type's .gef and fields), the bin size (square bins: a row of buttons, one per bin
+  level in the .gef, `bin1` to `bin200`, with the bin's side in µm) and "Load transcripts", on by default: the bin1 spots as points, one per
+  spot and gene with its count, shown in the viewer like other transcripts. It needs a Giotto
+  and GiottoDisk whose Stereo-seq readers take `load_transcripts`; without them the form
+  does not show it.
+  These imports show no checklist of steps. A row of buttons wraps when the form is narrower
+  than it. `detect_dataset()` takes the form's `options` (`list(type = "cell")` for
+  Stereo-seq).
 * Preprocessing's QC filter has "min counts per cell": cells with fewer raw counts over all
   features are removed before `filterGiotto()`, and the QC: counts panel shows the cutoff.
   Its default is 10 for a snapshot imported from MERSCOPE, 5 for one imported from Xenium,

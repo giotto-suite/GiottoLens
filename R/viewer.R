@@ -575,7 +575,9 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @param dir The platform's output folder
         #' @param platform `"xenium"`, `"merscope"`, `"atera"`, `"cosmx"`, `"visium"`,
         #'   `"visiumhd"` or `"stereoseq"`
-        #' @returns A list: `dir`, `info` (what the run's files say), `notes`
+        #' @param options Named values of the platform form's options, such as
+        #'   `list(type = "cell")` for Stereo-seq; `NULL` for none
+        #' @returns A list: `dir`, `options`, `info` (what the run's files say), `notes`
         #'   (the reader's messages and warnings), `fields` (`key` the
         #'   argument, `value`, `default`, `type`), `name` (the sample's name
         #'   from the run's files, else the dataset folder's), `name_source`,
@@ -584,8 +586,9 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   `project` and `snapshot`
         #'   (the defaults `import_dataset()` takes), `code` (the R code of the
         #'   import), and `problem` when the import would stop as detected
-        detect_dataset = function(dir, platform = "xenium") {
-            .import_detect(platform, dir, private$import_base(), "LensViewer$detect_dataset")
+        detect_dataset = function(dir, platform = "xenium", options = NULL) {
+            .import_detect(platform, dir, private$import_base(), "LensViewer$detect_dataset",
+                options = options)
         },
 
         #' @description Import a platform's output folder into a new GiottoDisk
@@ -2654,7 +2657,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 import_detect = {
                     form <- .import_detect(str1(dat$platform) %||% "",
                         private$import_picked(str1(dat$dir), "the dataset folder"),
-                        private$import_base(), "LensViewer")
+                        private$import_base(), "LensViewer", options = dat$options)
                     private$picked <- union(private$picked, form$dir)
                     list(data = form)
                 },
@@ -3199,7 +3202,8 @@ LensViewer <- R6::R6Class("LensViewer",
         import_request = function(dat) {
             str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
             dir <- private$import_picked(str1(dat$dir), "the dataset folder")
-            form <- .import_detect(str1(dat$platform) %||% "", dir, private$import_base(), "LensViewer")
+            form <- .import_detect(str1(dat$platform) %||% "", dir, private$import_base(), "LensViewer",
+                options = dat$options)
             if (!is.null(dat$values) && !is.list(dat$values))
                 stop("[LensViewer] `values` must be a list by field", call. = FALSE)
             other <- setdiff(.import_value_paths(form, dat$values),

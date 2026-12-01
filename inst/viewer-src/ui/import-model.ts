@@ -26,6 +26,7 @@ export interface Field {
   min?: number;
   optional?: boolean;           // a number field that can be empty (null)
   choices?: Choice[];           // a choice field's values, as buttons in a row
+  redetect?: boolean;           // a choice field whose value R detects the form with
 }
 
 export interface Choice { value: string | number; label: string }
@@ -34,6 +35,7 @@ export interface ImportForm {
   platform: string;
   label: string;
   dir: string;
+  options?: Record<string, FieldValue>;  // the redetect values the form was detected with
   name?: string;                // the sample's name from the run's files (adr/0035)
   name_source?: string;
   description?: string | null;
@@ -104,7 +106,8 @@ export function request(form: ImportForm, values: Record<string, FieldValue>,
   const vals: Record<string, FieldValue> = {};
   for (const f of form.fields) vals[f.key] = clean(values[f.key] ?? f.value);
   const where = typeof project === 'string' ? { project } : { project: '', new_project: project };
-  return { platform: form.platform, dir: form.dir, values: vals, ...where, snapshot, description, analyze };
+  return { platform: form.platform, dir: form.dir, options: form.options ?? {}, values: vals, ...where,
+    snapshot, description, analyze };
 }
 
 // An empty row for a rows field

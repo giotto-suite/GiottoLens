@@ -49,6 +49,12 @@ describe('import form', () => {
     expect(clean(5)).toBe(5);
   });
 
+  it('sends the options the form was detected with', () => {
+    expect(request(form, initialValues(form), '/p/x', 'snap', '').options).toEqual({});
+    const cell = { ...form, platform: 'stereoseq', options: { type: 'cell' } };
+    expect(request(cell, initialValues(cell), '/p/x', 'snap', '').options).toEqual({ type: 'cell' });
+  });
+
   it('compares an optional number by value, empty as none', () => {
     const score: Field = { key: 'score_threshold', label: 'Score', group: 'loading', type: 'number',
       value: null, default: null, optional: true };

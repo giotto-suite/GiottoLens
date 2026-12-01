@@ -164,7 +164,7 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
   // A path field is needed while its load switch is on
   const LOADS: Record<string, string> = {
     transcript_path: 'load_transcripts', expression_path: 'load_expression',
-    cell_metadata_path: 'load_cellmeta',
+    cell_metadata_path: 'load_cellmeta', metadata_path: 'load_cellmeta',
   };
   const needed = (k: string) => () => (LOADS[k] ? values[LOADS[k]] === true : false);
   const redraws: (() => void)[] = [];
@@ -229,7 +229,10 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
         const b = el('button', 'imp-seg-btn', c.label);
         b.type = 'button';
         b.setAttribute('role', 'radio');
-        b.addEventListener('click', () => { set(f, c.value); draw(); });
+        b.addEventListener('click', () => {
+          if (!f.redetect) { set(f, c.value); draw(); }
+          else if (values[f.key] !== c.value) redetect(f, c.value);
+        });
         return b;
       });
       const draw = () => (f.choices ?? []).forEach((c, i) => {
@@ -444,5 +447,23 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
       if (!ok) showSteps(false);
     }
   }
-  return { refresh: ready };
+  // A redetect field's value: R detects the folder again with it and the form
+  // is drawn anew, without the edits made here
+  let next: { refresh: () => void } | null = null;
+  async function redetect(f: Field, v: FieldValue) {
+    say('detecting\u2026');
+    root.classList.add('busy');
+    try {
+      const nf: ImportForm = await askR('import_detect',
+        { platform: form.platform, dir: form.dir, options: { ...(form.options ?? {}), [f.key]: v } });
+      say('');
+      next = drawImportForm(root, formHost, nf, target);
+    } catch (e: any) {
+      say(e.message, true);
+    } finally {
+      root.classList.remove('busy');
+    }
+  }
+
+  return { refresh: () => (next ? next.refresh() : ready()) };
 }

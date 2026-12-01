@@ -95,14 +95,15 @@
 
 # The form for `dir`: list(platform, dir, label, info, notes, fields,
 # project, snapshot, code). `base`: the folder the default project goes in.
-.import_detect <- function(platform, dir, base, site) {
+.import_detect <- function(platform, dir, base, site, options = NULL) {
     spec <- .import_spec(platform, site)
     dir <- .import_dir_check(dir, site)
     if (is.function(spec$dir)) dir <- spec$dir(dir)
+    options <- .import_options_check(spec, options, site)
     notes <- character()
     op <- options(giotto.no_python_warn = TRUE)
     on.exit(options(op), add = TRUE)
-    form <- tryCatch(withCallingHandlers(spec$form(dir),
+    form <- tryCatch(withCallingHandlers(do.call(spec$form, c(list(dir), options)),
         warning = function(w) {
             notes <<- c(notes, trimws(conditionMessage(w)))
             invokeRestart("muffleWarning")
@@ -114,7 +115,7 @@
             stop("[", site, "] Giotto could not read ", dir, ": ", conditionMessage(e), call. = FALSE))
     sample <- .import_sample(spec$platform, dir)
     project <- .import_default_project(dir, base, sample$name)
-    out <- c(list(platform = spec$platform, label = spec$label, dir = dir), form,
+    out <- c(list(platform = spec$platform, label = spec$label, dir = dir, options = options), form,
         list(notes = as.list(unique(notes)), name = sample$name, name_source = sample$source,
             description = sample$description, details = sample$details, project = project,
             snapshot = "imported"))
@@ -126,6 +127,23 @@
     }
     out$code <- .import_code(spec, dir, args, project, "imported", NULL)
     out
+}
+
+# The detection options for `spec`'s form: named values of the form's
+# arguments after `dir`, each one string, number or logical. An empty named
+# list for none.
+.import_options_check <- function(spec, options, site) {
+    if (is.null(options) || !length(options)) return(stats::setNames(list(), character()))
+    ok <- setdiff(names(formals(spec$form)), "dir")
+    if (!is.list(options) || is.null(names(options)) || !all(names(options) %in% ok))
+        stop("[", site, "] `options` must be named by the form's options: ",
+            if (length(ok)) paste(ok, collapse = ", ") else "none", call. = FALSE)
+    for (k in names(options)) {
+        v <- options[[k]]
+        if (!is.atomic(v) || length(v) != 1L || is.na(v))
+            stop("[", site, "] option `", k, "` must be one value", call. = FALSE)
+    }
+    options
 }
 
 # The reader's argument values from the page's `values` (by field key; a
@@ -143,6 +161,9 @@
     c(list(key = key, label = label, group = group, type = type, value = value,
         default = default, help = help), list(...))
 }
+
+# A choice field's choices from `x`, labels named by their values
+.import_choices <- function(x) lapply(names(x), function(v) list(value = v, label = x[[v]]))
 
 .import_rows_paths <- function(rows, keys = "path") {
     lapply(rows, function(r) {
@@ -724,8 +745,9 @@
             help = "The exprMat_file, as the cells' raw expression"),
         .import_field("load_cellmeta", "Load cell metadata", "loading", "bool",
             isTRUE(def("load_cellmeta"))),
-        .import_field("version", "Version", "loading", "text", def("version"),
-            help = "Export format: \"default\", \"v6\" or \"legacy\""),
+        .import_field("version", "Version", "loading", "choice", def("version"),
+            help = "Export format of the files; Legacy for the NSCLC dataset",
+            choices = .import_choices(c(default = "Default", v6 = "v6", legacy = "Legacy"))),
         .import_field("feat_type", "Feature types", "loading", "rows", feat,
             default = feat_default, columns = list("feat_type", "keywords"),
             help = paste("Features whose name matches a row's keywords get its feature type;",
@@ -772,8 +794,6 @@
     }
     if (!isTRUE(val("load_transcripts")) && !isTRUE(val("load_expression")))
         stop("load the transcripts or the expression matrix", call. = FALSE)
-    if (!val("version") %in% c("default", "v6", "legacy"))
-        stop("`version` must be \"default\", \"v6\" or \"legacy\"", call. = FALSE)
 
     detected <- stats::setNames(lapply(fields$load_images$value, `[[`, "path"),
         vapply(fields$load_images$value, `[[`, "", "name"))
@@ -808,12 +828,14 @@
     bool <- function(key, label, help = NULL)
         .import_field(key, label, "loading", "bool", isTRUE(def(key)), help = help)
     fields <- list(
-        .import_field("expression_source", "Expression", "loading", "text",
+        .import_field("expression_source", "Expression", "loading", "choice",
             x@expression_source, default = eval(imp$expression_source)[[1L]],
-            help = "\"raw\" (raw_feature_bc_matrix, every spot) or \"filtered\" (spots under tissue)"),
-        .import_field("feature_id_type", "Feature IDs", "loading", "text",
+            help = "raw_feature_bc_matrix (every spot) or filtered_feature_bc_matrix (spots under tissue)",
+            choices = .import_choices(c(raw = "Raw", filtered = "Filtered"))),
+        .import_field("feature_id_type", "Feature IDs", "loading", "choice",
             x@feature_id_type, default = eval(imp$feature_id_type)[[1L]],
-            help = "\"symbol\" (gene names) or \"ensembl\" (Ensembl IDs)"),
+            help = "Gene names or Ensembl IDs as feature IDs",
+            choices = .import_choices(c(symbol = "Gene symbols", ensembl = "Ensembl IDs"))),
         bool("load_expression", "Load expression matrix"),
         bool("load_metadata", "Load spot metadata", "in_tissue, array_row and array_col"),
         bool("load_image", "Load image", "The hires tissue image"),
@@ -840,16 +862,7 @@
         `Median UMIs per spot` = num(val("Median UMI Counts per Spot")))
 }
 
-.import_visium_args <- function(form, values) {
-    out <- .import_scalar_args(form, values)
-    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
-    val <- function(k) if (k %in% names(values)) values[[k]] else fields[[k]]$value
-    if (!val("expression_source") %in% c("raw", "filtered"))
-        stop("`expression_source` must be \"raw\" or \"filtered\"", call. = FALSE)
-    if (!val("feature_id_type") %in% c("symbol", "ensembl"))
-        stop("`feature_id_type` must be \"symbol\" or \"ensembl\"", call. = FALSE)
-    out
-}
+.import_visium_args <- function(form, values) .import_scalar_args(form, values)
 
 # ── Visium HD ────────────────────────────────────────────────────────────────
 
@@ -881,9 +894,10 @@
             default = as.numeric(eval(imp$bin)),
             help = "The square_<size>um folder read",
             choices = lapply(sizes, function(s) list(value = s, label = paste(s, "\u00b5m")))),
-        .import_field("expression_source", "Expression", "loading", "text",
+        .import_field("expression_source", "Expression", "loading", "choice",
             x@expression_source, default = eval(imp$expression_source),
-            help = "\"raw\" (raw_feature_bc_matrix) or \"filtered\" (filtered_feature_bc_matrix)"),
+            help = "raw_feature_bc_matrix or filtered_feature_bc_matrix of the bin folder",
+            choices = .import_choices(c(raw = "Raw", filtered = "Filtered"))),
         .import_field("tissue_only", "Tissue only", "loading", "bool", isTRUE(x@tissue_only),
             default = isTRUE(eval(imp$tissue_only)), help = "Only bins under tissue"),
         bool("load_expression", "Load expression matrix"),
@@ -925,10 +939,6 @@
 
 .import_visiumhd_args <- function(form, values) {
     out <- .import_scalar_args(form, values)
-    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
-    val <- function(k) if (k %in% names(values)) values[[k]] else fields[[k]]$value
-    if (!val("expression_source") %in% c("raw", "filtered"))
-        stop("`expression_source` must be \"raw\" or \"filtered\"", call. = FALSE)
     if ("bin" %in% names(out)) out$bin <- as.integer(out$bin)
     out
 }
@@ -936,50 +946,94 @@
 # ── Stereo-seq ───────────────────────────────────────────────────────────────
 
 # The form for a Stereo-seq SAW output folder: importStereoSeq()'s arguments
-# and its create_gobject() defaults
-.import_stereoseq_form <- function(dir) {
+# and its create_gobject() defaults, for `type` ("bin" or "cell"; the
+# reader's default when the folder has its .gef, else the type it has)
+.import_stereoseq_form <- function(dir, type = NULL) {
     tmp <- tempfile("lens_detect")
     on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
-    x <- Giotto::importStereoSeq(dir, backend = .import_detect_backend(tmp))
+    imp <- formals(Giotto::importStereoSeq)
+    type_default <- eval(imp$type)[[1L]]
+    types <- .import_stereoseq_types(dir)
+    if (is.null(type))
+        type <- if (type_default %in% types || !length(types)) type_default else types[[1L]]
+    if (!type %in% c("bin", "cell"))
+        stop("`type` must be \"bin\" or \"cell\"", call. = FALSE)
+    x <- Giotto::importStereoSeq(dir, type = type, backend = .import_detect_backend(tmp))
     p <- x@paths
     fun <- x$create_gobject
     f <- formals(fun)
     def <- function(k) eval(f[[k]], environment(fun))
-    imp <- formals(Giotto::importStereoSeq)
+    bin <- identical(x@type, "bin")
 
     bool <- function(key, label, help = NULL)
         .import_field(key, label, "loading", "bool", isTRUE(def(key)), help = help)
+    type_labels <- c(bin = "Square bins", cell = "Cell bins")
     fields <- list(
         .import_path_field("gef_path", "Expression", p$gef_path,
-            "Binned or cell bin .gef (feature_expression/)"),
+            if (bin) "Binned .gef (feature_expression/)" else "Cell bin .gef (feature_expression/)"),
         .import_path_field("image_path", "Image", p$image_dir,
             "Registered image (*_regist.tif)", group = "images"),
-        .import_path_field("mask_path", "Tissue mask", p$mask_path,
+        if (bin) .import_path_field("mask_path", "Tissue mask", p$mask_path,
             "Tissue mask (*_mask.tif)", group = "images"),
-        .import_field("type", "Type", "loading", "text", x@type, default = eval(imp$type)[[1L]],
-            help = "\"bin\" for square bins, \"cell\" for cell bins"),
-        .import_field("bin_size", "Bin size", "loading", "text", x@bin_size,
-            default = eval(imp$bin_size), help = "Bins of type \"bin\": bin1 to bin200"),
+        .import_field("type", "Type", "loading", "choice", x@type, default = type_default,
+            help = "Square bins of the binned .gef, or SAW's cells of the cell bin .gef",
+            choices = lapply(union(types, x@type), function(t)
+                list(value = t, label = type_labels[[t]])),
+            redetect = TRUE),
+        if (bin) .import_field("bin_size", "Bin size", "loading", "choice", x@bin_size,
+            default = eval(imp$bin_size), help = "The .gef's bin level read",
+            choices = .import_stereoseq_sizes(p$gef_path, x@bin_size)),
         bool("load_expression", "Load expression matrix"),
-        bool("load_polygons", "Load polygons", "Cell bin polygons"),
+        if (!bin) bool("load_polygons", "Load polygons", "Cell outlines of the cell bin .gef"),
         bool("load_image", "Load image"),
-        bool("load_mask", "Load tissue mask"),
-        bool("load_binpoints", "Load bin1 points",
-            "1 bin points, one per transcript count; not shown in the viewer")
+        if (bin) bool("load_mask", "Load tissue mask"),
+        if ("load_transcripts" %in% names(f))
+            .import_field("load_transcripts", "Load transcripts", "loading", "bool", TRUE,
+                default = isTRUE(def("load_transcripts")),
+                help = "bin1 spots as points, one per spot and gene, with its count")
     )
+    fields <- Filter(Negate(is.null), fields)
     gef <- if (length(p$gef_path)) basename(p$gef_path) else ""
     list(info = .import_info(Chip = sub("\\..*$", "", gef), Expression = gef), fields = fields)
 }
 
+# The types of the .gef files in `dir` or its feature_expression folder:
+# "bin" for a binned .gef, "cell" for a cell bin .gef
+.import_stereoseq_types <- function(dir) {
+    gef <- list.files(c(dir, file.path(dir, "feature_expression")), pattern = "\\.gef$")
+    cell <- grepl("cellbin\\.gef$", gef)
+    c("bin", "cell")[c(any(!cell), any(cell))]
+}
+
 .import_stereoseq_args <- function(form, values) {
-    out <- .import_scalar_args(form, values, need = "gef_path")
-    fields <- stats::setNames(form$fields, vapply(form$fields, `[[`, "", "key"))
-    val <- function(k) if (k %in% names(values)) values[[k]] else fields[[k]]$value
-    if (!val("type") %in% c("bin", "cell"))
-        stop("`type` must be \"bin\" or \"cell\"", call. = FALSE)
-    if (!grepl("^bin\\d+$", val("bin_size")))
-        stop("`bin_size` must be bin1 to bin200", call. = FALSE)
-    out
+    .import_scalar_args(form, values, need = "gef_path")
+}
+
+# The bin levels of the .gef at `gef` (its geneExp groups) and `current`, as
+# choices: value "bin<N>", labelled with the bin's side in µm when the .gef
+# gives the spot resolution. bin1 to bin200 when the .gef has none.
+.import_stereoseq_sizes <- function(gef, current = character()) {
+    levels <- character()
+    res <- NA_real_
+    gef <- if (length(gef)) as.character(gef[[1L]]) else ""
+    if (nzchar(gef) && file.exists(gef) && requireNamespace("rhdf5", quietly = TRUE)) {
+        l <- tryCatch(rhdf5::h5ls(gef, recursive = 2L), error = function(e) NULL)
+        if (!is.null(l))
+            levels <- l$name[l$group == "/geneExp" & grepl("^bin\\d+$", l$name)]
+        if (length(levels)) {
+            a <- tryCatch(rhdf5::h5readAttributes(gef,
+                paste0("geneExp/", levels[[1L]], "/expression")), error = function(e) list())
+            if (is.numeric(a$resolution) && length(a$resolution)) res <- as.numeric(a$resolution[[1L]])
+        }
+    }
+    if (!length(levels)) levels <- paste0("bin", c(1, 5, 10, 20, 50, 100, 150, 200))
+    levels <- union(levels, current[grepl("^bin\\d+$", current)])
+    n <- as.numeric(sub("^bin", "", levels))
+    levels <- levels[order(n)]
+    n <- sort(n)
+    lapply(seq_along(levels), function(i) list(value = levels[[i]], label = if (is.na(res))
+        levels[[i]] else paste0(levels[[i]], " (", format(n[[i]] * res / 1000,
+            trim = TRUE, drop0trailing = TRUE), " \u00b5m)")))
 }
 
 # ── Steps ────────────────────────────────────────────────────────────────────
