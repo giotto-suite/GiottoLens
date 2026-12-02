@@ -237,11 +237,11 @@
         list(meta = meta, summary = sprintf("%d clusters", length(lv)))
     })
 
-# Names the groups of a column from a labels node wired in, which takes its
-# groups from a result (Markers: one row per cluster with its first genes)
+# Names the groups of a column from a groups node wired in, which takes its
+# input groups from a result (Markers: one per cluster with its first genes)
 .steplib_cell_types <- function() .step("cell_types", "Cell types", kind = "cluster",
     fun = "annotateGiotto",
-    brief = "Names the groups of a column, such as clusters, with labels typed in a labels node.",
+    brief = "Names the groups of a column, such as clusters, by the outputs of a groups node.",
     params = list(
         .item_param("cluster_column", "groups", "cell_group"),
         .labels_param("labels", "labels"),
@@ -251,7 +251,7 @@
         if (!nzchar(p$name %||% "")) p$name <- "cell_type"
         p
     },
-    check = function(p) if (!length(p$labels)) "wire a labels node into labels",
+    check = function(p) if (!length(p$labels)) "wire a groups node into labels",
     chunk = quote(
         g <- Giotto::annotateGiotto(g, annotation_vector = .(labels),
             cluster_column = .(cluster_column$name), name = .(name))),
@@ -773,12 +773,13 @@
             list(op = "normalize", params = list(method = "log"))))),
         lapply(c("hvf", "pca", "nn_network", "cluster", "markers", "umap", "cell_types"),
             function(k) list(step = k))),
-    # The PCs the network and UMAP use, set once for both; the clusters'
-    # labels, by their markers
+    # The PCs the network and UMAP use, set once for both; the clusters
+    # grouped into cell types by their markers (a cluster in none keeps its
+    # number until it is)
     nodes = list(list(name = "pcs", wires = list(c("nn_network", "dimensions_to_use"),
         c("umap", "dimensions_to_use"))),
-        list(name = "labels", type = "labels", from = c("markers", "markers"),
-            wires = list(c("cell_types", "labels")))))
+        list(name = "cell_groups", type = "groups", value = list(unassigned = "keep"),
+            from = c("markers", "markers"), wires = list(c("cell_types", "labels")))))
 
 .template_interactions <- function() list(id = "interactions", label = "Spatial interactions",
     brief = "Which groups of cells are neighbors more or less often than by chance.",

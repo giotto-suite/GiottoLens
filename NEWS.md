@@ -1,11 +1,17 @@
 # GiottoLens (development version)
 
-* Workflows label clusters as cell types: a labels node lists the groups of a result (the
-  clusters of Markers) with each group's first genes and a box for its label, and the new
-  Cell types step writes the labels as a column with `annotateGiotto()`. The Preprocessing
-  template ends with both. In the editor a result is wired into a labels node's left port; the
-  library offers labels nodes beside values. From R: `add_node(type = "labels")`,
-  `label_from()`, `set_label()` and `labels()` on the workflow.
+* Workflows group clusters into cell types: a groups node takes the groups of a result (the
+  clusters of Markers, each shown with its first genes) and puts them into named outputs,
+  dragged one or several at a time, merged or left out; "assign all" gives each its own. The
+  new Cell types step writes the output names as a column with `annotateGiotto()`, and the
+  Preprocessing template ends with both. A group may go to several outputs with "overlap"
+  on, for steps comparing sets of groups; Cell types then waits, naming the groups to move.
+  A group in no output becomes NA, keeps its own name, or "other". From R:
+  `add_node(type = "groups")`, `group_from()`, `assign()`, `assign_all()`, `take_out()`,
+  `add_output()`, `rename_output()`, `remove_output()`, `set_overlap()`,
+  `set_unassigned()` and `group_map()` on the workflow.
+* In the workflow editor a wire being dragged has its kind's colour: amber from a value,
+  blue from a result.
 
 * A workflow is part of the viewer's work: `save()` keeps its steps, values, value nodes,
   wires and views, and each step's last result, and `open_save()` brings them back with the

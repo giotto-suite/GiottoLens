@@ -258,11 +258,12 @@ function paramRow(step, p, send) {
     row.append(p.type === 'range' ? rangeBox(step, p, send) : numberBox(step, p, send));
     return row;
   }
-  // Labels come from a labels node wired in; the step's own value has none
+  // Labels come from a groups node wired in (the row's port); the step's own
+  // value has none
   if (p.type === 'labels') {
-    let n = 0;
-    try { n = p.value ? Object.keys(JSON.parse(p.value)).length : 0; } catch (_) { /* none */ }
-    row.append(el('span', 'an-summary', n ? `${n} labelled` : 'wire a labels node'));
+    const note = el('span', 'an-summary', 'wire a groups node');
+    note.dataset.param = p.id;
+    row.append(note);
     return row;
   }
   if (p.type === 'text') {

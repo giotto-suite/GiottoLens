@@ -79,12 +79,16 @@ interface Param {
   [k: string]: unknown;
 }
 // A value node: `type` and `value` (as code) wait for its first wire
-// A labels node (type 'labels') also has the result it takes its groups from,
-// its labels by group, and the groups with their first genes
+// A groups node (type 'groups') also has the result it takes its input
+// groups from, those groups with their first genes, its named outputs with
+// the inputs each takes, whether an input may go to several (`overlap`),
+// what one in none becomes, and the inputs in several (`dups`)
 export interface ValueNode {
   name: string; type?: string | null; value?: string | null;
-  from?: { step: string; result: string } | null; labels?: Record<string, string>;
+  from?: { step: string; result: string } | null;
   groups?: { group: string; feats: string[] }[];
+  outputs?: { name: string; members: string[] }[];
+  overlap?: boolean; unassigned?: 'na' | 'keep' | 'other'; dups?: string[];
 }
 export interface Wire { node: string; step: string; param: string; override: boolean }
 interface LibStep {
@@ -133,7 +137,7 @@ interface WorkflowState {
 // `move`: steps `ids` (from the spine or detached groups) by the step `id` grabbed
 export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string }
   | { kind: 'move'; id: string; ids: string[] }
-  | { kind: 'op'; op: string } | { kind: 'opmove'; step: string; op: string } | { kind: 'node'; type?: 'labels' }
+  | { kind: 'op'; op: string } | { kind: 'opmove'; step: string; op: string } | { kind: 'node'; type?: 'groups' }
   | { kind: 'view'; view: ViewKind };
 
 // What analysis.js lends the view: its parameter rows and result tables
@@ -259,7 +263,7 @@ export function gapProblem(at: number): string | null {
   return null;
 }
 export const dragKind = (): string | null => dragging?.kind ?? null;
-// The type of the value node dragged from the library ('labels'), or null
+// The type of the value node dragged from the library ('groups'), or null
 export const draggedNodeType = (): string | null => dragging?.kind === 'node' ? dragging.type ?? null : null;
 // The view kind dragged from the library, or null
 export const draggedView = (): ViewKind | null => dragging?.kind === 'view' ? dragging.view : null;
@@ -1305,14 +1309,15 @@ function librarySections(keepEmpty = false): Section[] {
     it.dataset.node = 'value';
     values.push(it);
   }
-  if (match('labels', 'cell types', 'annotate', 'node')) {
-    const it = libItem('Labels', 'A label per group of a result with groups, such as the clusters ' +
-      'of Markers, with each group\'s first genes beside it. Wire a result into its left port and ' +
-      'its output into Cell types, which writes the labels as a column.',
-      { kind: 'node', type: 'labels' },
-      () => sendToR('workflow_node_add', { name: nextNodeName('labels'), type: 'labels' }), [],
-      'add a labels node');
-    it.dataset.node = 'labels';
+  if (match('groups', 'labels', 'cell types', 'merge', 'node')) {
+    const it = libItem('Groups', 'Puts the groups of a result, such as the clusters of Markers ' +
+      '(each shown with its first genes), into named outputs: one each, several merged into one, ' +
+      'or some left out. Wire a result into its left port and its output into Cell types, which ' +
+      'writes the output names as a column.',
+      { kind: 'node', type: 'groups' },
+      () => sendToR('workflow_node_add', { name: nextNodeName('groups'), type: 'groups' }), [],
+      'add a groups node');
+    it.dataset.node = 'groups';
     values.push(it);
   }
   out.push({ id: 'values', title: 'values', ic: 'variable', items: values });

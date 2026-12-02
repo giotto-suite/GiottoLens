@@ -135,7 +135,7 @@ export function createWorkflowPanel(body: HTMLElement, ctx: PanelCtx): PanelHand
   document.addEventListener('dragend', unmark);
   const saved = store.getState().workflowSpace;
   cam = saved ? { ...saved, spine: [...saved.spine], nodes: { ...saved.nodes }, groups: { ...saved.groups },
-    views: { ...saved.views }, viewsClosed: [...saved.viewsClosed ?? []] }
+    views: { ...saved.views }, viewsClosed: [...saved.viewsClosed ?? []], groupsOpen: [...saved.groupsOpen ?? []] }
     : { x: 0, y: 0, k: 1, spine: [0, 0], nodes: {}, groups: {}, views: {} };
   host.classList.toggle('wf-hide-over', !!cam.hide);
   host.classList.toggle('wf-tool-select', cam.tool === 'select');
@@ -302,7 +302,8 @@ function place(): void {
 function save(now = false): void {
   clearTimeout(saveTimer);
   const put = () => actions.setWorkflowSpace({ ...cam, spine: [...cam.spine], nodes: { ...cam.nodes },
-    groups: { ...cam.groups }, views: { ...cam.views }, viewsClosed: [...cam.viewsClosed ?? []] });
+    groups: { ...cam.groups }, views: { ...cam.views }, viewsClosed: [...cam.viewsClosed ?? []],
+    groupsOpen: [...cam.groupsOpen ?? []] });
   if (now) put(); else saveTimer = window.setTimeout(put, 400);
 }
 
@@ -882,10 +883,25 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
     if (cam.nodes) { delete cam.nodes[n.name]; save(true); }
     sendToR('workflow_node_remove', { name: n.name });
   });
-  const labels = n.type === 'labels';
-  if (labels) box.classList.add('wf-vnode-labels');
-  const ic = icon(labels ? 'tags' : 'variable');
-  hd.append(ic, name, el('span', 'wf-vnode-type', n.type ?? 'no type yet'), rm);
+  const grouping = n.type === 'groups';
+  const open = grouping && !!cam.groupsOpen?.includes(n.name);
+  if (grouping) box.classList.add('wf-vnode-groups', ...(open ? ['wf-open'] : []));
+  const ic = icon(grouping ? 'combine' : 'variable');
+  hd.append(ic, name, el('span', 'wf-vnode-type', n.type ?? 'no type yet'));
+  if (grouping) {
+    const fold = el('button', 'an-btn wf-gfold') as HTMLButtonElement;
+    fold.title = open ? 'close' : 'open: assign its input groups to outputs';
+    fold.append(icon(open ? 'chevron-up' : 'chevron-down'));
+    fold.addEventListener('click', e => {
+      e.stopPropagation();
+      const rest = (cam.groupsOpen ?? []).filter(x => x !== n.name);
+      cam.groupsOpen = open ? rest : [...rest, n.name];
+      save(true);
+      renderWorkflow();
+    });
+    hd.append(fold);
+  }
+  hd.append(rm);
   bindFloatMove(hd, `n:${n.name}`);
   const ws = (workflowModel()?.wires ?? []).filter(w => w.node === n.name);
   const over = ws.filter(w => w.override).length;
@@ -894,13 +910,13 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
   const out = el('span', 'wf-port wf-port-out');
   out.dataset.node = n.name;
   out.title = 'drag to a parameter\'s port to wire this value into it';
-  if (labels) {
-    // Its groups come in on the left, from a result with a group column
+  if (grouping) {
+    // Its input groups come in on the left, from a result with a group column
     const inp = el('span', 'wf-port wf-port-in wf-port-groups' + (n.from ? ' wf-port-used' : ''));
     inp.dataset.node = n.name;
-    inp.title = n.from ? `groups from ${n.from.step} (${n.from.result}); drag off to unwire`
+    inp.title = n.from ? `input groups from ${n.from.step} (${n.from.result}); drag off to unwire`
       : 'drag a result with groups here (Markers, each group vs rest)';
-    box.append(hd, labelsBody(n), uses, inp, out);
+    box.append(hd, groupsSummary(n), ...(open ? [groupsBody(n)] : []), uses, inp, out);
     return box;
   }
   const input = el('input', 'an-sel wf-vnode-value') as HTMLInputElement;
@@ -919,35 +935,200 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
   return box;
 }
 
-// A labels node's rows: the group, its label (the group's own name until one
-// is typed) and the group's first genes
-function labelsBody(n: ValueNode): HTMLElement {
-  const box = el('div', 'wf-labels');
-  const groups = n.groups ?? [];
-  if (!groups.length) {
-    box.append(el('div', 'panel-note wf-labels-none', n.from
-      ? 'its groups show once that step has run' : 'drag a result with groups onto its left port'));
+// A groups node closed: how many inputs go to how many outputs, and what is
+// wrong (an input in several outputs where that is not allowed)
+function groupsSummary(n: ValueNode): HTMLElement {
+  const ins = n.groups ?? [];
+  const outs = n.outputs ?? [];
+  const placed = new Set(outs.flatMap(o => o.members));
+  const none = ins.filter(g => !placed.has(g.group)).length;
+  const what = { na: 'NA', keep: 'their own names', other: 'other' }[n.unassigned ?? 'na'];
+  const line = el('div', 'wf-gsum', !ins.length
+    ? (n.from ? 'its input groups show once that step has run' : 'drag a result with groups onto its left port')
+    : `${ins.length} group${ins.length === 1 ? '' : 's'} → ${outs.length} output${outs.length === 1 ? '' : 's'}` +
+      (none ? ` · ${none} unassigned (${what})` : ''));
+  if (n.dups?.length) {
+    const warn = el('div', 'wf-gwarn', `${n.dups.join(', ')} in more than one output`);
+    warn.title = 'a step writing one value per cell takes one output per group: turn overlap off or move them';
+    const box = el('div', 'wf-gsumbox');
+    box.append(line, warn);
     return box;
   }
-  for (const g of groups) {
-    const row = el('div', 'wf-lrow');
-    row.dataset.group = g.group;
-    const inp = el('input', 'an-sel wf-linput') as HTMLInputElement;
-    inp.type = 'text';
-    inp.spellcheck = false;
-    inp.placeholder = g.group;
-    inp.value = n.labels?.[g.group] ?? '';
-    inp.disabled = !isConnected();
-    inp.title = `label for group ${g.group}; empty, it keeps its own name`;
-    inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); });
-    inp.addEventListener('change', () =>
-      sendToR('workflow_label', { name: n.name, group: g.group, label: inp.value.trim() }));
-    const feats = el('span', 'wf-lfeats', g.feats.join(' '));
-    feats.title = g.feats.join(', ');
-    row.append(el('span', 'wf-lgroup', g.group), inp, feats);
-    box.append(row);
+  return line;
+}
+
+// What is dragged inside a groups node: input groups, from an output or from
+// the inputs
+let gDrag: { node: string; groups: string[]; from: string | null } | null = null;
+const gSelected = new Map<string, Set<string>>();   // by node: the inputs picked
+const gSend = (name: string, op: string, more: Record<string, unknown> = {}) =>
+  sendToR('workflow_groups', { name, op, ...more });
+function nextOutput(n: ValueNode): string {
+  const taken = new Set((n.outputs ?? []).map(o => o.name));
+  let i = taken.size + 1;
+  while (taken.has(`group_${i}`)) i++;
+  return `group_${i}`;
+}
+
+// A groups node opened: its inputs on the left (each with its first genes),
+// dragged one or picked several at a time onto its named outputs on the
+// right, or onto "new output"; a chip's × takes it out again
+function groupsBody(n: ValueNode): HTMLElement {
+  const body = el('div', 'wf-gbody');
+  const live = isConnected();
+  const tools = el('div', 'wf-gtools');
+  const all = el('button', 'an-btn', 'assign all') as HTMLButtonElement;
+  all.title = 'each input group into an output of its own, named as it is, in place of the outputs';
+  all.disabled = !live || !(n.groups ?? []).length;
+  all.addEventListener('click', e => { e.stopPropagation(); gSend(n.name, 'assign_all'); });
+  const clear = el('button', 'an-btn', 'clear') as HTMLButtonElement;
+  clear.title = 'remove every output';
+  clear.disabled = !live || !(n.outputs ?? []).length;
+  clear.addEventListener('click', e => { e.stopPropagation(); gSend(n.name, 'remove_output'); });
+  const ov = el('label', 'wf-gopt');
+  const cb = el('input') as HTMLInputElement;
+  cb.type = 'checkbox';
+  cb.checked = !!n.overlap;
+  cb.disabled = !live;
+  cb.addEventListener('change', () => gSend(n.name, 'overlap', { on: cb.checked }));
+  ov.title = 'let an input group go to several outputs (for steps comparing sets of groups); ' +
+    'turned off, each keeps its first';
+  ov.append(cb, document.createTextNode('overlap'));
+  const un = el('label', 'wf-gopt');
+  const sel = el('select', 'an-sel') as HTMLSelectElement;
+  for (const [v, t] of [['na', 'NA'], ['keep', 'own name'], ['other', 'other']]) {
+    const o = el('option', '', t) as HTMLOptionElement;
+    o.value = v;
+    sel.append(o);
   }
-  return box;
+  sel.value = n.unassigned ?? 'na';
+  sel.disabled = !live;
+  sel.addEventListener('change', () => gSend(n.name, 'unassigned', { how: sel.value }));
+  un.title = 'what an input group in no output becomes';
+  un.append(document.createTextNode('unassigned'), sel);
+  tools.append(all, clear, ov, un);
+
+  const picked = gSelected.get(n.name) ?? new Set<string>();
+  gSelected.set(n.name, picked);
+  const outsOf = (g: string) => (n.outputs ?? []).filter(o => o.members.includes(g)).map(o => o.name);
+  const dups = new Set(n.dups ?? []);
+  const startDrag = (e: DragEvent, groups: string[], from: string | null) => {
+    e.stopPropagation();
+    gDrag = { node: n.name, groups, from };
+    e.dataTransfer?.setData('text/plain', groups.join(','));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  };
+  const target = (zone: HTMLElement, drop: (d: NonNullable<typeof gDrag>) => void) => {
+    zone.addEventListener('dragover', e => {
+      if (gDrag?.node !== n.name) return;
+      e.preventDefault();
+      e.stopPropagation();
+      zone.classList.add('wf-gover');
+    });
+    zone.addEventListener('dragleave', () => zone.classList.remove('wf-gover'));
+    zone.addEventListener('drop', e => {
+      zone.classList.remove('wf-gover');
+      if (gDrag?.node !== n.name) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const d = gDrag;
+      gDrag = null;
+      picked.clear();
+      drop(d);
+    });
+  };
+
+  const ins = el('div', 'wf-gins');
+  ins.append(el('div', 'wf-ghd', 'inputs'));
+  let last: string | null = null;
+  const order = (n.groups ?? []).map(g => g.group);
+  for (const g of n.groups ?? []) {
+    const o = outsOf(g.group);
+    const row = el('div', 'wf-gin' + (o.length ? ' wf-gin-placed' : '') + (dups.has(g.group) ? ' wf-gin-dup' : '') +
+      (picked.has(g.group) ? ' wf-picked' : ''));
+    row.dataset.group = g.group;
+    row.draggable = live;
+    row.title = (o.length ? `in ${o.join(', ')}` : 'in no output') +
+      '; click to pick (Shift: a run), drag onto an output';
+    row.append(el('span', 'wf-ggroup', g.group), el('span', 'wf-lfeats', g.feats.join(' ')));
+    row.addEventListener('pointerdown', e => e.stopPropagation());
+    row.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.shiftKey && last) {
+        const [a, b] = [order.indexOf(last), order.indexOf(g.group)].sort((x, y) => x - y);
+        for (const k of order.slice(a, b + 1)) picked.add(k);
+      } else if (picked.has(g.group)) picked.delete(g.group);
+      else picked.add(g.group);
+      last = g.group;
+      renderWorkflow();
+    });
+    row.addEventListener('dragstart', e =>
+      startDrag(e, picked.has(g.group) ? order.filter(k => picked.has(k)) : [g.group], null));
+    ins.append(row);
+  }
+  // Dropped back on the inputs: in no output
+  target(ins, d => gSend(n.name, d.from ? 'take_out' : 'assign', d.from
+    ? { groups: d.groups, output: d.from } : { groups: d.groups, output: null }));
+
+  const outs = el('div', 'wf-gouts');
+  outs.append(el('div', 'wf-ghd', 'outputs'));
+  for (const o of n.outputs ?? []) {
+    const box = el('div', 'wf-gout');
+    box.dataset.output = o.name;
+    const head = el('div', 'wf-gout-hd');
+    const nm = el('span', 'wf-gout-name', o.name);
+    nm.title = 'double-click to rename';
+    nm.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      editName(nm, o.name, v => !v.trim() ? 'a name is needed'
+        : v !== o.name && (n.outputs ?? []).some(x => x.name === v) ? 'taken' : null,
+        to => gSend(n.name, 'rename_output', { output: o.name, to }), () => {});
+    });
+    const x = el('button', 'an-btn wf-remove') as HTMLButtonElement;
+    x.title = 'remove this output; its groups go unassigned';
+    x.append(icon('x'));
+    x.disabled = !live;
+    x.addEventListener('click', e => { e.stopPropagation(); gSend(n.name, 'remove_output', { output: o.name }); });
+    head.append(nm, el('span', 'wf-lfeats', String(o.members.length)), x);
+    const chips = el('div', 'wf-gchips');
+    for (const m of o.members) {
+      const chip = el('span', 'wf-gchip' + (dups.has(m) ? ' wf-gin-dup' : ''));
+      chip.draggable = live;
+      chip.dataset.group = m;
+      chip.append(document.createTextNode(m));
+      const cx = el('button', 'wf-gchip-x', '×') as HTMLButtonElement;
+      cx.title = `take ${m} out of ${o.name}`;
+      cx.addEventListener('click', e => {
+        e.stopPropagation();
+        gSend(n.name, 'take_out', { groups: [m], output: o.name });
+      });
+      chip.append(cx);
+      chip.addEventListener('pointerdown', e => e.stopPropagation());
+      chip.addEventListener('dragstart', e => startDrag(e, [m], o.name));
+      chips.append(chip);
+    }
+    if (!o.members.length) chips.append(el('span', 'wf-gempty', 'drop groups here'));
+    box.append(head, chips);
+    // From another output it moves unless overlap keeps it there too
+    target(box, d => {
+      if (d.from === o.name) return;
+      gSend(n.name, 'assign', { groups: d.groups, output: o.name });
+      if (d.from && n.overlap) gSend(n.name, 'take_out', { groups: d.groups, output: d.from });
+    });
+    outs.append(box);
+  }
+  const fresh = el('div', 'wf-gout wf-gnew', '+ new output');
+  fresh.title = 'drop groups here for a new output, or click for an empty one';
+  fresh.addEventListener('click', e => { e.stopPropagation(); if (live) gSend(n.name, 'add_output', { output: nextOutput(n) }); });
+  target(fresh, d => {
+    gSend(n.name, 'assign', { groups: d.groups, output: nextOutput(n) });
+    if (d.from && n.overlap) gSend(n.name, 'take_out', { groups: d.groups, output: d.from });
+  });
+  outs.append(fresh);
+  const cols = el('div', 'wf-gcols');
+  cols.append(ins, outs);
+  body.append(tools, cols);
+  return body;
 }
 
 // A node's or group's head moves it, with the selected nodes and groups when
@@ -1129,7 +1310,7 @@ function wireDrag(node: string, from: { step: string; param: string } | null, e:
   for (const p of ports) p.classList.add(takes(p) ? 'wf-port-ok' : 'wf-port-no');
   host!.classList.add('wf-wiring');
   const a = anchor(outPort(node));
-  temp = pathEl('', 'wf-wire-path wf-wire-temp');
+  temp = pathEl('', 'wf-wire-path wf-wire-temp wf-wire-temp-value');
   svg?.append(temp);
   // The wire picked up leaves its port while it is dragged
   const picked = from ? svg?.querySelector<SVGPathElement>(
@@ -1395,7 +1576,7 @@ const viewOf = (id: string) => workflowModel()?.views?.find(v => v.id === id);
 function dragWire(from: [number, number] | null, ends: HTMLElement[], box: string, e: PointerEvent,
   drop: (p: HTMLElement) => void, away: (over: Element | null, x: number, y: number) => void,
   lifted: SVGPathElement | null = null): void {
-  temp = pathEl('', 'wf-wire-path wf-wire-temp');
+  temp = pathEl('', 'wf-wire-path wf-wire-temp wf-wire-temp-result');
   svg?.append(temp);
   lifted?.classList.add('wf-wire-lifted');
   const x0 = e.clientX;
@@ -1445,7 +1626,7 @@ function resultDrag(step: string, result: string, e: PointerEvent): void {
   });
   dragWire(anchor(resPort(step, result)), ends, '.wf-view, .wf-vnode', e,
     p => p.classList.contains('wf-port-groups')
-      ? sendToR('workflow_label_from', { name: p.dataset.node, id: step, result })
+      ? gSend(p.dataset.node!, 'from', { id: step, result })
       : sendToR('workflow_view_connect', { view: p.closest<HTMLElement>('.wf-view')!.dataset.view, id: step, result }),
     (over, x, y) => {
       if (over !== host && over !== world) return;
@@ -1463,8 +1644,8 @@ function groupsDrag(name: string, e: PointerEvent): void {
   const ends = mark(resPorts(), p => grouped(p.dataset.step!, p.dataset.result!));
   const lifted = n.from ? svg?.querySelector<SVGPathElement>(`path[data-labels="${CSS.escape(name)}"]`) ?? null : null;
   dragWire(anchor(groupsPort(name)), ends, '.wf-step', e,
-    p => sendToR('workflow_label_from', { name, id: p.dataset.step, result: p.dataset.result }),
-    () => { if (n.from) sendToR('workflow_label_from', { name }); }, lifted);
+    p => gSend(name, 'from', { id: p.dataset.step, result: p.dataset.result }),
+    () => { if (n.from) gSend(name, 'from'); }, lifted);
 }
 
 // From a view's port: to a result it fits, wired in its place; off, unwired

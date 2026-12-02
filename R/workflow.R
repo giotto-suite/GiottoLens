@@ -194,11 +194,12 @@
 
 # The node types a parameter of type `type` takes a wire from (its port)
 .bindable <- function(type) switch(type %||% "", range = "range", number = "number",
-    text = "text", labels = "labels", character())
+    text = "text", labels = "groups", character())
 
 # A node's value of type `type` from `value` (R value, or text from the page:
 # "1:12", "15")
 .node_value <- function(type, value) {
+    if (identical(type, "groups")) return(.groups_value(value))
     if (is.null(value)) return(NULL)
     par <- list(type = type)
     if (identical(type, "number") && is.character(value)) value <- as.numeric(value)
@@ -323,11 +324,43 @@
 
 # A parameter naming an item of `kind`; empty takes the first of `prefer`
 # the object has, else the last made above the step
-# The types of value nodes; and how many genes a labels node shows a group by
-.node_types <- c("range", "number", "text", "labels")
+# The types of value nodes; and how many genes a groups node shows a group by
+.node_types <- c("range", "number", "text", "groups")
 .label_feats <- 5L
 
-# A parameter taking labels by group, from a labels node wired into it
+# A groups node's value, checked: `outputs` (each a name and the input groups
+# it takes, in order), whether an input may go to several outputs (`overlap`),
+# and what becomes of an input in none (`unassigned`: "na", "keep" its own
+# name, or "other")
+.groups_value <- function(v) {
+    if (is.null(v)) v <- list()
+    if (!is.list(v)) stop("must be a list of outputs", call. = FALSE)
+    one <- function(x) is.character(x) && length(x) == 1L && !is.na(x)
+    outs <- list()
+    for (o in v$outputs %||% list()) {
+        if (!is.list(o) || !one(o$name) || !nzchar(trimws(o$name)))
+            stop("each output needs a name", call. = FALSE)
+        nm <- trimws(o$name)
+        if (nm %in% vapply(outs, `[[`, "", "name"))
+            stop("two outputs are named '", nm, "'", call. = FALSE)
+        m <- unlist(o$members %||% list())
+        if (length(m) && (!is.character(m) && !is.numeric(m)))
+            stop("output '", nm, "' takes groups by name", call. = FALSE)
+        m <- unique(as.character(m[!is.na(m)]))
+        outs[[length(outs) + 1L]] <- list(name = nm, members = m)
+    }
+    un <- v$unassigned %||% "na"
+    if (!one(un) || !un %in% c("na", "keep", "other"))
+        stop("`unassigned` must be \"na\", \"keep\" or \"other\"", call. = FALSE)
+    list(outputs = outs, overlap = isTRUE(v$overlap), unassigned = un)
+}
+# A groups node's value as text
+.groups_text <- function(v) {
+    n <- length(v$outputs)
+    sprintf("%d output%s%s", n, if (n == 1L) "" else "s", if (isTRUE(v$overlap)) ", overlapping" else "")
+}
+
+# A parameter taking a label per group, from a groups node wired into it
 .labels_param <- function(id, label) list(id = id, label = label, type = "labels",
     choices = list(), default = "")
 
@@ -1011,8 +1044,8 @@
                 name <- nd$name
                 k <- 1L
                 while (name %in% names(private$value_nodes)) name <- paste0(nd$name, "_", k <- k + 1L)
-                self$add_node(name, type = nd$type)
-                if (!is.null(nd$from)) self$label_from(name, ids[[match(nd$from[[1L]], steps)]],
+                self$add_node(name, value = nd$value, type = nd$type)
+                if (!is.null(nd$from)) self$group_from(name, ids[[match(nd$from[[1L]], steps)]],
                     if (length(nd$from) > 1L) nd$from[[2L]])
                 for (w in nd$wires) self$connect(name, ids[[match(w[[1L]], steps)]], w[[2L]])
             }
@@ -1276,44 +1309,104 @@
             invisible(self)
         },
 
-        # Labels node `name` (a value node of type "labels") takes its groups
-        # from result `result` of step `id` (default: its first result with a
-        # group column): a label per group, the group's first genes beside it.
-        # A group left unlabelled keeps its own name. `id` NULL: from nothing.
-        label_from = function(name, id = NULL, result = NULL) {
-            nd <- private$node(name)
-            if (!identical(nd$type, "labels"))
-                stop("[LensWorkflow] node '", name, "' is a ", nd$type %||% "node with no type",
-                    ", not labels", call. = FALSE)
+        # Groups node `name` (a value node of type "groups") takes its input
+        # groups from result `result` of step `id` (default: its first result
+        # with a group column), each shown with its first genes. `id` NULL:
+        # from nothing.
+        group_from = function(name, id = NULL, result = NULL) {
+            private$groups_node(name)
             private$value_nodes[[name]]["from"] <- list(if (!is.null(id))
                 list(step = id, result = private$group_result(id, result)))
             private$notify()
             invisible(self)
         },
-        # Label group `group` of labels node `name` ("" takes its label away)
-        set_label = function(name, group, label) {
-            nd <- private$node(name)
-            if (!identical(nd$type, "labels"))
-                stop("[LensWorkflow] node '", name, "' is not a labels node", call. = FALSE)
-            if (!is.character(group) || length(group) != 1L || is.na(group) || !nzchar(group))
-                stop("[LensWorkflow] `group` must be one group name", call. = FALSE)
-            v <- as.list(nd$value %||% character())
-            v[[group]] <- label %||% ""
-            private$value_nodes[[name]]$value <- private$node_value(name, "labels", v)
+        # Put input groups `groups` into output `output` of groups node `name`
+        # (made when there is none); without overlap they leave the others.
+        # `output` NULL: into none.
+        assign = function(name, groups, output = NULL) {
+            v <- private$groups_node(name)$value
+            groups <- unique(as.character(groups))
+            if (!length(groups) || anyNA(groups))
+                stop("[LensWorkflow] `groups` must name input groups", call. = FALSE)
+            outs <- v$outputs
+            if (is.null(output) || !isTRUE(v$overlap))
+                outs <- lapply(outs, function(o) { o$members <- setdiff(o$members, groups); o })
+            if (!is.null(output)) {
+                i <- match(output, vapply(outs, `[[`, "", "name"))
+                if (is.na(i)) outs[[i <- length(outs) + 1L]] <- list(name = output, members = character())
+                outs[[i]]$members <- union(outs[[i]]$members, groups)
+            }
+            private$set_groups(name, outs)
+        },
+        # Take input groups `groups` out of output `output` of groups node
+        # `name` only
+        take_out = function(name, groups, output) {
+            v <- private$groups_node(name)$value
+            i <- private$output_index(name, v, output)
+            v$outputs[[i]]$members <- setdiff(v$outputs[[i]]$members, as.character(groups))
+            private$set_groups(name, v$outputs)
+        },
+        # Each input group of groups node `name` into an output of its own,
+        # named as it is, in place of the outputs it has
+        assign_all = function(name) {
+            nd <- private$groups_node(name)
+            gs <- vapply(private$node_groups(nd), `[[`, "", "group")
+            if (!length(gs)) stop("[LensWorkflow] groups '", name, "' has no input groups yet: ",
+                "take them from a result that has run", call. = FALSE)
+            private$set_groups(name, lapply(gs, function(g) list(name = g, members = g)))
+        },
+        # Add output `output` to groups node `name`, empty
+        add_output = function(name, output) {
+            v <- private$groups_node(name)$value
+            private$set_groups(name, c(v$outputs, list(list(name = output, members = character()))))
+        },
+        rename_output = function(name, output, to) {
+            v <- private$groups_node(name)$value
+            i <- private$output_index(name, v, output)
+            v$outputs[[i]]$name <- to
+            private$set_groups(name, v$outputs)
+        },
+        # Remove output `output` (its groups go unassigned) or, `output` NULL,
+        # every output
+        remove_output = function(name, output = NULL) {
+            v <- private$groups_node(name)$value
+            outs <- if (is.null(output)) list() else v$outputs[-private$output_index(name, v, output)]
+            private$set_groups(name, outs)
+        },
+        # Whether an input group of groups node `name` may go to several
+        # outputs; turned off, each keeps its first
+        set_overlap = function(name, on) {
+            v <- private$groups_node(name)$value
+            v$overlap <- isTRUE(on)
+            if (!v$overlap) {
+                seen <- character()
+                for (i in seq_along(v$outputs)) {
+                    v$outputs[[i]]$members <- setdiff(v$outputs[[i]]$members, seen)
+                    seen <- c(seen, v$outputs[[i]]$members)
+                }
+            }
+            private$value_nodes[[name]]$value <- private$node_value(name, "groups", v)
             private$notify()
             invisible(self)
         },
-        # The groups of labels node `name`: group, label ("" for none), and its
-        # first genes
-        labels = function(name) {
-            nd <- private$node(name)
+        # What an input group of groups node `name` in no output becomes:
+        # "na", "keep" (its own name) or "other"
+        set_unassigned = function(name, how) {
+            v <- private$groups_node(name)$value
+            v$unassigned <- how
+            private$value_nodes[[name]]$value <- private$node_value(name, "groups", v)
+            private$notify()
+            invisible(self)
+        },
+        # The input groups of groups node `name`: group, the outputs it is in,
+        # and its first genes
+        group_map = function(name) {
+            nd <- private$groups_node(name)
             gs <- private$node_groups(nd)
-            lab <- nd$value %||% character()
+            of <- function(g) vapply(Filter(function(o) g %in% o$members, nd$value$outputs),
+                `[[`, "", "name")
             data.frame(group = vapply(gs, `[[`, "", "group"),
-                label = vapply(gs, function(x) {
-                    l <- unname(lab[x$group])
-                    if (length(l) && !is.na(l)) l else ""
-                }, ""),
+                outputs = vapply(gs, function(x) paste(of(x$group), collapse = ", "), ""),
                 feats = vapply(gs, function(x) paste(x$feats, collapse = ", "), ""))
         },
 
@@ -1498,10 +1591,7 @@
             nms <- vapply(nd, `[[`, "", "name")
             data.frame(name = nms,
                 type = vapply(nd, function(x) x$type %||% "", ""),
-                value = vapply(nd, function(x) {
-                    v <- private$node_out(x)
-                    if (!length(v)) "" else .value_text(v)
-                }, ""),
+                value = vapply(nd, private$node_text, ""),
                 used_by = by(nms, FALSE), overridden_by = by(nms, TRUE))
         },
 
@@ -1643,8 +1733,7 @@
                 if (is.na(w)) return(NULL)
                 wr <- private$wire_list[[w]]
                 nd <- private$value_nodes[[wr$node]]
-                list(node = wr$node, override = wr$override,
-                    value = if (!is.null(nd$value)) .value_text(nd$value) else "")
+                list(node = wr$node, override = wr$override, value = private$node_text(nd))
             }
             item_list <- function(av) unname(lapply(av, function(it)
                 list(kind = it$kind, name = it$name, by = it$by %||% "")))
@@ -1711,11 +1800,17 @@
                     c(x[c("kind", "name", "filled")], list(used_by = as.list(x$used_by)))),
                 disk = disk, library = lib(disk), templates = templates, ops = ops,
                 nodes = unname(lapply(private$value_nodes, function(nd) c(list(name = nd$name,
-                    type = nd$type, value = if (!is.null(nd$value)) .value_text(nd$value)),
-                    if (identical(nd$type, "labels")) list(from = nd$from,
-                        labels = as.list(nd$value %||% stats::setNames(character(), character())),
-                        groups = lapply(private$node_groups(nd), function(x)
-                            list(group = x$group, feats = as.list(x$feats))))))),
+                    type = nd$type, value = private$node_text(nd)),
+                    if (identical(nd$type, "groups")) {
+                        v <- nd$value %||% .groups_value(list())
+                        out <- private$node_out(nd)
+                        list(from = nd$from, overlap = v$overlap, unassigned = v$unassigned,
+                            outputs = lapply(v$outputs, function(o) list(name = o$name,
+                                members = as.list(o$members))),
+                            dups = as.list(attr(out, "dups")),
+                            groups = lapply(private$node_groups(nd), function(x)
+                                list(group = x$group, feats = as.list(x$feats))))
+                    }))),
                 wires = lapply(private$wire_list, function(w) w[c("node", "step", "param", "override")]),
                 views = unname(lapply(private$view_list, function(v) c(list(id = v$id,
                     step = v$step, result = v$result, view = v$view), list(columns = if (length(v$columns)) v$columns
@@ -1738,8 +1833,10 @@
                 spine = unname(lapply(private$spine, inst)),
                 loose = unname(lapply(private$loose, function(i) c(inst(i), list(group = i$group)))),
                 nodes = unname(lapply(private$value_nodes, function(n)
-                    list(name = n$name, type = n$type, value = if (identical(n$type, "labels"))
-                        as.list(n$value) else n$value, from = n$from))),
+                    list(name = n$name, type = n$type, value = if (identical(n$type, "groups"))
+                        list(outputs = lapply(n$value$outputs, function(o) list(name = o$name,
+                            members = as.list(o$members))), overlap = n$value$overlap,
+                            unassigned = n$value$unassigned) else n$value, from = n$from))),
                 wires = private$wire_list,
                 views = unname(lapply(private$view_list, function(v) list(id = v$id, step = v$step,
                     result = v$result, view = v$view, columns = v$columns))),
@@ -1802,12 +1899,12 @@
                 ok <- is.list(n) && !inherits(tryCatch(private$check_node_name(n$name),
                     error = function(e) e), "error") &&
                     (is.null(n$type) || isTRUE(n$type %in% .node_types))
-                raw <- if (ok && !identical(n$type, "labels")) unlist(n$value) else n$value
+                raw <- if (ok && !identical(n$type, "groups")) unlist(n$value) else n$value
                 val <- if (ok && !is.null(n$type)) tryCatch(list(.node_value(n$type, raw)),
                     error = function(e) NULL) else list(NULL)
                 if (!ok || is.null(val)) { lose(paste("value", if (one(n$name)) n$name else "")); next }
                 from <- NULL
-                if (identical(n$type, "labels") && is.list(n$from)) {
+                if (identical(n$type, "groups") && is.list(n$from)) {
                     f <- n$from
                     res <- if (one(f$step) && f$step %in% c(names(spine), names(loose)))
                         tryCatch(private$group_result(f$step, if (one(f$result)) f$result),
@@ -1920,7 +2017,11 @@
         code = function() {
             pl <- private$plan()
             out <- sprintf("# g: the object of %s", private$root)
-            outs <- lapply(private$value_nodes, private$node_out)
+            outs <- lapply(private$value_nodes, function(nd) {
+                v <- private$node_out(nd)
+                if (!is.null(v)) attr(v, "dups") <- NULL
+                v
+            })
             set <- Filter(function(v) length(v) > 0L, outs)
             if (length(set)) out <- c(out, "", "# Values", vapply(names(set), function(n)
                 paste(n, "<-", .value_text(set[[n]])), ""))
@@ -1992,7 +2093,29 @@
                 "' with groups; results with groups: ", paste(ids, collapse = ", "), call. = FALSE)
             result
         },
-        # A labels node's groups, from the last result of the step it takes
+        # Groups node `name`, checked to be one
+        groups_node = function(name) {
+            nd <- private$node(name)
+            if (!identical(nd$type, "groups"))
+                stop("[LensWorkflow] node '", name, "' is a ", nd$type %||% "node with no type",
+                    ", not groups", call. = FALSE)
+            if (is.null(nd$value)) nd$value <- .groups_value(list())
+            nd
+        },
+        set_groups = function(name, outs) {
+            v <- private$groups_node(name)$value
+            v$outputs <- outs
+            private$value_nodes[[name]]$value <- private$node_value(name, "groups", v)
+            private$notify()
+            invisible(self)
+        },
+        output_index = function(name, v, output) {
+            i <- match(output, vapply(v$outputs, `[[`, "", "name"))
+            if (is.na(i)) stop("[LensWorkflow] groups '", name, "' has no output '", output, "'",
+                call. = FALSE)
+            i
+        },
+        # A groups node's input groups, from the last result of the step it takes
         # them from: list(group, feats (the first .label_feats genes of the
         # group, in the table's order)), in group order
         node_groups = function(nd) {
@@ -2013,17 +2136,30 @@
             lapply(lv, function(k) list(group = k, feats = if (!is.null(fcol) && fcol %in% names(t))
                 utils::head(as.character(t[[fcol]][!is.na(g) & g == k]), .label_feats) else character()))
         },
-        # What a node gives the parameters wired from it: a labels node's
-        # labels over every group it has, a group without one by its own name
+        # What a node gives the parameters wired from it: a groups node's
+        # output name per input group (those in none as `unassigned` says;
+        # "na": left out). Inputs in several outputs are its "dups".
         node_out = function(nd) {
-            if (!identical(nd$type, "labels")) return(nd$value)
+            if (!identical(nd$type, "groups")) return(nd$value)
+            v <- nd$value %||% .groups_value(list())
             gs <- vapply(private$node_groups(nd), `[[`, "", "group")
-            lab <- nd$value %||% character()
-            if (!length(gs)) return(lab)
-            out <- stats::setNames(gs, gs)
-            hit <- intersect(names(lab), gs)
-            out[hit] <- lab[hit]
+            pairs <- unlist(lapply(v$outputs, function(o) {
+                m <- if (length(gs)) intersect(o$members, gs) else o$members
+                stats::setNames(rep(o$name, length(m)), m)
+            }))
+            out <- pairs[!duplicated(names(pairs))] %||% stats::setNames(character(), character())
+            rest <- setdiff(gs, names(out))
+            if (length(rest) && v$unassigned != "na")
+                out[rest] <- if (v$unassigned == "keep") rest else "other"
+            out <- out[.group_order(names(out))]
+            dups <- unique(names(pairs)[duplicated(names(pairs))])
+            if (length(dups)) attr(out, "dups") <- dups
             out
+        },
+        # A node's value as text
+        node_text = function(nd) {
+            if (identical(nd$type, "groups")) return(.groups_text(nd$value %||% .groups_value(list())))
+            if (is.null(nd$value)) "" else .value_text(nd$value)
         },
 
         # Result `r`'s tables (`tabs`: their names, default the data frames it
@@ -2267,8 +2403,14 @@
                         node <- private$wire_list[[w]]$node
                         nd <- private$value_nodes[[node]]
                         val <- private$node_out(nd)
-                        bad <- if (identical(nd$type, "labels") && !length(val))
-                                sprintf("labels '%s' has no groups: take them from a result", node)
+                        dups <- attr(val, "dups")
+                        bad <- if (length(dups))
+                                sprintf(paste("groups '%s' puts %s in more than one output; %s",
+                                    "takes one output per group: turn overlap off or move %s"), node,
+                                    paste(dups, collapse = ", "), step$label,
+                                    if (length(dups) == 1L) "it" else "them")
+                            else if (identical(nd$type, "groups") && !length(val))
+                                sprintf("groups '%s' puts no group in an output yet", node)
                             else if (is.null(val)) sprintf("value '%s' has no value", node)
                             else if (!nd$type %in% .bindable(par$type))
                                 sprintf("value '%s' is a %s, not a %s", node, nd$type, par$type)

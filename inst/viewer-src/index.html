@@ -522,22 +522,54 @@
     .wf-wire-used { stroke: var(--wire); }
     .wf-wire-over { stroke: var(--wire); stroke-opacity: 0.3; stroke-dasharray: 4 4; }
     .wf-hide-over .wf-wire-over { display: none; }
-    .wf-wire-temp { stroke: var(--accent); stroke-dasharray: 5 3; }
+    /* A wire being dragged: its kind's colour, dashed and faded: a value's
+       amber, a result's blue */
+    .wf-wire-temp { stroke-dasharray: 5 3; stroke-opacity: 0.7; }
+    .wf-wire-temp-value { stroke: var(--wire); }
+    .wf-wire-temp-result { stroke: var(--accent); }
     .wf-wire-lifted { display: none; }
     .wf-vnode { position: absolute; width: 180px; padding: 4px 6px 6px; border: 1px solid var(--wire-line); border-radius: 6px;
       background: var(--bg-1); box-shadow: 0 2px 8px color-mix(in srgb, var(--shade) 25%, transparent); }
     .wf-vnode-untyped { border-style: dashed; border-color: var(--fg-4); }
     .wf-vnode-hd { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; cursor: move; user-select: none; touch-action: none; }
     .wf-vnode-hd > svg { width: 12px; height: 12px; color: var(--wire); }
-    /* A labels node: a row per group, its label and first genes */
-    .wf-vnode-labels { width: 300px; }
-    .wf-labels { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; max-height: 320px; overflow-y: auto; }
-    .wf-lrow { display: flex; align-items: center; gap: 5px; font-size: 10px; }
-    .wf-lgroup { flex: 0 0 26px; text-align: right; color: var(--fg-3); font-family: monospace; }
-    .wf-linput { flex: 0 0 110px; min-width: 0; font-size: 10px; padding: 1px 4px; }
-    .wf-lfeats { flex: 1; min-width: 0; color: var(--fg-3); font-family: monospace; overflow: hidden;
+    /* A groups node: closed, a summary; open, its inputs (left) dragged onto
+       its named outputs (right) */
+    .wf-vnode-groups { width: 220px; }
+    .wf-vnode-groups.wf-open { width: 440px; }
+    .wf-gfold { margin-left: auto; }
+    .wf-gfold svg { width: 12px; height: 12px; }
+    .wf-gsum { font-size: 10px; color: var(--fg-2); margin: 4px 0 2px; }
+    .wf-gwarn { font-size: 10px; color: var(--err-text); margin-bottom: 2px; }
+    .wf-gbody { margin: 4px 0; }
+    .wf-gtools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 10px; }
+    .wf-gopt { display: flex; align-items: center; gap: 4px; color: var(--fg-2); }
+    .wf-gopt select { font-size: 10px; padding: 0 2px; }
+    .wf-gcols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .wf-ghd { font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-3); margin-bottom: 3px; }
+    .wf-gins, .wf-gouts { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow-y: auto;
+      min-height: 40px; border-radius: 4px; }
+    .wf-gin { display: flex; align-items: center; gap: 5px; padding: 1px 4px; border-radius: 3px; font-size: 10px;
+      cursor: grab; border: 1px solid transparent; }
+    .wf-gin:hover { background: var(--hover-tint); }
+    .wf-gin.wf-picked { background: var(--accent-bg); border-color: var(--accent); }
+    .wf-gin.wf-gin-placed .wf-ggroup { color: var(--fg-3); }
+    .wf-ggroup { flex: 0 0 auto; min-width: 18px; text-align: right; font-family: monospace; color: var(--fg-0); }
+    .wf-gin-dup, .wf-gchip.wf-gin-dup { border-color: var(--err); }
+    .wf-lfeats { flex: 1; min-width: 0; color: var(--fg-3); font-family: monospace; font-size: 10px; overflow: hidden;
       text-overflow: ellipsis; white-space: nowrap; }
-    .wf-labels-none { font-size: 10px; }
+    .wf-gout { border: 1px solid var(--bg-3); border-radius: 4px; padding: 3px 4px; font-size: 10px; }
+    .wf-gout-hd { display: flex; align-items: center; gap: 4px; }
+    .wf-gout-name { font-weight: 600; color: var(--fg-0); cursor: text; }
+    .wf-gout-hd .wf-lfeats { text-align: right; }
+    .wf-gchips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+    .wf-gchip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 5px; border-radius: 8px;
+      border: 1px solid var(--bg-3); background: var(--bg-2); font-family: monospace; cursor: grab; }
+    .wf-gchip-x { border: none; background: none; color: var(--fg-3); cursor: pointer; font-size: 11px; line-height: 1; padding: 0 2px; }
+    .wf-gchip-x:hover { color: var(--err-icon); }
+    .wf-gempty { color: var(--fg-4); font-style: italic; }
+    .wf-gnew { border-style: dashed; color: var(--fg-3); text-align: center; cursor: pointer; }
+    .wf-gover { border-color: var(--accent); background: var(--accent-bg); }
     .wf-vnode-name { font-family: monospace; font-weight: 600; color: var(--fg-0); }
     .wf-vnode-type { flex: 1; font-size: 10px; color: var(--fg-3); }
     .wf-vnode .wf-remove { padding: 1px 3px; }

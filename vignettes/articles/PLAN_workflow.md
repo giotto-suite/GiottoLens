@@ -253,6 +253,16 @@ Slices:
    column (markers, each group vs rest): one row per group with a typed label, a suggestion from a marker list (as the old Automatic
    types gave) and the top genes inline; labels out to a step that writes `cell_type`
    (`annotateGiotto()`), as the Preprocessing tab's labels block and Cell types step did.
+   - **Replaced (2026-12-02) by the groups node** (user): inputs (a result's groups, each with
+     its first genes) dragged onto named outputs, several merged into one, some left out; an
+     "assign all" button; `overlap` lets an input go to several outputs (for set-taking steps
+     such as scran's group comparisons; a step writing one value per cell is blocked naming
+     the overlaps, and turning overlap off keeps each input's first output); unassigned
+     inputs become NA (default), keep their names, or "other". The value is the outputs and
+     options (`.groups_value()`); a `labels` parameter takes its output name per input
+     (`node_out()`). Closed on the canvas it is a summary; opened, two columns. Message
+     `workflow_groups` (op). Next consumer: a groups parameter on Markers (group vs group
+     from outputs).
    - **Done, part 1 (2026-12-01):** a value node of type `labels` rather than a view with an
      output: value nodes already have output ports, wires, keys and the `# Values` code, so
      what is new is its input (`label_from(name, id, result)`, a result with a `group` role)
