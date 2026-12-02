@@ -3,7 +3,7 @@
 * Cells with polygons are drawn as outlines at every zoom, without centroid dots. Outlines
   are simplified by zoom level, within one screen pixel, and drawn in full when zoomed in;
   the spatial view shows the level in use. A mark set with `set_mark()` takes their place
-  when zoomed out.
+  when zoomed out. The default outline width is 0.01 pixels.
 
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several

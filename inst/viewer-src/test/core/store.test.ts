@@ -36,7 +36,7 @@ describe('styles', () => {
     expect(store.getState().outline).toEqual({ color: [10, 20, 30], width: 2.5, alpha: 0.5 });
     expect(getConfig().outline).toEqual({ color: [10, 20, 30], width: 2.5, alpha: 0.5 });
     actions.resetOutline();
-    expect(store.getState().outline).toEqual({ color: [0, 0, 0], width: 1, alpha: 0.8 });
+    expect(store.getState().outline).toEqual({ color: [0, 0, 0], width: 0.01, alpha: 0.8 });
   });
 
   it('sets and resets the selection color', () => {

@@ -44,7 +44,7 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
   { title: 'Cells', groups: [{ title: null, items: [
     { id: 'outline_color', label: 'outline color', kind: 'color' },
     { id: 'selection_color', label: 'selection color', kind: 'color' },
-    { id: 'outline_width', label: 'outline width (px)', kind: 'number', min: 0, max: 10, step: 0.25 },
+    { id: 'outline_width', label: 'outline width (px)', kind: 'number', min: 0, max: 10, step: 0.01 },
     { id: 'outline_opacity', label: 'outline opacity', kind: 'range', min: 0, max: 1, step: 0.05 },
     { id: 'fill_opacity', label: 'fill opacity', kind: 'range', min: 0, max: 1, step: 0.05 },
   ] }] },
