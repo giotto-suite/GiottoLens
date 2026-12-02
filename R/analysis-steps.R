@@ -195,7 +195,7 @@
 # `max_pcs` caps range parameters.
 .param_key <- function(par, value, disk = FALSE, max_pcs = NULL) {
     if (identical(par$type, "range")) return(.range_key(value, max_pcs))
-    if (identical(par$type, "labels")) return(.labels_key(value))
+    if (identical(par$type, "labels")) return(.groups_key(value))
     if (identical(par$type, "text")) {
         if (is.null(value)) return("")
         if (!is.character(value) && !is.numeric(value)) stop("must be text", call. = FALSE)
@@ -240,26 +240,17 @@
     .num_str(x)
 }
 
-# Labels by group (a named character vector or list, or its key) as their key:
-# JSON of the groups labelled, in group order; "" for none. A label is trimmed
-# and an empty one leaves its group unlabelled.
-.labels_key <- function(value) {
-    if (is.null(value) || identical(value, "")) return("")
+# A grouping (a groups value, `.groups_value()`, or its key) as its key: JSON
+# of its outputs, overlap and unassigned
+.groups_key <- function(value) {
     if (is.character(value) && length(value) == 1L && is.null(names(value)))
-        value <- tryCatch(jsonlite::fromJSON(value, simplifyVector = FALSE),
-            error = function(e) stop("must be labels by group", call. = FALSE))
-    if (!length(value)) return("")
-    nm <- names(value)
-    if (is.null(nm) || anyNA(nm) || any(!nzchar(nm)) || anyDuplicated(nm))
-        stop("must be labels named by group", call. = FALSE)
-    ok <- vapply(value, function(x) is.null(x) || ((is.character(x) || is.numeric(x)) &&
-        length(x) == 1L && !is.na(x)), NA)
-    if (!all(ok)) stop("each label must be one text", call. = FALSE)
-    v <- trimws(vapply(value, function(x) if (is.null(x)) "" else as.character(x), ""))
-    names(v) <- nm
-    v <- v[nzchar(v)]
-    if (!length(v)) return("")
-    as.character(jsonlite::toJSON(as.list(v[.group_order(names(v))]), auto_unbox = TRUE))
+        value <- if (!nzchar(value)) list() else tryCatch(
+            jsonlite::fromJSON(value, simplifyVector = FALSE),
+            error = function(e) stop("must be a grouping", call. = FALSE))
+    v <- .groups_value(value)
+    as.character(jsonlite::toJSON(list(outputs = lapply(v$outputs, function(o)
+        list(name = o$name, members = I(o$members))), overlap = v$overlap,
+        unassigned = v$unassigned), auto_unbox = TRUE))
 }
 # Groups in order: by number when every one is a number
 .group_order <- function(g) {
@@ -290,10 +281,8 @@
 
 # The R value behind a key
 .param_r <- function(par, key) {
-    if (identical(par$type, "labels")) {
-        if (!nzchar(key %||% "")) return(stats::setNames(character(), character()))
-        return(unlist(jsonlite::fromJSON(key, simplifyVector = FALSE)))
-    }
+    if (identical(par$type, "labels"))
+        return(.groups_value(if (nzchar(key %||% "")) jsonlite::fromJSON(key, simplifyVector = FALSE)))
     if (identical(par$type, "range")) {
         b <- as.integer(strsplit(key, ":", fixed = TRUE)[[1L]])
         return(seq.int(b[[1L]], b[[2L]]))

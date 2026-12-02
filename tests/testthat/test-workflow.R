@@ -41,12 +41,11 @@ lens_workflow_local <- function(steps = list(), selections = function() list()) 
         clear = function() from <<- length(priv$runs))
 }
 
-# The Preprocessing template without its Cell types step and groups node,
-# which their own tests cover
+# The Preprocessing template without its Cell types step, which its own
+# tests cover
 lens_workflow_preprocess <- function(ch) {
     ch$add_template("preprocess")
     ch$remove("cell_types")
-    ch$remove_node("cell_groups")
     ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
     ch$set("pca", feats_to_use = "all", ncp = 10)
     ch
@@ -408,71 +407,89 @@ test_that("a workflow is saved with its results, and opens with them; steps make
     expect_true(all(c("filter", "pca", "umap") %in% ran))
 })
 
-test_that("a groups node puts a result's groups into named outputs; Cell types writes them", {
+test_that("Cell types groups its column's groups into named outputs; a groups node wired in takes over", {
     r <- lens_workflow_local()
     ch <- r$ch
     ch$add_template("preprocess")
     ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
     ch$set("pca", feats_to_use = "all", ncp = 10)
-    # The template's groups take their inputs from Markers, into Cell types
-    expect_identical(ch$wires()$node[ch$wires()$step == "cell_types"], "cell_groups")
-    expect_error(ch$group_from("cell_groups", "pca"), "gives no result with groups")
-    expect_error(ch$group_from("pcs", "markers"), "not groups")
-    expect_error(ch$assign_all("cell_groups"), "no input groups yet")
+    lab <- "cell_types$labels"
+    st <- ch$steps()
+    expect_match(st$message[st$id == "cell_types"], "groups of leiden_clus show once the step making it has run")
+    expect_error(ch$assign_all(lab), "no input groups yet")
+    expect_error(ch$assign("cell_types$name", "1", "x"), "not a grouping")
     suppressMessages(ch$run())
-    m <- ch$group_map("cell_groups")
+    # Its inputs: the clusters, with their markers' first genes
+    m <- ch$group_map(lab)
     expect_identical(m$group, c("1", "2", "3"))
     expect_identical(m$outputs, rep("", 3L))
     expect_length(strsplit(m$feats[[1L]], ", ")[[1L]], 5L)
-    # In no output, the template's keep their own names
+    # In no output, a group keeps its own name by default
     expect_setequal(as.character(ch$result("cell_types")$meta$cell_type), c("1", "2", "3"))
     # Two merged into one, renamed; the third on its own
     r$clear()
-    ch$assign("cell_groups", c("1", "2"), "lymphoid")
-    ch$rename_output("cell_groups", "lymphoid", "immune")
+    ch$assign(lab, c("1", "2"), "lymphoid")
+    ch$rename_output(lab, "lymphoid", "immune")
     suppressMessages(ch$run())
     expect_identical(r$ran(), "cell_types")
     expect_identical(as.vector(table(ch$result("cell_types")$meta$cell_type)[c("immune", "3")]), c(400L, 200L))
-    expect_match(ch$code(), 'cell_groups <- c("1" = "immune", "2" = "immune", "3" = "3")', fixed = TRUE)
+    expect_match(gsub("\\s+", " ", ch$code()), 'annotation_vector = c(`1` = "immune", `2` = "immune", `3` = "3")',
+        fixed = TRUE)
     # Unassigned as NA
-    ch$set_unassigned("cell_groups", "na")
+    ch$set_unassigned(lab, "na")
     suppressMessages(ch$run())
     expect_identical(sum(is.na(ch$result("cell_types")$meta$cell_type)), 200L)
+    expect_error(ch$set_unassigned(lab, "drop"), "must be")
     # With overlap a group may be in two outputs; Cell types then waits, saying why
-    expect_error(ch$set_unassigned("cell_groups", "drop"), "must be")
-    ch$set_overlap("cell_groups", TRUE)
-    ch$assign("cell_groups", "2", "B")
-    expect_identical(ch$group_map("cell_groups")$outputs[[2L]], "immune, B")
+    ch$set_overlap(lab, TRUE)
+    ch$assign(lab, "2", "B")
+    expect_identical(ch$group_map(lab)$outputs[[2L]], "immune, B")
     st <- ch$steps()
     expect_identical(st$status[st$id == "cell_types"], "blocked")
     expect_match(st$message[st$id == "cell_types"], "puts 2 in more than one output; Cell types")
     # Turned off, each keeps its first
-    ch$set_overlap("cell_groups", FALSE)
-    expect_identical(ch$group_map("cell_groups")$outputs, c("immune", "immune", ""))
-    ch$take_out("cell_groups", "2", "immune")
-    expect_identical(ch$group_map("cell_groups")$outputs, c("immune", "", ""))
-    ch$remove_output("cell_groups", "B")
-    ch$assign_all("cell_groups")
-    expect_identical(ch$group_map("cell_groups")$outputs, c("1", "2", "3"))
+    ch$set_overlap(lab, FALSE)
+    expect_identical(ch$group_map(lab)$outputs, c("immune", "immune", ""))
+    ch$take_out(lab, "2", "immune")
+    expect_identical(ch$group_map(lab)$outputs, c("immune", "", ""))
+    ch$remove_output(lab, "B")
+    ch$assign_all(lab)
+    expect_identical(ch$group_map(lab)$outputs, c("1", "2", "3"))
 
-    # Saved and read back: outputs, options and where the inputs come from
-    ch$assign("cell_groups", c("1", "3"), "T")
+    # A groups node takes its inputs from Markers; wired in, it takes over
+    expect_error(ch$group_from("pcs", "markers"), "not groups")
+    ch$add_node("types", type = "groups")
+    expect_error(ch$group_from("types", "pca"), "gives no result with groups")
+    ch$group_from("types", "markers")
+    ch$assign("types", c("1", "3"), "T")
+    expect_identical(ch$group_map("types")$outputs, c("T", "", "T"))
+    expect_match(ch$nodes()$value[ch$nodes()$name == "types"], "^1 output$")
+    ch$connect("types", "cell_types", "labels")
+    suppressMessages(ch$run())
+    expect_identical(as.vector(table(ch$result("cell_types")$meta$cell_type, useNA = "ifany")), c(400L, 200L))
+    expect_match(ch$code(), 'types <- c("1" = "T", "3" = "T")', fixed = TRUE)
+    # Its own grouping edited: it takes that over the wire
+    ch$assign(lab, "2", "B")
+    expect_true(ch$wires()$override[ch$wires()$step == "cell_types"])
+
+    # Saved and read back: groupings, options and where a node's inputs come from
     snap <- jsonlite::fromJSON(.bundle_json(ch$snapshot()), simplifyVector = FALSE)
     r2 <- lens_workflow_local()
     # Without its tables only the results are left out
     expect_true(all(startsWith(r2$ch$restore(snap, function(f) NULL), "the results of")))
+    p1 <- get("private", ch$.__enclos_env__)
     p2 <- get("private", r2$ch$.__enclos_env__)
-    expect_identical(p2$value_nodes$cell_groups$value, ch$snapshot()$nodes[[2L]]$value |>
-        (function(v) .groups_value(v))())
-    expect_identical(p2$value_nodes$cell_groups$from, list(step = "markers", result = "markers"))
-    i <- match("cell_groups", vapply(snap$nodes, `[[`, "", "name"))
+    expect_identical(p2$value_nodes$types$value, p1$value_nodes$types$value)
+    expect_identical(p2$value_nodes$types$from, list(step = "markers", result = "markers"))
+    expect_identical(p2$spine$cell_types$values$labels, p1$spine$cell_types$values$labels)
+    i <- match("types", vapply(snap$nodes, `[[`, "", "name"))
     bad <- snap
     bad$nodes[[i]]$from$step <- "pca"
-    expect_true("where cell_groups takes its groups from" %in%
+    expect_true("where types takes its groups from" %in%
         lens_workflow_local()$ch$restore(bad, function(f) NULL))
     bad <- snap
-    bad$nodes[[i]]$value$outputs[[2L]]$name <- bad$nodes[[i]]$value$outputs[[1L]]$name
-    expect_true("value cell_groups" %in% lens_workflow_local()$ch$restore(bad, function(f) NULL))
+    bad$nodes[[i]]$value$outputs[[2L]] <- bad$nodes[[i]]$value$outputs[[1L]]
+    expect_true("value types" %in% lens_workflow_local()$ch$restore(bad, function(f) NULL))
 })
 
 test_that("in the editor a groups node takes a result's groups by a wire; groups are dragged onto outputs", {
@@ -493,14 +510,21 @@ test_that("in the editor a groups node takes a result's groups by a wire; groups
     ch$set("pca", feats_to_use = "all", ncp = 10)
     ch$add_node("types", type = "groups")
     suppressMessages(ch$run())
-    expect_identical(ch$steps()$status[ch$steps()$id == "cell_types"], "blocked")
+    expect_identical(ch$steps()$status[ch$steps()$id == "cell_types"], "done")
 
     br$js("document.querySelector('.drawer-head [data-wfmode=full]').click()")
     sp <- "[data-panel=workflow] .wf-space"
     node <- sprintf("%s .wf-vnode[data-node=types]", sp)
     expect_true(browser_wait(br, sprintf("!!document.querySelector('%s .wf-gsum')", node), 30))
-    # Cell types' labels has a port, which the node's output wires into
+    # Cell types groups its clusters itself, opened under its row
     br$js(sprintf("document.querySelector('%s .wf-step[data-step=cell_types] .wf-hd').click()", sp))
+    own <- sprintf("%s .wf-step[data-step=cell_types]", sp)
+    expect_true(browser_wait(br, sprintf("document.querySelector('%s .wf-grouping .wf-gsum').textContent.startsWith('3 groups → 0 outputs')", own), 30))
+    br$js(sprintf("document.querySelector('%s .wf-grouping .wf-gfold').click()", own))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-gbody .wf-gin').length === 3", own), 30))
+    br$js(sprintf("[...document.querySelectorAll('%s .wf-gbody .wf-gtools button')].find(b => b.textContent === 'assign all').click()", own))
+    expect_true(pump_until(function() identical(ch$group_map("cell_types$labels")$outputs, c("1", "2", "3")), 30))
+    # Cell types' labels has a port, which the node's output wires into
     port <- sprintf("%s .wf-step[data-step=cell_types] .wf-port[data-param=labels]", sp)
     expect_true(browser_wait(br, sprintf("(() => { const p = document.querySelector('%s');
         return !!p && p.getBoundingClientRect().width > 0; })()", port), 30))
@@ -745,9 +769,8 @@ test_that("a value node wired into parameters gives them its value, keyed by it"
         ignore_attr = TRUE)
     # Another template's take another name
     ch$add_template("preprocess", group = "g")
-    expect_identical(ch$nodes()$name, c("pcs", "pcs_2", "cell_groups"))
+    expect_identical(ch$nodes()$name, c("pcs", "pcs_2"))
     for (id in ch$detached()$id) ch$remove(id)
-    ch$remove_node("cell_groups")
     ch$remove_node("pcs_2")
     ch$remove_node("pcs")
     # Untyped until wired: the first wire gives it the port's type and the step's value

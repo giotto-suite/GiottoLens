@@ -69,6 +69,8 @@ import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
 import { onMessage, sendToR, isConnected, reportError } from '../core/comms.js';
 import { KINDS as VIEW_KINDS, KIND_ICON as VIEW_ICON, fitKinds } from './views.ts';
+import { groupsSummary, groupsBody, groupingsOpen } from './groups.ts';
+import type { Grouping } from './groups.ts';
 import type { Kind as ViewKind, ViewTable } from './views.ts';
 
 interface Item { kind: string; name: string; by: string }
@@ -410,6 +412,38 @@ function opGap(c: Step, sp: Param & { accepts: string[] }, at: number, empty: bo
   return g;
 }
 
+// A step's own grouping (a `labels` parameter: Cell types' cell types): its
+// summary in the row, opened under it. A groups node wired in takes over
+// until it is overridden.
+function groupingControls(c: Step, block: HTMLElement): void {
+  for (const p of c.params) {
+    if (p.type !== 'labels') continue;
+    // Not the row's port, which wireControls() put first
+    const ctl = block.querySelector<HTMLElement>(`.wf-grouping[data-param="${CSS.escape(p.id)}"]`);
+    const row = ctl?.closest<HTMLElement>('.an-row');
+    if (!ctl || !row) continue;
+    const g: Grouping = { name: `${c.id}$${p.id}`, step: c.id,
+      groups: p.groups as Grouping['groups'], outputs: p.outputs as Grouping['outputs'],
+      overlap: p.overlap as boolean, unassigned: p.unassigned as Grouping['unassigned'],
+      dups: p.dups as string[] };
+    const open = groupingsOpen.has(g.name);
+    const tog = el('button', 'an-btn wf-gfold') as HTMLButtonElement;
+    tog.type = 'button';
+    tog.title = open ? 'close' : 'open: put the groups into outputs, named';
+    tog.append(icon(open ? 'chevron-up' : 'chevron-down'));
+    tog.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (open) groupingsOpen.delete(g.name); else groupingsOpen.add(g.name);
+      refresh();
+    });
+    ctl.replaceChildren(groupsSummary(g), tog);
+    if (!open || (p.wire && !p.wire.override)) continue;
+    const line = row.nextElementSibling?.classList.contains('wf-wireline') ? row.nextElementSibling : row;
+    line.after(groupsBody(g, refresh));
+  }
+}
+
 // A port on each parameter row that takes a wire; a wired one shows the
 // wire's state. A used wire: the node's value in place of the control, which
 // "override" gives back. An overridden one: the control, and on a line under
@@ -446,7 +480,7 @@ function wireControls(c: Step, block: HTMLElement): void {
       row.after(line);
       continue;
     }
-    for (const n of row.querySelectorAll<HTMLElement>('input, select, .an-numwrap'))
+    for (const n of row.querySelectorAll<HTMLElement>('input, select, .an-numwrap, .an-summary'))
       if (n.parentElement === row || n.closest('.an-numwrap')?.parentElement === row) n.style.display = 'none';
     row.classList.add('wf-wired');
     row.append(val, btn);
@@ -719,6 +753,7 @@ function stepDetail(c: Step, h: WorkflowHelpers): HTMLElement[] {
   const block = h.paramsBlock({ id: c.id, params: c.params.filter(p => p.type !== 'operations') }, send,
     `wf/${c.id}`, h.refresh);
   wireControls(c, block);
+  groupingControls(c, block);
   body.append(block);
   // In the editor a result with a view node is drawn there
   const viewed = (t: Table) => spaceOpen() && (wf?.views ?? []).some(v => v.step === c.id && v.result === t.id);

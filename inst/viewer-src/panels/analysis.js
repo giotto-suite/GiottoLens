@@ -258,12 +258,11 @@ function paramRow(step, p, send) {
     row.append(p.type === 'range' ? rangeBox(step, p, send) : numberBox(step, p, send));
     return row;
   }
-  // Labels come from a groups node wired in (the row's port); the step's own
-  // value has none
+  // A grouping (workflow.ts fills it in: its summary, opened under the row)
   if (p.type === 'labels') {
-    const note = el('span', 'an-summary', 'wire a groups node');
-    note.dataset.param = p.id;
-    row.append(note);
+    const box = el('span', 'an-summary wf-grouping');
+    box.dataset.param = p.id;
+    row.append(box);
     return row;
   }
   if (p.type === 'text') {
