@@ -1,4 +1,4 @@
-// The technologies the new project form offers (ui/create.ts, adr/0035):
+// The technologies the new project form offers (ui/create.ts, adr/0036):
 // `id` the platform R imports (R/import.R .import_platforms()), `importable`
 // whether it can be imported (a button shown disabled when not), and an icon
 // drawn for each instrument or slide. Icons are SVG on a 48 by 48 grid, in currentColor with dark windows

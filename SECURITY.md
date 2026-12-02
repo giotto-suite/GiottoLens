@@ -27,7 +27,7 @@ other folders. The import form takes every path from a dialog on your screen, wh
 opens: RStudio's, else the operating system's. The page can send back only the paths picked
 there and the paths R found in the dataset folder picked; R refuses any other path before it
 reads it. With them, the form can ask R to read the dataset folder with Giotto's reader and
-to import it into a GiottoDisk project that has no snapshot yet (adr/0034). The start page
+to import it into a GiottoDisk project that has no snapshot yet (adr/0035). The start page
 can ask R to make a new project only in a new or empty folder picked in a dialog. The paths
 of your recent projects are sent to the page.
 

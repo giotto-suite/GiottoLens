@@ -1,8 +1,8 @@
 // The start page (adr/0019): open a GiottoDisk project, from the recent ones,
 // a path or a folder dialog, and open one of its snapshots (the Objects tab),
 // saves (adr/0026) or work viewers left (Recovered); or create a new project
-// from a dataset (adr/0035, ui/create.ts), or add a dataset to an empty
-// project (adr/0034, ui/import.ts). R does all of it (askR()); the page only
+// from a dataset (adr/0036, ui/create.ts), or add a dataset to an empty
+// project (adr/0035, ui/import.ts). R does all of it (askR()); the page only
 // lists and asks. A dialog: opened from the toolbar's project button, and on
 // its own when no object is loaded, when it cannot be closed.
 import { askR, onConnect } from '../core/comms.js';
@@ -487,7 +487,7 @@ export function initStart(host: HTMLElement, project: string | null = null) {
 
 // The dialog over the page, one at a time. `project`: the project to list
 // first, as initStart() takes it. `closable`: closed by its button, Escape
-// or a click outside it; never while an import runs (adr/0035).
+// or a click outside it; never while an import runs (adr/0036).
 let overlay: HTMLElement | null = null;
 let overlayKeys: AbortController | null = null;
 let overlayClosable = true;

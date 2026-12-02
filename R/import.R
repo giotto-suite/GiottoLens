@@ -1,4 +1,4 @@
-# ── Importing a dataset into a new GiottoDisk project (adr/0034) ─────────────
+# ── Importing a dataset into a new GiottoDisk project (adr/0035) ─────────────
 #
 # The page asks R to detect a platform's output folder (`import_detect`): R
 # creates Giotto's reader for it, without a backend, and answers a form, one

@@ -20,7 +20,7 @@
   `import_dir`, new projects go in a folder
   `GiottoLens` in the home folder (`USERPROFILE` on Windows), made when first used.
   `viewer$detect_dataset()` returns `name`, `name_source`, `description` and `details`, and
-  `viewer$import_dataset()` names a new project the same way. See adr/0035.
+  `viewer$import_dataset()` names a new project the same way. See adr/0036.
 * Start a new project: the start page's "Start a new project…" makes a GiottoDisk project in
   a new or empty folder picked in a dialog and opens its page, where "Add dataset…" takes a
   Xenium output folder, fills a form from Giotto's reader (file paths with their status, the
@@ -29,7 +29,7 @@
   as a job, then opens the snapshot. A project takes one dataset for now. The form shows the
   R code of the import. `viewer$detect_dataset()` and `viewer$import_dataset()` do the same
   from R. Preference `import_dir` sets where the new-project dialog starts and where
-  `import_dataset()` puts a project when none is given. See adr/0034.
+  `import_dataset()` puts a project when none is given. See adr/0035.
   "Run Preprocessing" (on by default; `import_dataset(analyze = TRUE)`) starts the Analysis
   panel's Preprocessing when the imported snapshot opens.
   Every path in the form (the dataset folder and its files) is picked in a dialog R opens:
@@ -121,6 +121,9 @@
   analysis starts; "whole tissue" and "analyze selection" start it too, and its header reads
   "not started" instead of "queued". An analysis made while no page is connected opens its
   panel when one connects.
+* Errors, warnings and messages from what you do in the viewer show in the viewer instead
+  of the R console: the latest on the status line, and all of them in a log that slides up
+  from the bottom bar's log button. Calls from R still report in the console (adr/0034).
 * The left rail's modules button closes its list when clicked again.
 * The tray's selection button shows how many selection rules are on, as the jobs button shows
   running jobs; its tooltip gives the cells they select.

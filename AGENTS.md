@@ -38,12 +38,12 @@ R/
   marks.R      cell marks for cells without polygons: user mark, bin grid fit, neighbour spacing
   projects.R   opening projects: path check, snapshot list, default keys, recent projects,
                folder and file dialogs: RStudio's, else the OS's (.browse(); option
-               GiottoLens.dialog in tests) (adr/0019, adr/0034); what a snapshot is and
+               GiottoLens.dialog in tests) (adr/0019, adr/0035); what a snapshot is and
                holds from its sidecars (.object_info())
-  import.R     adding a dataset to a project (adr/0034): platforms (Xenium, MERSCOPE), the
+  import.R     adding a dataset to a project (adr/0035): platforms (Xenium, MERSCOPE), the
                form from Giotto's reader (.import_detect()), its values to reader arguments
                (.import_form_args()), project checks, the R code, the job (.jw_import());
-               the sample's name from the run's files (.import_sample(), adr/0035)
+               the sample's name from the run's files (.import_sample(), adr/0036)
   metadata.R   prep_meta(), .write_metadata()
   bundle.R     saves (adr/0026): the working bundle's layout, listing saves (.lens_saves()),
                finding one by name (.find_save()), copying one (.copy_bundle())
@@ -85,10 +85,11 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
               import.ts + import-model.ts (the start page's import form), create.ts +
-              create-model.ts (the new project form, adr/0035), platforms.ts (its technologies
+              create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
               and their icons),
               jobs.ts (the tools bar's jobs button and popover; the page's list of jobs),
               info.ts (the tools bar's info button: the snapshot shown, from its sidecars),
+              log.ts (the log: the status line's notice, the bottom bar's log button and drawer),
               preferences.ts (the tools bar's Preferences dialog)
   panels/     dock.ts (dockview: view types, placement, layout), tray.ts (the controls' tray:
               CONTROLS, rail, sections), tools.ts (the tools rail), selection.ts (the selection
@@ -333,7 +334,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - A button released outside the page (outside an IDE viewer pane) never reaches it;
   `ui/release.js` sends the missed `pointerup`/`mouseup`. Tools listen for `mouseup` on `window`.
 
-### Imports (adr/0034)
+### Imports (adr/0035)
 
 - The form comes from Giotto's reader (`importXenium(dir)`: `@paths`, `@micron`,
   `create_gobject` formals); GiottoLens finds no files of its own beyond the focus image
@@ -437,7 +438,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 9)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 10)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -447,10 +448,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   (adr/0019), and `open_save` (adr/0026); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
   (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,
-  made a GiottoDisk project; not on the page since adr/0035). The import forms: `browse`
+  made a GiottoDisk project; not on the page since adr/0036). The import forms: `browse`
   (purpose `dataset`, `file` or `folder`; the path picked joins private `picked`),
-  `import_name` (the sample's name and the default folder, adr/0035), `import_detect`,
-  `import_code`, `import_run` (answered when its job ends; adr/0034). Their paths are picked
+  `import_name` (the sample's name and the default folder, adr/0036), `import_detect`,
+  `import_code`, `import_run` (answered when its job ends; adr/0035). Their paths are picked
   or in the detected form (private `import_picked()`, `import_request()`); they import into a
   project without snapshots (`project`), or into a new folder `new_project` (`name`, checked,
   in `parent`, picked or the default folder; private `new_project_path()`). An import's `job` messages carry `steps` and `log` (`.lens_step_tracker()` in
@@ -463,6 +464,15 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   older load to `reload`, and drops `.lens_object_types` messages from a tab that has not
   reloaded since the last `set_object()` (adr/0017).
 - Browser errors are forwarded as `client_error`, printed in the R console and kept in `log()`.
+- What the page asks R to do reports to the page, never the console (adr/0034): the WebSocket
+  handler runs each message in `for_page(where, ...)`, which logs the action's warnings,
+  messages and error as one entry (`error`, `warning` or `message`, with `items`). A job
+  started inside it reports to the page when it ends; work deferred with `later::later()`
+  needs its own `for_page()`. Raise plain conditions; a handler that goes on after an error
+  calls `report()`; a message for the R user about what the page did (the object or window
+  changed) is `.console_message()`, which stays in the console. Never add a `tryCatch()` that warns to the console. R sends every log entry
+  as `log_entry` and the log on `ready` (`log_entries`); `ui/log.ts` shows the newest notice
+  in place of the status line and the log in a drawer above the bottom bar.
 - Jobs: R broadcasts `job` `{id, label, ref, state, message?, progress?}` as each starts, reports
   progress and ends (`running`, `done`, `error`, `cancelled`), and sends the running ones to a
   tab on `ready`; the page cancels one with the `cancel_job` ask. The page keeps the running
@@ -605,7 +615,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - The selection bar (`ui/selbar.js`, static markup with ids in `index.html`, outside the
   dock) shows R's connection with the stop button (`close`; also on the start page,
   `initRStatus()`), the combine mode's symbol (`#sel-mode`), the page's selection count (a
-  fixed minimum width) and the status line.
+  fixed minimum width), the status line (or a notice in its place, `#notice`) and, at its
+  right end, the log button (`#btn-log`).
   Keep buttons out of it after the count, since they would move as the count changes. The
   actions on the selection (combine mode, invert, clear), its rules as cards and the saved
   selections are the selection panel's, a control in the tray (`panels/selection.ts`,

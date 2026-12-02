@@ -1,13 +1,13 @@
-# 0035. New projects are made from a dataset on the start page, named from the run's files
+# 0036. New projects are made from a dataset on the start page, named from the run's files
 
 - **Status:** Proposed
 - **Date:** 2026-11-25
-- **Supersedes:** 0034 (in part: "A project first, then its dataset")
+- **Supersedes:** 0035 (in part: "A project first, then its dataset")
 - **Superseded by:** —
 
 ## Context
 
-Since adr/0034 a new project took two steps: "Start a new project…" asked for an empty
+Since adr/0035 a new project took two steps: "Start a new project…" asked for an empty
 folder in a dialog and made it a GiottoDisk project, and its page then offered "Add
 dataset…". The folder was named by hand before the dataset was known. A viewer without an
 object showed the start page in place of the view, while a viewer with one showed the same
@@ -29,7 +29,7 @@ under "Create new project…", whose form shows only the technologies until one 
 
 **The dataset first, then its project.** The new project form takes a technology (a row of
 buttons, `ui/platforms.ts`), the dataset folder (a dialog), then the project's name,
-description and folder, then the import form R detects (adr/0034). R answers `import_name`
+description and folder, then the import form R detects (adr/0035). R answers `import_name`
 before the form: the sample's name from the run's files (`.import_sample()`, cleaned to
 letters, digits, `.`, `_`, `-`; else the dataset folder's name), MERSCOPE's
 `experimentDescription`, the run's details (run name, region, start time, slide, cassette,
@@ -58,11 +58,11 @@ way.
 ## Alternatives considered
 
 - **Keep the folder dialog first:** the name is chosen before the run's files are read.
-- **Name from the folder only (adr/0034's `import_dataset()` default):** Xenium and MERSCOPE
+- **Name from the folder only (adr/0035's `import_dataset()` default):** Xenium and MERSCOPE
   folders carry instrument serials and dates (`output-XETG00253__0088486__Region_1__...`).
 - **Read the name in `import_detect` only:** detection loads Giotto's reader and can take
   seconds; `import_name` reads one small file.
-- **A typed project path:** the page could make R write any folder; adr/0034 keeps paths to
+- **A typed project path:** the page could make R write any folder; adr/0035 keeps paths to
   dialogs.
 - **Default folder `~/Documents/GiottoLens`:** often cloud-synced (OneDrive, iCloud), which
   imports refuse.

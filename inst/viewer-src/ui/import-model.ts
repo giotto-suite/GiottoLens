@@ -1,4 +1,4 @@
-// The import form's data (adr/0034): R detects a dataset folder and answers
+// The import form's data (adr/0035): R detects a dataset folder and answers
 // the form (`import_detect`); the page edits the values and sends them back
 // (`import_code`, `import_run`). Paths are picked in dialogs R opens
 // (`browse`); the page only shows them. No DOM here; ui/import.ts draws the form.
@@ -36,7 +36,7 @@ export interface ImportForm {
   label: string;
   dir: string;
   options?: Record<string, FieldValue>;  // the redetect values the form was detected with
-  name?: string;                // the sample's name from the run's files (adr/0035)
+  name?: string;                // the sample's name from the run's files (adr/0036)
   name_source?: string;
   description?: string | null;
   info: { label: string; value: string }[];
@@ -95,7 +95,7 @@ export function changed(f: Field, v: FieldValue): boolean {
   return canon(f, v) !== canon(f, f.default);
 }
 
-// A new project: folder `name` in folder `parent` (adr/0035)
+// A new project: folder `name` in folder `parent` (adr/0036)
 export interface NewProject { parent: string; name: string }
 
 // What import_code / import_run send: `project`, the project imported into,

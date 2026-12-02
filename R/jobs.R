@@ -46,7 +46,7 @@
     do.call(fun, c(list(.jw_object(path, name)), args))
 }
 
-# One job in a daemon of its own (an import, adr/0034): `fun(...)`, with no
+# One job in a daemon of its own (an import, adr/0035): `fun(...)`, with no
 # object
 .jw_call <- function(fun, args, progress) {
     assign(".lens_progress_file", progress, envir = globalenv())

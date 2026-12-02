@@ -1,4 +1,4 @@
-# Browser: a new project made from a dataset on the start page (adr/0035)
+# Browser: a new project made from a dataset on the start page (adr/0036)
 
 # Clicks the start page's button whose text starts with `text`, once it shows
 start_btn <- function(text) paste0("(() => { const b = [...document.querySelectorAll('.start-btn')]",
