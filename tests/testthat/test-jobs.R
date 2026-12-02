@@ -222,3 +222,29 @@ test_that("a lost or restarted worker ends the jobs in it, not one in another wo
     expect_identical(priv$running_jobs[["999"]], other)
     expect_null(other$cancelled)
 })
+
+test_that("a job in a worker of its own and the viewer's worker do not end each other", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    pid <- function() priv$run_job("t", "pid", function(g) Sys.getpid())
+    a <- pid()
+    # Its own worker exiting ends it alone, naming its own log
+    end <- NULL
+    priv$start_job("own", function() tools::pskill(Sys.getpid(), tools::SIGKILL), own = TRUE,
+        on_end = function(r) end <<- r)
+    expect_true(pump_until(function() !is.null(end), timeout = 60))
+    expect_identical(end$state, "error")
+    expect_match(end$message, "its R worker exited; what it printed is in .*jobs.*\\.log$")
+    expect_identical(priv$worker_lost, 0L)
+    expect_identical(pid(), a)
+    # The viewer's worker exiting leaves it running
+    end <- NULL
+    priv$start_job("own", function() { Sys.sleep(4); 2 }, own = TRUE, on_end = function(r) end <<- r)
+    tools::pskill(a, tools::SIGKILL)
+    expect_true(pump_until(function() .job_daemon_lost(priv$job_profile), timeout = 10))
+    expect_false(identical(pid(), a))
+    expect_true(pump_until(function() !is.null(end), timeout = 60))
+    expect_identical(end$state, "done")
+    expect_identical(end$result, 2)
+})

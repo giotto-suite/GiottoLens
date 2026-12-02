@@ -419,6 +419,9 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
             raw <- GiottoClass::getExpression(x, values = "raw", spat_unit = spat_unit,
                 feat_type = feat_type, output = "exprObj")[]
             private$disk <- inherits(raw, "parquetExprStore")
+            private$platform <- host$platform
+            private$n_feats <- tryCatch(length(GiottoClass::featIDs(x, feat_type = feat_type)),
+                error = function(e) NULL)
             private$x_names <- list(spat_unit = spat_unit, feat_type = feat_type)
             private$obj_values <- tryCatch(as.character(GiottoClass::list_expression_names(x,
                 spat_unit = spat_unit, feat_type = feat_type)), error = function(e) "raw")
@@ -895,15 +898,22 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
                     as.integer(data$run %||% NA)),
                 analysis_feature = private$want_feature(as.character(data$step %||% ""),
                     as.character(data$feat %||% "")),
-                analysis_region = switch(as.character(data$action %||% ""),
-                    selection = {
-                        sel <- private$viewer$selection
-                        if (!length(sel))
-                            stop("select cells first (lasso, polygon or rectangle)", call. = FALSE)
-                        self$region(sel)
-                    },
-                    all = self$region(NULL),
-                    stop("unknown region action", call. = FALSE)),
+                # The region buttons start the analysis, as a parameter does
+                analysis_region = {
+                    switch(as.character(data$action %||% ""),
+                        selection = {
+                            sel <- private$viewer$selection
+                            if (!length(sel))
+                                stop("select cells first (lasso, polygon or rectangle)", call. = FALSE)
+                            private$started <- TRUE
+                            self$region(sel)
+                        },
+                        all = {
+                            private$started <- TRUE
+                            self$region(NULL)
+                        },
+                        stop("unknown region action", call. = FALSE))
+                },
                 analysis_settings = switch(as.character(data$action %||% ""),
                     save = self$save_settings(as.character(data$name %||% "")),
                     restore = self$restore_settings(as.character(data$name %||% "")),
@@ -915,15 +925,29 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
 
         #' @description Send the schema, status and markers to a tab (internal)
         #' @param ws The tab's WebSocket
-        on_ready = function(ws) private$send_all(ws$send),
+        # A page that connects gets the panel open when announce(open = TRUE)
+        # came while none was connected
+        on_ready = function(ws) {
+            open <- isTRUE(private$open_on_ready)
+            private$open_on_ready <- FALSE
+            private$send_all(ws$send, open = open)
+        },
 
         #' @description Send the schema, status and markers to every tab;
         #'   `open` brings the Analysis panel forward (internal)
         #' @param open Whether tabs open the panel
         announce = function(open = FALSE) {
             v <- private$viewer
-            if (v$connected()) private$send_all(function(m) v$send(m$type, m$data),
-                open = open, raw = TRUE)
+            if (!open) {
+                if (v$connected()) private$send_all(function(m) v$send(m$type, m$data), raw = TRUE)
+                return(invisible(self))
+            }
+            # The panel opens on pages that show the current load; pages
+            # still on an earlier load reload and are sent the rest on ready.
+            # With none, the next page that connects opens it.
+            tabs <- private$host$current_tabs()
+            if (!length(tabs)) private$open_on_ready <- TRUE
+            for (ws in tabs) private$send_all(ws$send, open = TRUE)
             invisible(self)
         },
 
@@ -946,7 +970,7 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
             out <- function(type, data)
                 send(if (raw) list(type = type, data = data) else .encode_ws_message(type, data))
             out("analysis_schema", c(private$schema(), if (open) list(open = TRUE)))
-            out("analysis_status", list(steps = self$status))
+            out("analysis_status", list(steps = self$status, started = private$started))
             if (!is.null(private$markers)) out("analysis_markers", private$markers_msg())
             if (!is.null(private$color))
                 out("analysis_color", if (identical(private$pair$column, private$color))
@@ -965,7 +989,8 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
         group_cols = NULL, catalog_ = NULL, tables = list(), results = list(), runs = list(),
         run_seq = 0L, active = FALSE, panels_of = list(),
         network_dir = NULL, threads = 4L, progress_seen = NULL,
-        host = NULL, root = NULL, started = FALSE, item_keys = list(),
+        platform = NULL, n_feats = NULL,
+        host = NULL, root = NULL, started = FALSE, open_on_ready = FALSE, item_keys = list(),
         pair = NULL, gene_sets = list(), meta_n = 0L, obj_values = NULL, menus_sent = NULL,
         meta_cats = character(), obj_networks = character(),
 
@@ -996,6 +1021,10 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
         # of the loaded object (.preferred_network())
         default_values = function(steps) {
             d <- .default_values(steps, private$disk)
+            data <- .data_defaults(private$platform, private$n_feats)
+            for (s in intersect(names(d), names(data)))
+                d[[s]] <- utils::modifyList(d[[s]], data[[s]][intersect(names(data[[s]]),
+                    names(d[[s]]))])
             net <- .preferred_network(private$obj_networks)
             if (!is.null(net)) for (s in names(d))
                 if (identical(d[[s]]$network, "new")) d[[s]]$network <- net
@@ -1727,9 +1756,12 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
             p <- private$r_values(s)
             switch(s,
                 filter = {
+                    v$push_panel(.qc_hist_spec(res$meta, "qc_total_expr",
+                        "counts per cell", p$min_counts_per_cell),
+                        id = "qc-counts", title = "QC: counts")
                     v$push_panel(.qc_hist_spec(res$meta, "qc_nr_feats",
                         "features detected per cell", p$min_det_feats_per_cell),
-                        id = "qc-cells", title = "QC: cells")
+                        id = "qc-cells", title = "QC: cells", ref = "qc-counts")
                     v$push_panel(.qc_hist_spec(res$feats, "nr_cells",
                         "cells detecting the feature", p$feat_det_in_min_cells),
                         id = "qc-feats", title = "QC: features", ref = "qc-cells")
@@ -1835,6 +1867,7 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
         },
 
         step_schema = function(s, st, vals) {
+            defaults <- private$default_values(stats::setNames(list(st), s))[[s]]
             par_schema <- function(par) {
                 if (identical(par$type, "column")) return(private$column_schema(s, par))
                 if (identical(par$type, "values")) return(private$values_schema(s, par))
@@ -1852,8 +1885,7 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
                     help = par$help %||% "", help_src = par$help_src,
                     show_if = if (length(par$show_if)) lapply(par$show_if, as.list),
                     advanced = isTRUE(par$advanced),
-                    default = .default_values(list(x = list(params = list(par))),
-                        private$disk)$x[[par$id]],
+                    default = defaults[[par$id]],
                     choices = lapply(.offered(par$choices, private$disk), function(c)
                         list(value = c$value, label = c$label)))
             }
@@ -1977,7 +2009,8 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
                 self$status[[r$step]]$elapsed <- as.numeric(difftime(Sys.time(), r$t0,
                     units = "secs"))
             if (private$viewer$connected())
-                private$viewer$send("analysis_status", list(steps = self$status))
+                private$viewer$send("analysis_status", list(steps = self$status,
+                    started = private$started))
         },
 
         markers_msg = function() {
@@ -2055,6 +2088,19 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
 
 .offered <- function(choices, disk) Filter(function(c) !disk || isTRUE(c$disk), choices)
 
+# Default values that depend on the platform the snapshot was imported from
+# (`platform`, NULL when not known) and on the number of features
+# (`n_feats`), by step and parameter, as keys
+.data_defaults <- function(platform = NULL, n_feats = NULL) {
+    min_counts <- switch(platform %||% "", merscope = "10", xenium = "5", "10")
+    out <- list(filter = list(min_counts_per_cell = min_counts))
+    if (is.numeric(n_feats) && length(n_feats) == 1L && !is.na(n_feats)) {
+        if (n_feats <= 1000) out$pca <- list(feats_to_use = "all")
+        else if (n_feats > 10000) out$hvf <- list(method = "var_p_resid", n_top_feats = "3000")
+    }
+    out
+}
+
 .default_values <- function(steps, disk) {
     lapply(steps, function(st) {
         v <- list()
@@ -2085,7 +2131,14 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
         paste0(k, " = ", arg(lst[[k]])), ""), collapse = ", ")
     switch(s,
         region = if (length(region)) "g <- subsetGiotto(g, cell_ids = viewer$analysis()$region())" else "",
-        filter = paste0("g <- filterGiotto(g, ", args(p), ")"),
+        filter = {
+            n <- p$min_counts_per_cell
+            p$min_counts_per_cell <- NULL
+            paste0(if (isTRUE(n > 0)) paste0(
+                "counts <- addStatistics(g, expression_values = \"raw\", return_gobject = FALSE)$cell_stats\n",
+                "g <- subsetGiotto(g, cell_ids = counts$cells[counts$total_expr >= ", arg(n), "])\n"),
+                "g <- filterGiotto(g, ", args(p), ")")
+        },
         ""
     )
 }

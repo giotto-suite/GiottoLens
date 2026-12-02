@@ -26,7 +26,7 @@
          and as needed -text (on a panel), -icon (short labels, icons),
          -line (a quieter border), -deep and -pale (a badge's background and
          text, the same in every theme). */
-      --ok: #10b981; --ok-dot: #34d399; --ok-deep: #064e3b; --ok-pale: #a7f3d0;
+      --ok: #10b981; --ok-text: #86efac; --ok-dot: #34d399; --ok-deep: #064e3b; --ok-pale: #a7f3d0;
       --err: #ef4444; --err-icon: #f87171; --err-text: #fca5a5; --err-deep: #7f1d1d; --err-pale: #fecaca;
       --run: #f59e0b; --run-text: #fde68a; --run-deep: #78350f; --run-pale: #fde68a;
       --warn: #fbbf24; --warn-text: #fbbf24; --warn-line: rgba(251,191,36,0.6); --warn-deep: #92400e;
@@ -82,7 +82,7 @@
       --fg-0: #111827; --fg-1: #374151; --fg-2: #4b5563; --fg-3: #6b7280; --fg-4: #9ca3af;
       --accent: #3b82f6; --accent-fg: #1d4ed8; --accent-bg: #dbeafe; --accent-bg-hover: #bfdbfe; --row-sel: #dbeafe;
       --tag-green-bg: #d1fae5; --tag-green-fg: #047857; --tag-amber-bg: #fef3c7; --tag-amber-fg: #b45309;
-      --err-icon: #dc2626; --err-text: #b91c1c; --run-text: #b45309;
+      --ok-text: #15803d; --err-icon: #dc2626; --err-text: #b91c1c; --run-text: #b45309;
       --warn-text: #b45309; --warn-line: #d97706;
       --wire-text: #92400e; --wire-line: #f59e0b; --wire-deep: #f59e0b;
       --result-text: #6d28d9; --result-line: #a78bfa; --op-text: #155e75; --op-line: #67e8f9;
@@ -1517,6 +1517,96 @@
     .start-check { margin: 0; accent-color: var(--accent-fg); cursor: pointer; }
     /* The start page and the dialog follow the theme */
     :root[data-tone="light"] .start-row.recent:hover { background: var(--bg-1); }
+    /* The import form (ui/import.ts) */
+    .start-btn.primary { background: var(--accent-bg); color: var(--accent-fg); border-color: var(--accent-bg); }
+    .start-btn:disabled { opacity: 0.5; cursor: default; }
+    .imp-form { display: flex; flex-direction: column; gap: 8px; }
+    .imp-form.running :is(.imp-grid, .start-open) { pointer-events: none; opacity: 0.6; }
+    .imp-dir { color: var(--fg-2); font-family: monospace; font-size: 11px; word-break: break-all; }
+    .imp-path { flex: 1; min-width: 0; color: var(--fg-1); font-family: monospace; font-size: 11px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .imp-path.empty { color: var(--fg-3); }
+    .start-open > .imp-path { align-self: center; }
+    .imp-choose { flex: 0 0 auto; font-size: 10px; padding: 2px 8px; }
+    .imp-clear { flex: 0 0 auto; }
+    .imp-col-path, .imp-col-alignment { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; }
+    .imp-info { display: flex; flex-wrap: wrap; gap: 4px; }
+    .imp-chip { padding: 1px 7px; border-radius: 8px; background: var(--bg-2); color: var(--fg-1); font-size: 11px; }
+    .imp-chip-k { color: var(--fg-3); }
+    .imp-problem { color: var(--err-text); font-size: 11px; }
+    .imp-grid { display: grid; grid-template-columns: 150px 1fr; gap: 5px 10px; align-items: start; }
+    .imp-label { color: var(--fg-2); padding-top: 5px; cursor: default; }
+    .imp-label.edited::after { content: ' \2022'; color: var(--accent-fg); }
+    .imp-cell { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
+    .imp-cell.rows { flex-direction: column; align-items: stretch; gap: 3px; }
+    .imp-row { display: flex; align-items: center; gap: 5px; }
+    .imp-row.off .start-input { opacity: 0.45; }
+    .imp-col { min-width: 0; }
+    .imp-col-name, .imp-col-feat_type { flex: 0 0 150px; }
+    .imp-num { flex: 0 0 90px; }
+    .imp-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--bg-3); border-radius: 6px; overflow: hidden; }
+    .imp-seg-btn {
+      padding: 3px 12px; background: var(--bg-1); border: 0; border-left: 1px solid var(--bg-3);
+      border-bottom: 1px solid var(--bg-3); margin-bottom: -1px;
+      color: var(--fg-1); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap;
+    }
+    .imp-seg-btn:first-child { border-left: 0; }
+    .imp-seg-btn:hover { background: var(--bg-2); color: var(--fg-0); }
+    .imp-seg-btn.active { background: var(--accent-bg); color: var(--fg-0); box-shadow: inset 0 0 0 1px var(--accent); }
+    /* The new project form (ui/create.ts) */
+    .start-section { display: flex; flex-direction: column; gap: 8px; }
+    .start-section > summary { cursor: pointer; color: var(--fg-0); font-size: 13px; list-style: none; }
+    .start-section > summary::-webkit-details-marker { display: none; }
+    .start-section > summary::before { content: '\25B8'; display: inline-block; width: 1.2em; color: var(--fg-3); }
+    .start-section[open] > summary::before { content: '\25BE'; }
+    .start-section[open] { padding-bottom: 4px; }
+    .start-create { display: flex; flex-direction: column; gap: 8px; }
+    .start-create:empty { display: none; }
+    .create-tech { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+    .create-tech-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px;
+      background: var(--bg-1); border: 1px solid var(--bg-3); border-radius: 8px;
+      color: var(--fg-1); font: inherit; font-size: 11px; cursor: pointer;
+    }
+    .create-tech-btn svg { width: 48px; height: 48px; }
+    .create-tech-btn:hover:not(:disabled) { background: var(--bg-2); color: var(--fg-0); }
+    .create-tech-btn.active { border-color: var(--accent); background: var(--accent-bg); color: var(--fg-0); }
+    .create-tech-btn:disabled { opacity: 0.4; cursor: default; }
+    .create-tech-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .create-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .create-rest { display: flex; flex-direction: column; gap: 8px; }
+    .imp-running { display: flex; flex-direction: column; gap: 8px; }
+    .start.importing .start-close { display: none; }
+    .create-rest[hidden] { display: none; }
+    .create-details:empty { display: none; }
+    .create-details { margin-top: 2px; }
+    .create-hint.error { color: var(--err-text); }
+    .create-desc { resize: vertical; font: inherit; }
+    .imp-status { flex: 0 0 auto; font-size: 10px; color: var(--fg-3); min-width: 56px; text-align: right; }
+    .imp-status.ok { color: var(--ok-text); }
+    .imp-status.missing { color: var(--err-text); }
+    .imp-add { font-size: 10px; }
+    .imp-del { flex: 0 0 auto; }
+    .imp-details summary { color: var(--fg-2); cursor: pointer; font-size: 11px; }
+    .imp-notes { margin: 4px 0 0 16px; padding: 0; color: var(--fg-3); font-size: 11px; }
+    .imp-code { margin: 4px 0 0; padding: 8px; background: var(--bg-2); border-radius: 4px; font-size: 11px;
+      white-space: pre-wrap; word-break: break-all; color: var(--fg-1); }
+    .imp-code.error { color: var(--err-text); }
+    .imp-actions { margin-top: 4px; }
+    .imp-progress { flex: 1; }
+    .imp-steps { display: flex; flex-direction: column; gap: 6px; }
+    .imp-step-list { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
+    .imp-step { display: grid; grid-template-columns: 16px minmax(0, 1fr) 70px 120px 64px; align-items: center; gap: 6px; color: var(--fg-1); }
+    .imp-step.pending { color: var(--fg-3); }
+    .imp-step-mark { text-align: center; }
+    .imp-step.running .imp-step-mark { color: var(--accent-fg); }
+    .imp-step.done .imp-step-mark { color: var(--ok-text); }
+    .imp-step.error, .imp-step.error .imp-step-mark { color: var(--err-text); }
+    .imp-step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .imp-step-time, .imp-step-count { color: var(--fg-2); font-family: monospace; text-align: right; }
+    .imp-step-bar { height: 5px; background: var(--bg-3); border-radius: 3px; overflow: hidden; }
+    .imp-step-bar > span { display: block; height: 100%; background: var(--accent-bg); }
+    /* The dialog follows the theme; the start page is in the always-dark spatial pane */
   </style>
 </head>
 <body>

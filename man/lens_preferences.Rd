@@ -66,6 +66,10 @@ first one present when a viewer starts without saved settings.
 \link{LensViewer} \verb{$analysis()} \code{threads}, of option
 \code{GiottoLens.analysis_history} and of \code{network_dir} (empty: the user
 cache).
+\item \code{import_dir}: the folder the start page's new-project dialog starts in,
+and the one a project from \link{LensViewer} \verb{$import_dataset()} goes in when
+it is given none (empty: the folder of the project open; with no project
+open, the import asks for a folder).
 }
 }
 \examples{

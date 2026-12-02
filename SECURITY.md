@@ -22,8 +22,14 @@ nothing else. R listens only to that window.
 
 The server cannot run R code sent from the browser: it only accepts a fixed set of message
 types. Through them, the start page can ask R to list the snapshots of a GiottoDisk project
-and to show one: any project the R user can read, found by its `giottodir.json`. It cannot list other folders or create projects. The
-paths of your recent projects are sent to the page.
+and to show one: any project the R user can read, found by its `giottodir.json`. It cannot list
+other folders. The import form takes every path from a dialog on your screen, which R
+opens: RStudio's, else the operating system's. The page can send back only the paths picked
+there and the paths R found in the dataset folder picked; R refuses any other path before it
+reads it. With them, the form can ask R to read the dataset folder with Giotto's reader and
+to import it into a GiottoDisk project that has no snapshot yet (adr/0035). The start page
+can ask R to make a new project only in a new or empty folder picked in a dialog. The paths
+of your recent projects are sent to the page.
 
 ## What is written
 
@@ -34,6 +40,9 @@ Besides that temporary folder, GiottoLens writes:
   `launch_lens(project =)`, an object that was only in memory; the work done in the viewer,
   as it happens, in `lens/session-<id>/`, which `close()` keeps if it holds work not saved;
   and your saves (`viewer$save()`), in `lens/<name>.<id>/`;
+- **into a new project:** its `giottodir.json` when you start it, and when you add a dataset,
+  the project's stores, a snapshot and the GiottoDisk files; a failed or cancelled import
+  removes what it wrote;
 - **in your user data directory:** the list of recent projects.
 
 Of a project, the server serves only the stores and image files it mounted and the viewer's

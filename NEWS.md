@@ -34,6 +34,127 @@
   jobs fail at once until it is restarted: the jobs button shows `!`, and its list has a
   Restart worker button that does what `viewer$restart_worker()` does.
 
+* The project dialog opens on its own when the viewer has no object, and stays open until a
+  snapshot opens. While an import runs the dialog shows only its steps and cannot be closed;
+  a failed or cancelled import shows the form again. "Open a project" folds away under
+  "Create new project…", which
+  takes a technology (Xenium, Atera, CosMx, MERSCOPE, Visium, Visium HD or Stereo-seq), the
+  dataset folder, the project's name, description and folder, then
+  the import form, and imports into a new folder named for the project. The name is read from
+  the run's files: `region_name` (else `run_name`) of `experiment.xenium` or
+  `experiment.spatial`, `experimentName` and the region of MERSCOPE's `experiment.json`,
+  `Run_Tissue_name` of CosMx's cell metadata, `Sample ID` of Space Ranger's
+  `metrics_summary.csv` (Visium, Visium HD), the chip's serial number for Stereo-seq; else the
+  dataset folder's
+  name. MERSCOPE's `experimentDescription` fills the description, saved with the snapshot.
+  Both stay as edited. A Visium HD dataset can be the `outs` folder or the Space Ranger output
+  folder holding it; its `binned_outputs` folder is read. The project folder's dialog starts in the folder shown. The run's details (run name, region, start time, slide, cassette,
+  preparation, instrument and panel, as each platform has them) show under the name and are
+  recorded on the imported snapshot's `extra`, shown by the info button. Without preference
+  `import_dir`, new projects go in a folder
+  `GiottoLens` in the home folder (`USERPROFILE` on Windows), made when first used.
+  `viewer$detect_dataset()` returns `name`, `name_source`, `description` and `details`, and
+  `viewer$import_dataset()` names a new project the same way. See adr/0036.
+* Start a new project: the start page's "Start a new project…" makes a GiottoDisk project in
+  a new or empty folder picked in a dialog and opens its page, where "Add dataset…" takes a
+  Xenium output folder, fills a form from Giotto's reader (file paths with their status, the
+  run's details, images, aligned images, feature types, QV threshold, what to load, the
+  snapshot name), and imports it into the project with `createGiottoXeniumObject(backend = )`
+  as a job, then opens the snapshot. A project takes one dataset for now. The form shows the
+  R code of the import. `viewer$detect_dataset()` and `viewer$import_dataset()` do the same
+  from R. Preference `import_dir` sets where the new-project dialog starts and where
+  `import_dataset()` puts a project when none is given. See adr/0035.
+  "Run Preprocessing" (on by default; `import_dataset(analyze = TRUE)`) starts the Analysis
+  panel's Preprocessing when the imported snapshot opens.
+  Every path in the form (the dataset folder and its files) is picked in a dialog R opens:
+  RStudio's, else the operating system's (osascript on macOS, PowerShell on Windows, zenity
+  or kdialog on Linux). The page sends R only paths picked there or found in the dataset
+  folder. In an R session without a screen, import with `viewer$import_dataset()`.
+* "Add dataset…" also takes a MERSCOPE region folder (the one holding
+  `detected_transcripts.*`), imported with `createGiottoMerscopeObject(backend = )`: the
+  transcripts, cell boundaries (a parquet file, or a folder of per-FOV HDF5 files), cell by
+  gene matrix, cell metadata, mosaic images, score threshold and negative control keywords,
+  with the run's details from `experiment.json`. Choosing the experiment folder asks for a
+  region folder. `import_dataset(platform = "merscope")` does the same from R.
+* "Add dataset…" also takes a Visium Space Ranger `outs` folder (`platform = "visium"`),
+  imported with `importVisium(backend = )` and `create_gobject()`: raw or filtered expression and
+  gene symbols or Ensembl IDs (rows of buttons), spot metadata, the hires image and spot polygons, with the
+  run's details from `metrics_summary.csv`. Choosing the folder above `outs` reads `outs`.
+* Bins with `array_row` / `array_col` on a hexagonal grid (Visium spots: columns of even rows
+  even) are drawn as hexagons the spot spacing across, turned with the grid, where they were
+  circles; bins on a square grid stay squares.
+* An import records what it adds to its project (`.lens_import.json`: the files the folder
+  held before, then the files it added and its snapshots). The project page's "Remove this
+  import…" (`viewer$remove_import()`) deletes only those files and puts `giottodir.json` back,
+  so the project takes an import again; the viewer's sessions and saves (`lens/`) and other
+  files stay. It is refused when the project has snapshots or files made after the import. An
+  import that did not end (R stopped during it) is removed the same way when importing into
+  the project again. A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as
+  empty for a new project.
+* Bin points (Visium HD `load_transcripts`, Stereo-seq `load_binpoints` from R) are not shown
+  in the viewer: a snapshot with them opens without points, with a message, where it stopped
+  with "points must be a giottoPoints, not giottoBinPoints". The Visium HD import form says
+  so; the Stereo-seq form does not offer bin points.
+* A snapshot opens on the spatial unit with expression: "cell" if it has expression, else
+  the first unit that has (`bin100` of a Stereo-seq bin import, whose `cell` polygons are
+  the tissue mask), then "cell". Preprocessing stopped with "Requested expression info not
+  found" on a unit without expression. The start page's spatial unit picker opens on the same unit.
+* Points and polygon stores whose tiles are written as several parquet files, or as
+  files other than `part-0.parquet` (Atera v1 and CosMx transcripts), open in the viewer:
+  each file is read as a tile of its own. They stopped with "no tile parquet found".
+* "Add dataset…" also takes Atera, CosMx, Visium HD and Stereo-seq output folders
+  (`platform = "atera"`, `"cosmx"`, `"visiumhd"`, `"stereoseq"`). Atera and CosMx import with
+  `createGiottoAteraObject(backend = )` and `createGiottoCosMxObject(backend = )`; Visium HD
+  and Stereo-seq with `importVisiumHD(backend = )` and `importStereoSeq(backend = )`, then
+  `create_gobject()`. Atera's form is the Xenium one (no gene panel), with the run's details
+  from `experiment.spatial`. CosMx's form loads the expression matrix (`load_expression =
+  TRUE`), sets the feature types from the control probe names in it (`Negative`,
+  `SystemControl`) and has the export's `version` (buttons: Default, v6, Legacy). Its
+  cell metadata path shows as needed while "Load cell metadata" is on.
+  Visium HD's form takes the `outs` folder and has the bin size (a row of buttons, one per
+  `square_<size>um` folder: 2 µm, 8 µm, 16 µm), raw or filtered expression (buttons),
+  tissue only and hexagon polygons; Stereo-seq's has the .gef, image and mask, the type
+  (buttons: "Square bins" of the binned .gef or "Cell bins" of the cell bin .gef, for the
+  .gef files in the folder; picking one detects the folder again for that type, so the form
+  shows that type's .gef and fields), the bin size (square bins: a row of buttons, one per bin
+  level in the .gef, `bin1` to `bin200`, with the bin's side in µm) and "Load transcripts", on by default: the bin1 spots as points, one per
+  spot and gene with its count, shown in the viewer like other transcripts. It needs a Giotto
+  and GiottoDisk whose Stereo-seq readers take `load_transcripts`; without them the form
+  does not show it.
+  These imports show no checklist of steps. A row of buttons wraps when the form is narrower
+  than it. `detect_dataset()` takes the form's `options` (`list(type = "cell")` for
+  Stereo-seq).
+* Preprocessing's QC filter has "min counts per cell": cells with fewer raw counts over all
+  features are removed before `filterGiotto()`, and the QC: counts panel shows the cutoff.
+  Its default is 10 for a snapshot imported from MERSCOPE, 5 for one imported from Xenium,
+  and 10 otherwise. "feature in min cells" and "min features per cell" now default to 1.
+  An import records its platform on the snapshot (`extra = list(platform = )`), and
+  snapshots made from it inherit it.
+* Preprocessing defaults follow the number of features of the object: with 1,000 or fewer,
+  PCA uses all features; with more than 10,000, highly variable features use `var_p_resid`
+  and keep up to 3,000. With `var_p_resid`, `calculateHVF()` is called without
+  `expression_values`.
+* An import shows a checklist of what it loads (create the project, transcripts, each
+  polygon set, expression, gene panel, cell metadata, each image, save the snapshot), each
+  step with a timer, a tick when done or a cross when it fails, and a bar with tiles done
+  of total while tiles are written. The reader's messages are under "Messages". Steps come
+  from GiottoDisk's `giottodisk_step` conditions (`?GiottoDisk::importSteps`) and tile
+  counts from tilework's progressr updates; with a GiottoDisk that reports no steps, the
+  steps are ticked when the import ends.
+* The start page's Browse opens the operating system's folder dialog where RStudio's is
+  missing, as in Positron. A dialog opens in the folder last picked from, else the home
+  folder, instead of the system's last folder, which made it slow to appear.
+* A points or polygons store whose tile plan holds a tile without records (no file, as in
+  MERSCOPE transcripts) opens; before, the viewer stopped with "[.tile_file] no tile parquet
+  found".
+* Jobs (analysis, pulls, imports) load packages from the session's library paths
+  (`.libPaths()`), not only R's default ones.
+* The QC filter of Preprocessing keeps cells with at least 10 features by default
+  (`min_det_feats_per_cell`), instead of 100.
+* The Analysis panel's Preprocessing tab shows "has not started" with a Run button until the
+  analysis starts; "whole tissue" and "analyze selection" start it too, and its header reads
+  "not started" instead of "queued". An analysis made while no page is connected opens its
+  panel when one connects.
 * Errors, warnings and messages from what you do in the viewer show in the viewer instead
   of the R console: the latest on the status line, and all of them in a log that slides up
   from the bottom bar's log button. Calls from R still report in the console (adr/0034).

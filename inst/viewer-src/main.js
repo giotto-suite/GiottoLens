@@ -292,6 +292,7 @@ function showEmpty(project) {
   document.getElementById('main-layout').prepend(host);
   showStartPage(host, project);
   initRStatus();
+  initJobs();    // an import's progress (ui/import.ts)
   initLog();
   onMessage('preferences', applyPrefs);
   followTheme();

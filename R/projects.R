@@ -39,6 +39,27 @@
     })
 }
 
+# The platform recorded at import (`extra$platform`, .jw_import()) on
+# snapshot `tag` of `src` or the nearest snapshot it was made from; NULL when
+# none has one
+.snapshot_platform <- function(src, tag) {
+    all <- GiottoDisk::snapshotInfo(src, deleted = TRUE)
+    seen <- character()
+    todo <- tag
+    while (length(todo)) {
+        t <- todo[[1L]]
+        todo <- todo[-1L]
+        if (t %in% seen) next
+        seen <- c(seen, t)
+        i <- match(t, all$tag)
+        if (is.na(i)) next
+        p <- all$extra[[i]]$platform
+        if (is.character(p) && length(p) == 1L && nzchar(p)) return(p)
+        todo <- c(todo, as.character(unlist(all$parents[[i]])))
+    }
+    NULL
+}
+
 # What the info button and object_info() show of snapshot `tag` of `src`,
 # read from its sidecars without loading it: snapshot.json (who saved it, why,
 # from what) and manifest.json (what the object holds). `save` is the row of
@@ -127,7 +148,8 @@
 
 # Spatial units with cells (polygons or spatial locations) and feature types
 # with points, from a snapshot's manifest.json; NULL fields if it has none.
-# "cell" / "rna" come first when present: the page's pickers open on the first.
+# First come "cell" if it has expression, the other units with expression,
+# then "cell" / "rna": the page's pickers open on the first.
 .manifest_keys <- function(file) {
     if (!file.exists(file)) return(list())
     m <- jsonlite::fromJSON(file, simplifyVector = FALSE)$slots
@@ -135,17 +157,25 @@
     first <- function(have, lead) if (length(have)) union(intersect(lead, have), have)
     list(
         spat_units = first(unique(c(key("spatial_info", "name"),
-            key("spatial_locs", "spat_unit"))), "cell"),
+            key("spatial_locs", "spat_unit"))),
+            c(.units_with_expression(key("expression", "spat_unit")), "cell")),
         feat_types = first(key("feat_info", "feat_type"), "rna")
     )
 }
 
+# Spatial units with expression, "cell" first
+.units_with_expression <- function(units) {
+    units <- unique(as.character(units))
+    c(intersect("cell", units), setdiff(units, "cell"))
+}
+
 # The spatial unit and feature type to show of `x` when not given (NA): the
-# first of `prefer`, then "cell" / "rna", then the object's defaults (its active
+# first of `prefer`, then "cell" if it has expression, then the other units
+# with expression, then "cell" / "rna", then the object's defaults (its active
 # ones, else those of its first expression), that it has cells or points for;
-# else its first, else NULL. Given ones (NULL included) are kept. "cell" / "rna"
-# lead the object's active ones because the start page, which reads only the
-# manifest, cannot see them: both ways of opening a snapshot agree.
+# else its first, else NULL. Given ones (NULL included) are kept. The start
+# page orders the units of a manifest the same way (.manifest_keys()), so both
+# ways of opening a snapshot agree.
 .default_keys <- function(x, spat_unit = NA, feat_type = NA, prefer_unit = NULL,
                           prefer_feat = NULL) {
     auto <- function(key) is.atomic(key) && length(key) == 1L && is.na(key)
@@ -156,7 +186,8 @@
     quiet <- function(expr) tryCatch(suppressWarnings(expr), error = function(e) NULL)
     if (auto(spat_unit))
         spat_unit <- pick(union(names(x@spatial_info), names(x@spatial_locs)),
-            c(prefer_unit, "cell", quiet(GiottoClass::set_default_spat_unit(gobject = x))))
+            c(prefer_unit, .units_with_expression(names(x@expression)), "cell",
+                quiet(GiottoClass::set_default_spat_unit(gobject = x))))
     if (auto(feat_type))
         feat_type <- pick(names(x@feat_info), c(prefer_feat, "rna",
             quiet(GiottoClass::set_default_feat_type(gobject = x, spat_unit = spat_unit))))
@@ -192,16 +223,115 @@
     invisible(path)
 }
 
-# ── Folder dialog ────────────────────────────────────────────────────────────
-# The IDE's, through rstudioapi: RStudio has one, Positron not yet. Elsewhere
-# the page offers recent projects and a path box only.
+# ── Folder and file dialogs ──────────────────────────────────────────────────
+# A dialog on the screen of the person running R: RStudio's, through
+# rstudioapi; else the operating system's: osascript on macOS, PowerShell on
+# Windows, zenity or kdialog on Linux. Option GiottoLens.dialog, a
+# function(kind, caption, path) returning a path or NULL, takes their place.
+# None in an R session without a screen (R over SSH): the page then offers
+# recent projects and a path box only, and no import.
 
-.can_browse <- function() {
-    interactive() && requireNamespace("rstudioapi", quietly = TRUE) &&
-        rstudioapi::isAvailable() && rstudioapi::hasFun("selectDirectory")
+.dialog_tool <- function() {
+    if (is.function(getOption("GiottoLens.dialog"))) return("option")
+    if (!interactive()) return(NULL)
+    if (requireNamespace("rstudioapi", quietly = TRUE) && rstudioapi::isAvailable() &&
+            rstudioapi::hasFun("selectDirectory") && rstudioapi::hasFun("selectFile"))
+        return("rstudio")
+    sys <- Sys.info()[["sysname"]]
+    if (identical(sys, "Darwin"))
+        return(if (nzchar(Sys.which("osascript")) && !nzchar(Sys.getenv("SSH_CONNECTION"))) "osascript")
+    if (identical(sys, "Windows")) return(if (nzchar(Sys.which("powershell"))) "powershell")
+    if (!nzchar(Sys.getenv("DISPLAY")) && !nzchar(Sys.getenv("WAYLAND_DISPLAY"))) return(NULL)
+    if (nzchar(Sys.which("zenity"))) return("zenity")
+    if (nzchar(Sys.which("kdialog"))) return("kdialog")
+    NULL
 }
 
-.browse_folder <- function() {
-    if (!.can_browse()) stop("no folder dialog in this R session", call. = FALSE)
-    rstudioapi::selectDirectory(caption = "Open a GiottoDisk project")
+.can_browse <- function() !is.null(.dialog_tool())
+
+# The folder a dialog last picked from in this session (the folder holding
+# what was picked)
+.dialog_last <- new.env(parent = emptyenv())
+
+# A path picked in a dialog: `kind` "folder" or "file", starting in folder
+# `path` when it exists, else in the folder last picked from, else the home
+# folder. NULL when the dialog is cancelled.
+.browse <- function(kind = c("folder", "file"), caption, path = NULL) {
+    kind <- match.arg(kind)
+    tool <- .dialog_tool()
+    if (is.null(tool)) stop("no folder dialog in this R session", call. = FALSE)
+    for (p in c(path, .dialog_last$dir, path.expand("~"))) if (dir.exists(p)) break
+    path <- p
+    out <- switch(tool,
+        option = getOption("GiottoLens.dialog")(kind, caption, path),
+        rstudio = {
+            fun <- if (kind == "folder") rstudioapi::selectDirectory else rstudioapi::selectFile
+            if (is.null(path)) fun(caption = caption) else fun(caption = caption, path = path)
+        },
+        .dialog_run(tool, kind, caption, path))
+    if (!is.character(out) || length(out) != 1L || is.na(out) || !nzchar(trimws(out))) return(NULL)
+    out <- trimws(out)
+    if (nchar(out) > 1L) out <- sub("[/\\\\]+$", "", out)
+    out <- normalizePath(out, mustWork = FALSE)
+    .dialog_last$dir <- dirname(out)
+    out
+}
+
+.browse_folder <- function(caption = "Open a GiottoDisk project") .browse("folder", caption)
+
+# The operating system's dialog, run as a command; its output is the path
+.dialog_run <- function(tool, kind, caption, path) {
+    folder <- kind == "folder"
+    cmd <- switch(tool,
+        osascript = {
+            js <- paste(
+                "function run(argv) {",
+                "ObjC.import('AppKit');",
+                "var folder = argv[1] === 'folder';",
+                "var app = $.NSApplication.sharedApplication;",
+                "app.setActivationPolicy(1);",
+                "var p = $.NSOpenPanel.openPanel;",
+                "p.message = argv[0];",
+                "p.canChooseDirectories = folder;",
+                "p.canChooseFiles = !folder;",
+                "p.canCreateDirectories = true;",
+                "p.allowsMultipleSelection = false;",
+                "if (argv[2]) p.directoryURL = $.NSURL.fileURLWithPathIsDirectory(argv[2], true);",
+                "app.activateIgnoringOtherApps(true);",
+                "if (p.runModal != 1) return '';",
+                "return ObjC.unwrap(p.URL.path);",
+                "}")
+            list("osascript", shQuote(c("-l", "JavaScript", "-e", js, caption, kind, path %||% "")))
+        },
+        powershell = {
+            q <- function(s) paste0("'", gsub("'", "''", s), "'")
+            ps <- c("Add-Type -AssemblyName System.Windows.Forms",
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
+                if (folder) c("$d = New-Object System.Windows.Forms.FolderBrowserDialog",
+                    paste0("$d.Description = ", q(caption)),
+                    if (!is.null(path)) paste0("$d.SelectedPath = ", q(path)),
+                    "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }")
+                else c("$d = New-Object System.Windows.Forms.OpenFileDialog",
+                    paste0("$d.Title = ", q(caption)),
+                    if (!is.null(path)) paste0("$d.InitialDirectory = ", q(path)),
+                    "if ($d.ShowDialog() -eq 'OK') { $d.FileName }"))
+            enc <- jsonlite::base64_enc(iconv(paste(ps, collapse = "; "), to = "UTF-16LE",
+                toRaw = TRUE)[[1L]])
+            list("powershell", c("-NoProfile", "-STA", "-EncodedCommand", gsub("\\s", "", enc)))
+        },
+        zenity = list("zenity", c("--file-selection", if (folder) "--directory",
+            paste0("--title=", shQuote(caption)),
+            if (!is.null(path)) paste0("--filename=", shQuote(paste0(path, "/"))))),
+        kdialog = list("kdialog", c(if (folder) "--getexistingdirectory" else "--getopenfilename",
+            shQuote(path %||% path.expand("~")), "--title", shQuote(caption))))
+    out <- suppressWarnings(system2(cmd[[1L]], cmd[[2L]], stdout = TRUE, stderr = TRUE))
+    status <- attr(out, "status") %||% 0L
+    if (status != 0L) {
+        msg <- paste(out, collapse = " ")
+        if (tool == "osascript" && !grepl("-128", msg, fixed = TRUE))
+            stop("the folder dialog failed: ", msg, call. = FALSE)
+        return(NULL)
+    }
+    out <- out[nzchar(trimws(out))]
+    if (length(out)) out[[length(out)]]
 }

@@ -13,6 +13,17 @@ import { onMessage, askR } from '../core/comms.js';
 import { escapeHtml } from './dom.js';
 
 export type JobState = 'running' | 'done' | 'error' | 'cancelled';
+// A step of a job's checklist (an import's): times in seconds since the
+// epoch, R's clock; `done`/`total` count its work where it reports any
+export interface JobStep {
+  id: string;
+  label: string;
+  state: 'pending' | 'running' | 'done' | 'error';
+  started?: number;
+  ended?: number;
+  done?: number;
+  total?: number;
+}
 export interface Job {
   id: number;
   label: string;
@@ -22,6 +33,9 @@ export interface Job {
   progress?: { done: number; total: number; what?: string };
   started: number;              // ms since the epoch
   ended?: number;
+  steps?: JobStep[];
+  log?: string[];               // the job's messages, last ones
+  skew?: number;                // ms R's clock is ahead of the page's
 }
 
 export const FINISHED_KEPT = 5;
@@ -38,10 +52,12 @@ export function onJobs(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-// One `job` message: R's `started` is in seconds
-export function noteJob(m: Omit<Job, 'started'> & { started?: number }) {
+// One `job` message: R's `started` and `now` are in seconds
+export function noteJob(m: Omit<Job, 'started'> & { started?: number; now?: number }) {
   const prev = running.get(m.id);
-  const job: Job = { ...prev, ...m, started: m.started != null ? m.started * 1000 : prev?.started ?? Date.now() };
+  const { now, ...rest } = m;
+  const job: Job = { ...prev, ...rest, started: m.started != null ? m.started * 1000 : prev?.started ?? Date.now() };
+  if (now != null) job.skew = now * 1000 - Date.now();
   if (m.state === 'running') running.set(m.id, job);
   else {
     running.delete(m.id);
