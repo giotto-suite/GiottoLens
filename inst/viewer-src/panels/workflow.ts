@@ -69,7 +69,7 @@ import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
 import { onMessage, sendToR, isConnected, reportError } from '../core/comms.js';
 import { KINDS as VIEW_KINDS, KIND_ICON as VIEW_ICON, fitKinds } from './views.ts';
-import { groupsSummary, groupsBody, groupingsOpen } from './groups.ts';
+import { groupsSummary, groupingsOpen, showGroupingPopover, hideGroupingPopover, groupingPopoverFor } from './groups.ts';
 import type { Grouping } from './groups.ts';
 import type { Kind as ViewKind, ViewTable } from './views.ts';
 
@@ -413,8 +413,8 @@ function opGap(c: Step, sp: Param & { accepts: string[] }, at: number, empty: bo
 }
 
 // A step's own grouping (a `labels` parameter: Cell types' cell types): its
-// summary in the row, opened under it. A groups node wired in takes over
-// until it is overridden.
+// summary in the row, a control that opens it in a popover. A groups node
+// wired in takes over until it is overridden.
 function groupingControls(c: Step, block: HTMLElement): void {
   for (const p of c.params) {
     if (p.type !== 'labels') continue;
@@ -429,21 +429,24 @@ function groupingControls(c: Step, block: HTMLElement): void {
     const open = groupingsOpen.has(g.name);
     // A control like the step's menus, marked when it is what keeps the step
     // from running
-    const tog = el('button', 'an-sel wf-gopen' + (p.problem ? ' wf-gproblem' : '')) as HTMLButtonElement;
+    const tog = el('button', 'an-sel wf-gopen' + (p.problem ? ' wf-gproblem' : '') + (open ? ' wf-open' : '')) as HTMLButtonElement;
     tog.type = 'button';
+    tog.dataset.grouping = g.name;
     tog.title = open ? 'close' : p.problem ? 'open to put the groups into outputs: this step waits for it'
       : 'open: put the groups into outputs, named';
-    tog.append(groupsSummary(g), icon(open ? 'chevron-up' : 'chevron-down'));
+    tog.append(groupsSummary(g), icon(open ? 'chevron-left' : 'chevron-right'));
+    const close = () => { groupingsOpen.delete(g.name); hideGroupingPopover(); refresh(); };
     tog.addEventListener('click', e => {
       e.preventDefault();
       e.stopPropagation();
-      if (open) groupingsOpen.delete(g.name); else groupingsOpen.add(g.name);
+      if (open) { close(); return; }
+      groupingsOpen.clear();
+      groupingsOpen.add(g.name);
       refresh();
     });
     ctl.replaceChildren(tog);
-    if (!open || (p.wire && !p.wire.override)) continue;
-    const line = row.nextElementSibling?.classList.contains('wf-wireline') ? row.nextElementSibling : row;
-    line.after(groupsBody(g, refresh));
+    if (open && !(p.wire && !p.wire.override)) showGroupingPopover(g, `${c.label}: ${p.label}`, refresh, close);
+    else if (groupingPopoverFor() === g.name) hideGroupingPopover();
   }
 }
 

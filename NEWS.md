@@ -1,11 +1,11 @@
 # GiottoLens (development version)
 
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
-  column (the clusters, each shown with the first genes Markers found for it) into named
-  outputs, dragged one or several at a time, merged or left out ("assign all" gives each its
-  own), and writes the output names as a column with `annotateGiotto()`; the Preprocessing
-  template ends with it. A groups node does the same for the groups of a result and, wired
-  into Cell types, takes over from its own grouping until overridden. With "overlap" on a
+  column (the clusters) into named outputs, in a popover from its row: dragged one or several
+  at a time, merged or left out ("assign all" gives each its own). It writes the output names
+  as a column with `annotateGiotto()`; the Preprocessing template ends with it. A groups node
+  does the same for the groups of a result it is wired to, each shown with its first genes
+  (Markers'), and wired into Cell types takes over from its own grouping until overridden. With "overlap" on a
   group may go to several outputs, for steps comparing sets of groups; Cell types then waits,
   naming the groups to move. A group in no output becomes NA, keeps its own name, or "other".
   From R: `assign()`, `assign_all()`, `take_out()`, `add_output()`, `rename_output()`,

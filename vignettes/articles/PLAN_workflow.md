@@ -256,9 +256,10 @@ Slices:
    - **The grouping is the step's own, a node overrides it (2026-12-02, user):** a `labels`
      parameter's value is a grouping (`.groups_key()`), edited in the step under its row, over
      the values of the column its `of` parameter names (from the result of the step that made
-     it, or the object's, `info$levels`), with the genes of a result with groups of that
-     column above. A groups node wired in takes over as a value node does; editing the step's
-     grouping overrides the wire. The grouping methods take a node name or
+     it, or the object's, `info$levels`), without genes: a step reads only what it is wired to
+     (user), so genes come through a groups node taking Markers. Opened in a popover (solid,
+     wider than the tray). A groups node wired in takes over as a value node does; editing the
+     step's grouping overrides the wire. The grouping methods take a node name or
      "<step>$<parameter>". Preprocessing has no groups node.
    - **Replaced (2026-12-02) by the groups node** (user): inputs (a result's groups, each with
      its first genes) dragged onto named outputs, several merged into one, some left out; an

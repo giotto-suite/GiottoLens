@@ -2177,10 +2177,10 @@
             i
         },
         # The groups of column `col` as a step reads it (`reads`): its values
-        # in the last result of the step that made it, or the object's; each
-        # with its first genes in a result with groups of that column above
-        # (`above`: the plan so far), such as Markers
-        column_groups = function(col, reads, above) {
+        # in the last result of the step that made it, or the object's. No
+        # genes: a step reads only what it is wired to, so a group's genes
+        # come through a groups node taking a result (Markers).
+        column_groups = function(col, reads) {
             if (is.null(col) || !nzchar(col)) return(list())
             it <- Find(function(r) identical(r$kind, "cell_group") && identical(r$name, col), reads)
             lv <- if (!is.null(it$by)) {
@@ -2188,25 +2188,7 @@
                 if (is.factor(x)) levels(droplevels(x))
                 else if (!is.null(x)) as.character(sort(unique(x[!is.na(x)])))
             } else private$info$levels[[col]]
-            if (!length(lv)) return(list())
-            lv <- lv[.group_order(lv)]
-            feats <- list()
-            for (id2 in names(above)) {
-                e2 <- above[[id2]]
-                on_col <- any(vapply(e2$p %||% list(), function(x) is.list(x) &&
-                    identical(x$kind, "cell_group") && identical(x$name, col), NA))
-                if (!on_col) next
-                for (o in e2$results) {
-                    t <- private$results[[id2]]$res[[o$id]]
-                    g <- o$roles$group[1L]
-                    f <- o$roles$feat[1L]
-                    if (!is.data.frame(t) || is.null(g) || is.null(f) || !all(c(g, f) %in% names(t))) next
-                    gv <- as.character(t[[g]])
-                    for (k in lv) feats[[k]] <- utils::head(as.character(t[[f]][!is.na(gv) & gv == k]),
-                        .label_feats)
-                }
-            }
-            lapply(lv, function(k) list(group = k, feats = feats[[k]] %||% character()))
+            lapply(lv[.group_order(lv)], function(k) list(group = k, feats = character()))
         },
         # A groups node's input groups, from the last result of the step it takes
         # them from: list(group, feats (the first .label_feats genes of the
@@ -2498,7 +2480,7 @@
                         w <- private$wire_at(inst$id, par$id)
                         wired <- !is.na(w) && !private$wire_list[[w]]$override
                         col <- p[[par$of]]$name
-                        gin <- private$column_groups(col, reads, out)
+                        gin <- private$column_groups(col, reads)
                         nd <- NULL
                         if (wired) {
                             node <- private$wire_list[[w]]$node

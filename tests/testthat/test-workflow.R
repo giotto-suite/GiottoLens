@@ -419,11 +419,11 @@ test_that("Cell types groups its column's groups into named outputs; a groups no
     expect_error(ch$assign_all(lab), "no input groups yet")
     expect_error(ch$assign("cell_types$name", "1", "x"), "not a grouping")
     suppressMessages(ch$run())
-    # Its inputs: the clusters, with their markers' first genes
+    # Its inputs: the clusters, without genes (Markers is not wired into it)
     m <- ch$group_map(lab)
     expect_identical(m$group, c("1", "2", "3"))
     expect_identical(m$outputs, rep("", 3L))
-    expect_length(strsplit(m$feats[[1L]], ", ")[[1L]], 5L)
+    expect_identical(m$feats, rep("", 3L))
     # In no output, a group keeps its own name by default
     expect_setequal(as.character(ch$result("cell_types")$meta$cell_type), c("1", "2", "3"))
     # Two merged into one, renamed; the third on its own
@@ -466,6 +466,7 @@ test_that("Cell types groups its column's groups into named outputs; a groups no
     ch$add_node("types", type = "groups")
     expect_error(ch$group_from("types", "pca"), "gives no result with groups")
     ch$group_from("types", "markers")
+    expect_length(strsplit(ch$group_map("types")$feats[[1L]], ", ")[[1L]], 5L)
     ch$assign("types", c("1", "3"), "T")
     expect_identical(ch$group_map("types")$outputs, c("T", "", "T"))
     expect_match(ch$nodes()$value[ch$nodes()$name == "types"], "^1 output$")
@@ -526,10 +527,13 @@ test_that("in the editor a groups node takes a result's groups by a wire; groups
     own <- sprintf("%s .wf-step[data-step=cell_types]", sp)
     expect_true(browser_wait(br, sprintf("document.querySelector('%s .wf-grouping .wf-gsum').textContent.startsWith('3 groups → 0 outputs')", own), 30))
     expect_false(br$js(sprintf("document.querySelector('%s .wf-gopen').classList.contains('wf-gproblem')", own)))
+    # Opened: a popover, solid over the workflow
     br$js(sprintf("document.querySelector('%s .wf-gopen').click()", own))
-    expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-gbody .wf-gin').length === 3", own), 30))
-    br$js(sprintf("[...document.querySelectorAll('%s .wf-gbody .wf-gtools button')].find(b => b.textContent === 'assign all').click()", own))
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-gpop .wf-gin').length === 3", 30))
+    expect_false(br$js("getComputedStyle(document.querySelector('.wf-gpop')).backgroundColor.endsWith(', 0)')"))
+    br$js("[...document.querySelectorAll('.wf-gpop .wf-gtools button')].find(b => b.textContent === 'assign all').click()")
     expect_true(pump_until(function() identical(ch$group_map("cell_types$labels")$outputs, c("1", "2", "3")), 30))
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-gpop .wf-gout[data-output]').length === 3", 30))
     # Cell types' labels has a port, which the node's output wires into
     port <- sprintf("%s .wf-step[data-step=cell_types] .wf-port[data-param=labels]", sp)
     expect_true(browser_wait(br, sprintf("(() => { const p = document.querySelector('%s');
@@ -546,6 +550,8 @@ test_that("in the editor a groups node takes a result's groups by a wire; groups
     }
     drag_to(centre(sprintf("%s .wf-port-out", node)), centre(port))
     expect_true(pump_until(function() identical(ch$wires()$node[ch$wires()$step == "cell_types"], "types"), 30))
+    # The node takes over: the step's own grouping closes
+    expect_true(browser_wait(br, "!document.querySelector('.wf-gpop')", 30))
     # Markers' result dragged onto its input port
     res <- sprintf("%s .wf-step[data-step=markers] .wf-port-res[data-result=markers]", sp)
     drag_to(centre(res), centre(sprintf("%s .wf-port-groups", node)))

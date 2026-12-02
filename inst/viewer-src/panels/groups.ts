@@ -3,6 +3,7 @@
 // workflow editor and by a step's own grouping (Cell types' "cell types",
 // sent to R as "<step>$<parameter>"). Every change goes to R as
 // `workflow_groups`; R sends the grouping back.
+import { createIcons, icons } from 'lucide';
 // @ts-ignore: plain JS module
 import { sendToR, isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
@@ -20,7 +21,8 @@ const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
 const icon = (name: string) => { const i = el('i'); i.setAttribute('data-lucide', name); return i; };
 
-// Which step groupings are open (a node's is kept with the editor's layout)
+// Which step grouping is open, in its popover (a node's opens in place and
+// is kept with the editor's layout)
 export const groupingsOpen = new Set<string>();
 
 // A grouping closed: how many inputs go to how many outputs, and what is
@@ -220,3 +222,58 @@ export function groupsBody(n: Grouping, redraw: () => void): HTMLElement {
   body.append(tools, cols);
   return body;
 }
+
+// A step's grouping opened: a popover by its row's control, solid over the
+// workflow, rebuilt as R sends the grouping back (not while a name is typed
+// in it). `close` when its × closes it. A press elsewhere or Escape only
+// hides it: that press may be starting a drag a redraw would drop.
+let pop: HTMLElement | null = null;
+let popFor: string | null = null;
+function dismiss(): void {
+  if (popFor) groupingsOpen.delete(popFor);
+  for (const b of document.querySelectorAll('.wf-gopen.wf-open')) b.classList.remove('wf-open');
+  hideGroupingPopover();
+}
+export function showGroupingPopover(g: Grouping, title: string, redraw: () => void, close: () => void): void {
+  if (!pop) {
+    pop = el('div', 'wf-gpop');
+    pop.addEventListener('pointerdown', e => e.stopPropagation());
+    document.addEventListener('pointerdown', e => {
+      const t = e.target as HTMLElement;
+      if (!pop?.isConnected || pop.contains(t) || t.closest?.(`.wf-gopen`)) return;
+      dismiss();
+    }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop?.isConnected) dismiss(); });
+  }
+  const typing = pop.contains(document.activeElement) && document.activeElement?.matches('input:not([type=checkbox])');
+  if (!(typing && popFor === g.name)) {
+    const head = el('div', 'wf-gpop-hd');
+    const x = el('button', 'an-btn wf-remove') as HTMLButtonElement;
+    x.title = 'close';
+    x.append(icon('x'));
+    x.addEventListener('click', e => { e.stopPropagation(); close(); });
+    head.append(el('span', 'wf-gpop-title', title), x);
+    pop.replaceChildren(head, groupsSummary(g), groupsBody(g, redraw));
+    createIcons({ icons, root: pop });
+  }
+  popFor = g.name;
+  if (!pop.isConnected) document.body.append(pop);
+  // Beside its control once the step is drawn; gone with it
+  requestAnimationFrame(() => {
+    const anchor = [...document.querySelectorAll<HTMLElement>('.wf-gopen')]
+      .find(a => a.dataset.grouping === g.name && a.getClientRects().length);
+    if (!pop || popFor !== g.name) return;
+    if (!anchor) { hideGroupingPopover(); return; }
+    const r = anchor.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    const left = r.right + 8 + w <= innerWidth ? r.right + 8 : Math.max(8, r.left - 8 - w);
+    const top = Math.max(8, Math.min(r.top - 40, innerHeight - h - 8));
+    Object.assign(pop.style, { left: `${left}px`, top: `${top}px` });
+  });
+}
+export function hideGroupingPopover(): void {
+  pop?.remove();
+  popFor = null;
+}
+export const groupingPopoverFor = () => (pop?.isConnected ? popFor : null);

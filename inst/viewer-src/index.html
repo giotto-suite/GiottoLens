@@ -546,7 +546,15 @@
     .wf-gopen:hover { border-color: var(--accent); }
     .wf-gopen svg { flex-shrink: 0; width: 12px; height: 12px; color: var(--fg-2); }
     .wf-gopen .wf-gsum, .wf-gopen .wf-gsumbox { margin: 0; flex: 1; min-width: 0; }
+    .wf-gopen.wf-open { border-color: var(--accent); }
     .wf-gopen.wf-gproblem { border-color: var(--warn); }
+    /* A step's grouping opened: solid, over the workflow */
+    .wf-gpop { position: fixed; z-index: 1000; width: 460px; max-height: 70vh; overflow-y: auto; padding: 6px 8px;
+      background: var(--bg-1); border: 1px solid var(--bg-3); border-radius: 6px; font-size: 11px; color: var(--fg-1);
+      box-shadow: 0 6px 20px color-mix(in srgb, var(--shade) 45%, transparent); }
+    .wf-gpop-hd { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+    .wf-gpop-title { flex: 1; font-weight: 600; color: var(--fg-0); }
+    .wf-gpop .wf-gins, .wf-gpop .wf-gouts { max-height: 50vh; }
     .wf-gopen.wf-gproblem .wf-gsum { color: var(--warn-text); }
     .an-step .wf-gbody, .wf-step .wf-gbody { margin: 2px 0 6px; }
     .wf-gwarn { font-size: 10px; color: var(--err-text); margin-bottom: 2px; }
