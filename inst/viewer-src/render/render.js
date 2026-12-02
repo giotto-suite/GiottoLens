@@ -5,6 +5,7 @@ import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 import { txDrawTiles, visibleTiles } from '../data/tiles.js';
+import { lodEnabled, lodTolerance, polygonsAt } from '../data/simplify.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark } from './marks.ts';
@@ -89,10 +90,15 @@ export function renderLayers(view) {
     showCellTooltip(idxOf(info.index), info.x, info.y);
   };
 
+  if (view.el.polyDetail) view.el.polyDetail.textContent = '';
   if (s.layers.poly.show && s.layers.poly.alpha > 0 && state.cells) {
     const cellLayer = state.manifest.layers.cells;
     const geometry  = !!cellLayer.geometry;
-    const tiles     = outlines && geometry ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
+    const mark      = drawnMark(cellLayer, s.cellMark);
+    // Cells with polygons draw their outlines at every zoom; with a mark set,
+    // the mark replaces them below outline zoom
+    const polygons  = geometry && !(mark && !outlines);
+    const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;
     const mask      = sel.mask;
@@ -104,13 +110,18 @@ export function renderLayers(view) {
     const selWidth  = lineWidth + 1;
     const selColor  = [...s.selectionColor, 255];
     const lineKey   = lineColor.join(',') + ';' + selColor.join(',');
+    // outlines simplified by zoom (data/simplify.ts)
+    const tol       = lodEnabled() ? lodTolerance(viewState.zoom) : 0;
+    if (view.el.polyDetail) view.el.polyDetail.textContent =
+      loaded.length && tol > 0 ? `outlines ${tol} µm` : '';
 
     for (const [t, d] of loaded) {
       const off = d.offset;
-      const fillData = once(d, () => ({ length: d.length, startIndices: d.startIndices,
-        attributes: { getPolygon: { value: d.positions, size: 2 } } }));
-      const lineData = once(d.positions, () => ({ length: d.length, startIndices: d.startIndices,
-        attributes: { getPath: { value: d.positions, size: 2 } } }));
+      const p   = polygonsAt(d, tol);
+      const fillData = once(p, () => ({ length: p.length, startIndices: p.startIndices,
+        attributes: { getPolygon: { value: p.positions, size: 2 } } }));
+      const lineData = once(p.positions, () => ({ length: p.length, startIndices: p.startIndices,
+        attributes: { getPath: { value: p.positions, size: 2 } } }));
       layers.push(new SolidPolygonLayer({
         id: `poly-fill-${t.index}`, data: fillData,
         getFillColor: (_, { index }) => {
@@ -132,11 +143,11 @@ export function renderLayers(view) {
       }));
     }
 
-    // Every cell from the cell table, as a dot or its mark: the whole sample
-    // shows at once. Hidden where outlines are drawn and all their tiles are in.
-    if (!geometry || !outlines || loaded.length < tiles.length) {
+    // Cells drawn from the cell table, as a dot or their mark, where no
+    // outlines are drawn
+    if (!polygons) {
       layers.push(cellMarkLayer({
-        mark: drawnMark(cellLayer, s.cellMark), zoom: viewState.zoom,
+        mark, zoom: viewState.zoom,
         data: once(colors, () => ({ length: state.cells.n, attributes: {
           getPosition:  { value: state.cellPositions, size: 2 },
           getFillColor: { value: colors, size: 4, normalized: true },
@@ -148,8 +159,8 @@ export function renderLayers(view) {
 
     const selStyle = {
       getFillColor: [...s.selectionColor, 180], getLineColor: selColor,
-      stroked: !outlines, getLineWidth: 1, lineWidthUnits: 'pixels',
-      getRadius: outlines ? 1.5 : 3, radiusUnits: 'pixels', radiusMinPixels: 1,
+      stroked: !(polygons || outlines), getLineWidth: 1, lineWidthUnits: 'pixels',
+      getRadius: polygons || outlines ? 1.5 : 3, radiusUnits: 'pixels', radiusMinPixels: 1,
     };
     const positions = live ? live.base : state.selPositions;
     if (positions?.length) {

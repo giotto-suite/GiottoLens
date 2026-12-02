@@ -163,9 +163,10 @@ counts; × drops one, and the bar's rules button hides them.
 
 ## Viewer
 
-- **Cells:** centroids of every cell at all zooms (from one table loaded at start), outlines
-  when zoomed in, coloured by any pushed metadata column. Cells without polygons (spots,
-  bins) grow from dots into circles or squares at their true size as you zoom in.
+- **Cells:** outlines at every zoom, simplified when zoomed out, coloured by any pushed
+  metadata column; a mark set with `set_mark()` takes their place when zoomed out. Cells
+  without polygons (spots, bins) grow from dots into circles or squares at their true size
+  as you zoom in.
 - **Transcripts:** tiles loaded around the view, decoded in background workers; 1/16 and 1/4
   sampling when zoomed out; gene search and highlighting.
 - **Selection:** lasso, brush (`[` `]` resize), invert, the table's metadata filter, scatter lasso,

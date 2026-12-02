@@ -172,6 +172,7 @@ async function main() {
   store.subscribe(s => s.categoryStyles, recolorCells);
   store.subscribe(s => s.colorScales, recolorCells);
   store.subscribe(s => s.layers, () => { invalidateTx(); updateTiles(spatialView()?.viewState); });
+  store.subscribe(s => s.cellMark, () => updateTiles(spatialView()?.viewState));
   store.subscribe(s => [s.genes, s.txPalette, s.colorAll], invalidateTx,
     { equalityFn: (a, b) => a.every((v, i) => v === b[i]) });
   followTheme();

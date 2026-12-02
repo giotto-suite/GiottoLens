@@ -87,9 +87,10 @@ test_that("a polygons-only viewer boots, and its segmented cells take a mark whe
     tray_show(br, "layers")
     expect_true(br$js("!!document.querySelector('[data-section=cells]')"))
     expect_false(br$js("!!document.querySelector('[data-section=transcripts]')"))
-    # Below outline zoom: dots by default
+    # Outlines at every zoom by default, no dots
     v$set_view(x = 50, y = -50, zoom = -3)
-    expect_true(browser_wait(br, sprintf("%s.includes('cell-centroids')", ids)))
+    expect_true(browser_wait(br, sprintf("%s.some(id => id.startsWith('poly-fill-'))", ids)))
+    expect_false(br$js(sprintf("%s.includes('cell-centroids')", ids)))
     expect_identical(v$describe()$cells$mark, NULL)
     v$set_mark(show = TRUE)
     expect_true(browser_wait(br, sprintf("%s.includes('cell-circles')", ids)))
