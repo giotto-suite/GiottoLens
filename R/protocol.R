@@ -1,7 +1,7 @@
 # ── Viewer → R messages ──────────────────────────────────────────────────────
 
 # Bump with PROTOCOL in inst/viewer-src/core/comms.js
-.lens_protocol <- 9L
+.lens_protocol <- 17L
 
 # Message types the viewer sends; anything else arriving on the socket is
 # dropped. `on()` callbacks can be registered for the first two. `hello` is
@@ -12,6 +12,13 @@
     "analysis_param", "analysis_labels",
     "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
     "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
+    "workflow_open", "workflow_add", "workflow_move", "workflow_remove", "workflow_set", "workflow_run",
+    "workflow_cancel", "workflow_op_add", "workflow_op_move", "workflow_op_remove", "workflow_op_set",
+    "workflow_node_add", "workflow_node_set", "workflow_node_rename", "workflow_node_remove", "workflow_connect",
+    "workflow_disconnect", "workflow_override", "workflow_detach", "workflow_attach", "workflow_copy",
+    "workflow_paste", "workflow_view_add", "workflow_view_remove", "workflow_view_set",
+    "workflow_view_connect", "workflow_view_disconnect", "workflow_groups",
+    "workflow_pick",
     "preferences_set", "choose_image")
 .lens_callback_types <- c("cell_selection", "annotations_update")
 
@@ -21,7 +28,15 @@
     "panel_closed", "registration_update", "set_column_type", "panel_pick",
     "analysis_param", "analysis_labels",
     "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
-    "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open", "choose_image")
+    "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
+    "workflow_open", "workflow_add", "workflow_move", "workflow_remove", "workflow_set", "workflow_run",
+    "workflow_cancel", "workflow_op_add", "workflow_op_move", "workflow_op_remove", "workflow_op_set",
+    "workflow_node_add", "workflow_node_set", "workflow_node_rename", "workflow_node_remove", "workflow_connect",
+    "workflow_disconnect", "workflow_override", "workflow_detach", "workflow_attach", "workflow_copy",
+    "workflow_paste", "workflow_view_add", "workflow_view_remove", "workflow_view_set",
+    "workflow_view_connect", "workflow_view_disconnect", "workflow_groups",
+    "workflow_pick",
+    "choose_image")
 
 # `ask` ops about the object a page shows, refused to a page that has not
 # reloaded since the last load

@@ -114,7 +114,7 @@ test_that("a change reruns only the steps below it", {
     a$wait(300)
     st <- vapply(a$status, `[[`, "", "status")
     expect_true(all(st == "done"), info = paste(names(st), st, collapse = ", "))
-    expect_setequal(names(r$panels()), c("qc-cells", "qc-feats", "pca-elbow"))
+    expect_setequal(names(r$panels()), c("qc-counts", "qc-cells", "qc-feats", "pca-elbow"))
     expect_true(all(c("qc_pass", "umap_1", "umap_2", "leiden_clus", "cell_type",
         "cell_type_auto", "cell_type_auto_score") %in% names(meta())))
     priv <- a$.__enclos_env__$private
@@ -236,4 +236,66 @@ test_that("Automatic types waits for a marker list", {
     a$wait(120)
     expect_identical(a$status$auto_type$status, "done")
     expect_true(all(stats::na.omit(r$meta()$cell_type_auto) %in% c("A", "B")))
+})
+
+test_that("the status says whether the analysis started; a region button starts it", {
+    r <- lens_analysis_rig(params = lens_analysis_params, start = FALSE)
+    on.exit(r$done(), add = TRUE)
+    last_status <- function() {
+        st <- Filter(function(m) m$type == "analysis_status", r$sent())
+        if (length(st)) st[[length(st)]]$data
+    }
+    expect_true(pump_until(function() !is.null(last_status())))
+    expect_false(isTRUE(last_status()$started))
+    r$a$handle("analysis_region", list(action = "all"))
+    expect_true(pump_until(function() isTRUE(last_status()$started), 10))
+    r$a$wait(300)
+    st <- vapply(r$a$status, `[[`, "", "status")
+    expect_true(all(st[names(st) != "auto_type"] == "done"))
+})
+
+test_that("an analysis made with no page connected opens its panel on the next connect", {
+    skip_on_cran()
+    skip_if_not_installed("websocket")
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    priv <- get("private", v$.__enclos_env__)
+    expect_false(v$connected())
+    a <- suppressMessages(v$analysis(params = lens_analysis_params))
+    cl <- ws_client(ws_url(v), load = priv$load_seq)
+    on.exit(try(cl$ws$close(), silent = TRUE), add = TRUE)
+    opened <- function() any(vapply(cl$state$msgs, function(m)
+        identical(m$type, "analysis_schema") && isTRUE(m$data$open), NA))
+    expect_true(pump_until(opened, 10))
+    # once only
+    cl2 <- ws_client(ws_url(v), load = priv$load_seq)
+    on.exit(try(cl2$ws$close(), silent = TRUE), add = TRUE)
+    expect_true(pump_until(function() any(vapply(cl2$state$msgs, function(m)
+        identical(m$type, "analysis_schema"), NA)), 10))
+    expect_false(any(vapply(cl2$state$msgs, function(m)
+        identical(m$type, "analysis_schema") && isTRUE(m$data$open), NA)))
+})
+
+test_that("a panel opened while the page reloads onto a new load opens after the reload", {
+    skip_on_cran()
+    skip_if_not_installed("websocket")
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    priv <- get("private", v$.__enclos_env__)
+    old <- ws_client(ws_url(v), load = priv$load_seq)
+    on.exit(try(old$ws$close(), silent = TRUE), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 10))
+    later::run_now(0.5)
+    # The page is told to reload, and is still connected when the analysis opens
+    priv$reload_tabs()
+    a <- suppressMessages(v$analysis(params = lens_analysis_params))
+    later::run_now(0.5)
+    opened <- function(cl) any(vapply(cl$state$msgs, function(m)
+        identical(m$type, "analysis_schema") && isTRUE(m$data$open), NA))
+    expect_false(opened(old))
+    new <- ws_client(ws_url(v), load = priv$load_seq)
+    on.exit(try(new$ws$close(), silent = TRUE), add = TRUE)
+    expect_true(pump_until(function() opened(new), 10))
 })

@@ -43,6 +43,9 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-gobject}{\code{LensViewer$gobject()}}
     \item \href{#method-LensViewer-checkout}{\code{LensViewer$checkout()}}
     \item \href{#method-LensViewer-open_project}{\code{LensViewer$open_project()}}
+    \item \href{#method-LensViewer-detect_dataset}{\code{LensViewer$detect_dataset()}}
+    \item \href{#method-LensViewer-import_dataset}{\code{LensViewer$import_dataset()}}
+    \item \href{#method-LensViewer-remove_import}{\code{LensViewer$remove_import()}}
     \item \href{#method-LensViewer-save}{\code{LensViewer$save()}}
     \item \href{#method-LensViewer-saves}{\code{LensViewer$saves()}}
     \item \href{#method-LensViewer-open_save}{\code{LensViewer$open_save()}}
@@ -92,6 +95,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-compare_selections}{\code{LensViewer$compare_selections()}}
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
     \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
+    \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
     \item \href{#method-LensViewer-push_panel}{\code{LensViewer$push_panel()}}
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
     \item \href{#method-LensViewer-panels}{\code{LensViewer$panels()}}
@@ -99,6 +103,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-on}{\code{LensViewer$on()}}
     \item \href{#method-LensViewer-jobs}{\code{LensViewer$jobs()}}
     \item \href{#method-LensViewer-cancel_job}{\code{LensViewer$cancel_job()}}
+    \item \href{#method-LensViewer-restart_worker}{\code{LensViewer$restart_worker()}}
     \item \href{#method-LensViewer-close}{\code{LensViewer$close()}}
     \item \href{#method-LensViewer-print}{\code{LensViewer$print()}}
     \item \href{#method-LensViewer-clone}{\code{LensViewer$clone()}}
@@ -250,6 +255,132 @@ drops the object shown; with \code{name}, it shows that snapshot, as
       \item{\code{spat_unit, feat_type, discard}}{As in \code{checkout()}}
     }
     \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-detect_dataset"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-detect_dataset}{}}}
+\subsection{\code{LensViewer$detect_dataset()}}{
+  Detect a platform's output folder, as the start page's
+import form does: Giotto's reader finds the files, and each field
+holds an argument of the platform's \code{createGiotto*Object()} as the
+reader would use it. Nothing is written.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$detect_dataset(dir, platform = "xenium", options = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{dir}}{The platform's output folder}
+      \item{\code{platform}}{\code{"xenium"}, \code{"merscope"}, \code{"atera"}, \code{"cosmx"}, \code{"visium"},
+\code{"visiumhd"} or \code{"stereoseq"}}
+      \item{\code{options}}{Named values of the platform form's options, such as
+\code{list(type = "cell")} for Stereo-seq; \code{NULL} for none}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list: \code{dir}, \code{options}, \code{info} (what the run's files say), \code{notes}
+(the reader's messages and warnings), \code{fields} (\code{key} the
+argument, \code{value}, \code{default}, \code{type}), \code{name} (the sample's name
+from the run's files, else the dataset folder's), \code{name_source},
+\code{description} (MERSCOPE's experiment description, else \code{NULL}),
+\code{details} (the run's details, recorded on the snapshot as \code{extra}),
+\code{project} and \code{snapshot}
+(the defaults \code{import_dataset()} takes), \code{code} (the R code of the
+import), and \code{problem} when the import would stop as detected
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-import_dataset"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-import_dataset}{}}}
+\subsection{\code{LensViewer$import_dataset()}}{
+  Import a platform's output folder into a new GiottoDisk
+project: \code{GiottoDisk::sourceCreate()}, the platform's
+\code{createGiotto*Object(backend = src)} (Visium, Visium HD and Stereo-seq:
+\code{import*(backend = src)$create_gobject()}) and \code{GiottoDisk::snapshotSave()},
+run as a job in a background R process of its own. A failed or
+cancelled import deletes what it wrote.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$import_dataset(
+  dir,
+  project = NULL,
+  snapshot = "imported",
+  platform = "xenium",
+  ...,
+  description = NULL,
+  open = TRUE,
+  analyze = FALSE,
+  discard = FALSE,
+  wait = TRUE
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{dir}}{The platform's output folder}
+      \item{\code{project}}{The project to import into: a new folder, an empty
+one, or a GiottoDisk project without snapshots. \code{NULL}: preference
+\code{import_dir} (else the folder of the project open, else a folder
+\code{GiottoLens} in the home folder, \code{USERPROFILE} on Windows) and the
+sample's name read from the run's files (else the dataset
+folder's name).}
+      \item{\code{snapshot}}{Name of the snapshot saved}
+      \item{\code{platform}}{\code{"xenium"}, \code{"merscope"}, \code{"atera"}, \code{"cosmx"}, \code{"visium"},
+\code{"visiumhd"} or \code{"stereoseq"}}
+      \item{\code{...}}{Arguments of the platform's \code{createGiotto*Object()}, such
+as \code{qv_threshold} or \code{load_images} (Visium, Visium HD and Stereo-seq: of its
+\verb{import*()} and \code{create_gobject()}); the others take its defaults}
+      \item{\code{description}}{Description of the snapshot, or \code{NULL}}
+      \item{\code{open}}{Whether to show the snapshot when the import ends}
+      \item{\code{analyze}}{Whether to start Preprocessing (\code{analysis()$run()})
+when the snapshot is shown; needs \code{open}}
+      \item{\code{discard}}{As in \code{set_object()}, for \code{open}}
+      \item{\code{wait}}{Whether to wait for the import. \code{FALSE} returns the job
+id at once (\code{jobs()}, \code{cancel_job()}).}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    With \code{wait}, a list of \code{path}, \code{name} and \code{code} (the R
+code of the import), invisibly; else the job id, invisibly
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-remove_import"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-remove_import}{}}}
+\subsection{\code{LensViewer$remove_import()}}{
+  Remove the dataset an import made in a project:
+the files the import added, listed in the project's
+\code{.lens_import.json} when it ran, with the folders it made that
+are then empty; \code{giottodir.json} as it was before. The viewer's
+sessions and saves (\verb{lens/}) and other files are kept. Refused
+when the project has snapshots made after the import or other
+files added since, and for an import made before the record
+existed. The project can then take an import again.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$remove_import(project, discard = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{project}}{The project folder}
+      \item{\code{discard}}{As in \code{set_object()}, when the snapshot shown is the
+project's}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The number of files removed, invisibly
   }
 }
 
@@ -920,7 +1051,10 @@ its controls only and the data area shows its view alone, until
 it is left (adr/0031). \code{"registration"}: the register control and
 the spatial view, split into the image's pane and the data's while
 placing points; it needs an image. \code{register_image()} enters it
-too. Part of the saved config (\code{state()$config$module}).
+too. \code{"workflow"} (experimental): the workflow editor, the steps of
+\code{workflow()} with their value nodes and wires, and the library in
+the tray; it needs a giotto object. Part of the saved config
+(\code{state()$config$module}).
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_module(module = NULL)}
@@ -939,11 +1073,12 @@ too. Part of the saved config (\code{state()$config$module}).
 \if{html}{\out{<a id="method-LensViewer-set_theme"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-set_theme}{}}}
 \subsection{\code{LensViewer$set_theme()}}{
-  Show the viewer's panels and controls dark or light.
-The spatial view and scatter plots stay dark in both: their
-colors (the selection, uncolored cells, image channels) are
-chosen for a dark background. Part of the saved config
-(\code{state()$config$theme}, \code{NULL} while it follows the preference).
+  Set the colors of the viewer's panels and controls,
+and of the canvas behind the cells. The spatial view and scatter
+plots are dark in every theme: their colors (the selection,
+uncolored cells, image channels) are chosen for a dark
+background. Part of the saved config (\code{state()$config$theme},
+\code{NULL} while it follows the preference).
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_theme(theme = NULL)}
@@ -952,8 +1087,10 @@ chosen for a dark background. Part of the saved config
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{theme}}{\code{"dark"} or \code{"light"}; \code{NULL} goes back to the \code{theme}
-preference (see \code{\link[=lens_preferences]{lens_preferences()}}), dark unless set}
+      \item{\code{theme}}{\code{"dark"}, \code{"graphite"}, \code{"microscope"}, \code{"stone"},
+\code{"dim"}, \code{"light"}, \code{"paper"} or \code{"contrast"} (see the \code{theme} preference in
+\code{\link[=lens_preferences]{lens_preferences()}}); \code{NULL} goes back to the preference, dark
+unless set}
     }
     \if{html}{\out{</div>}}
   }
@@ -1173,7 +1310,9 @@ an image of the same name.
 \if{html}{\out{<a id="method-LensViewer-log"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-log}{}}}
 \subsection{\code{LensViewer$log()}}{
-  Recent user actions and browser errors, newest last
+  Recent user actions, browser errors, and the errors,
+warnings and messages from what the viewer asked R to do (which the
+viewer shows instead of the console), newest last
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$log(n = 20L)}
@@ -1559,6 +1698,38 @@ only. Default: option \code{GiottoLens.network_dir}, else preference
 }
 
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-workflow"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-workflow}{}}}
+\subsection{\code{LensViewer$workflow()}}{
+  Experimental: the workflow over the object shown, made
+by the first call and kept until another object is shown. Each
+step is a chunk of Giotto code with parameters, and value nodes
+wired into their parameters give several steps one value; the
+Analysis panel's workflow view and the workflow editor
+(\code{set_module("workflow")}) show it, and steps are dragged into it
+from the library. Nothing runs until the workflow is run. The
+cell metadata the steps report (QC, clusters, UMAP) is shown as
+columns of the viewer.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$workflow(open = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{open}}{Whether the page shows the workflow view}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The workflow (an internal R6 object: \code{add()},
+\code{add_template()}, \code{set()}, \code{move()}, \code{remove()}, \code{add_node()},
+\code{connect()}, \code{run()}, \code{start()}, \code{code()}, \code{gobject()})
+  }
+}
+
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-LensViewer-push_panel"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-push_panel}{}}}
 \subsection{\code{LensViewer$push_panel()}}{
@@ -1739,6 +1910,24 @@ first). Its result is never applied.
   }
   \subsection{Returns}{
     Whether the job was cancelled, invisibly
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-restart_worker"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-restart_worker}{}}}
+\subsection{\code{LensViewer$restart_worker()}}{
+  Start the jobs' R worker again. When it exits, the
+next job starts another; when that one exits too before ending a
+job, jobs fail at once until this is called, or until the jobs
+button's Restart worker in the viewer. Jobs running are cancelled.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$restart_worker()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The viewer, invisibly
   }
 }
 

@@ -41,6 +41,7 @@ import { setTrayHidden, trayHidden, metadataNote } from './tray.ts';
 import { setDrawerHidden } from './drawer.ts';
 import { moduleView } from './modules.ts';
 import { createSpatialPanel } from '../spatial/view.ts';
+import { createWorkflowPanel } from './workflow-editor.ts';
 // @ts-ignore: plain JS module
 import { abortAllTiles } from '../data/schedule.js';
 
@@ -53,6 +54,7 @@ interface PanelType {
   create(body: HTMLElement, ctx: PanelCtx): PanelHandle;
   meta?: boolean;
   single?: boolean;
+  module?: boolean;   // a module's view: docked while its module is on, not in the "+" menus
   available?(): boolean;
 }
 const TYPES = {
@@ -62,13 +64,15 @@ const TYPES = {
   histogram:   { create: createHistogramPanel, meta: true },
   density:     { create: createDensityPanel, meta: true },
   table:       { create: createTablePanel, meta: true },
+  workflow:    { create: createWorkflowPanel, single: true, module: true,
+                 available: () => !!state.cells && !!state.manifest?.catalog },
 } satisfies Record<string, PanelType>;
 export type PanelKind = keyof typeof TYPES | 'spec';
 type BuiltinKind = keyof typeof TYPES;
 const typeOf = (kind: string): PanelType | undefined => (TYPES as Record<string, PanelType>)[kind];
 const available = (kind: BuiltinKind) => typeOf(kind)!.available?.() ?? true;
 // What the "+" menus offer
-const builtins = () => (Object.keys(TYPES) as BuiltinKind[]).filter(available);
+const builtins = () => (Object.keys(TYPES) as BuiltinKind[]).filter(k => available(k) && !typeOf(k)!.module);
 const isSingle = (kind: string | undefined) => !!kind && !!typeOf(kind)?.single;
 
 // What a panel gets from its dock slot
@@ -252,12 +256,19 @@ function newId(kind: string): string {
   for (let i = 2; ; i++) if (!dock.getPanel(`${kind}-${i}`)) return `${kind}-${i}`;
 }
 
-// A built-in panel brought forward (opened if closed), as a module's view is
+// A built-in panel brought forward (opened if closed), as a module's view is.
+// A view only a module shows opens in a group of its own, so the pane the
+// module maximizes holds it alone; the groups' sizes are kept to give back
+// when it goes (closeView()).
+let keptSizes: { group: DockviewGroupPanel; width: number; height: number }[] | null = null;
 function showBuiltin(kind: BuiltinKind): void {
   if (!dock || !available(kind)) return;
   if (!dock.getPanel(kind)) {
     actions.setPanelClosed(kind, false);
-    addBuiltin(kind);
+    if (typeOf(kind)!.module) {
+      keptSizes = dock.groups.map(g => ({ group: g, width: g.api.width, height: g.api.height }));
+      dock.addPanel({ id: kind, component: kind, title: kind, position: { direction: 'right' } });
+    } else addBuiltin(kind);
   }
   dock.getPanel(kind)?.api.setActive();
 }
@@ -392,12 +403,16 @@ export function initDock(host: HTMLElement): void {
     // A control or the spatial view closed in the viewer or by R stays closed
     // after a reload; a view closed by hand lets go of its tiles
     if (isSingle(p.id)) actions.setPanelClosed(p.id, true);
+    // A module's view closed by hand leaves its module
+    const m = store.getState().module;
+    if (m && typeOf(p.id)?.module && moduleView() === p.id) actions.setModule(null);
     if (p.id === 'spatial') abortAllTiles({ release: true });
     // Closed in the viewer: R stops keeping (and restoring) a pushed panel
     if (!byR.delete(p.id) && payloads.has(p.id)) sendToR('panel_closed', { id: p.id });
     payloads.delete(p.id);
   });
   dock.onDidActivePanelChange(p => { if (isChart(p)) lastChart = p!.id; });
+  dock.onDidMaximizedGroupChange(e => markAlone(e.group, e.isMaximized));
   // Its real size first: dockview otherwise lays out at 0 x 0 until its
   // resize observer fires, and the default sizes come out wrong
   dock.layout(host.clientWidth, host.clientHeight);
@@ -428,10 +443,35 @@ export function focusView(id: string | null): void {
   if (!p && isSingle(id) && available(id as BuiltinKind)) { showBuiltin(id as BuiltinKind); p = dock.getPanel(id); }
   if (!p) return;
   p.api.setActive();
-  if (p.api.isMaximized()) return;
+  if (p.api.isMaximized()) { markAlone(p.group, true); return; }
   if (dock.hasMaximizedGroup()) focusView(null);
   unfocused = { group: p.group, width: p.group.api.width };
   dock.maximizeGroup(p);
+}
+
+// A module's view is shown alone: its pane's tab bar hidden too, while that
+// pane is maximized. Set from dockview's maximize events, which a restored
+// layout fires as well.
+function markAlone(group: DockviewGroupPanel, maximized: boolean): void {
+  const view = moduleView();
+  group.element.classList.toggle('lens-module-view',
+    maximized && !!view && group.panels.some(x => x.id === view));
+}
+
+// A module's view taken out as the module is left: the panes as they were,
+// at the sizes they had before it opened
+export function closeView(id: string): void {
+  if (!dock) return;
+  focusView(null);
+  const p = dock.getPanel(id);
+  if (p) dock.removePanel(p);
+  // The Analysis tray may have widened again as the view went (its outline):
+  // the dock's size now, not at its resize observer, or the sizes given back
+  // would be scaled to the old one
+  if (dockHost) dock.layout(dockHost.clientWidth, dockHost.clientHeight);
+  for (const k of keptSizes ?? [])
+    if (dock.groups.includes(k.group)) k.group.api.setSize({ width: k.width, height: k.height });
+  keptSizes = null;
 }
 
 // The bottom bar's panels toggle (ui/selbar.js): the spatial view alone, both trays

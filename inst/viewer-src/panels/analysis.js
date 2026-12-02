@@ -16,6 +16,8 @@ import {
   tableRows, draftParams, paramShown, controlsOthers, progressText, progressFraction,
 } from './analysis-model.ts';
 import { categoryPalette } from '../render/colors.ts';
+import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging, layoutTools, lastTabLayout } from './workflow.ts';
+import { spaceOpen } from './workflow-editor.ts';
 
 const model = emptyModel();
 const mounted = new Set();          // render functions of open panels
@@ -30,6 +32,7 @@ const progressBoxes = new Set();    // progress blocks of running steps
 const tableState = new Map();       // `${step}/${table}` -> { filter, sort, desc }
 const TABLE_ROWS = 500;
 let ensurePanel = () => {};
+let mode = 'steps';                 // 'steps', or 'workflow' (workflow.ts)
 
 const el = (tag, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -255,6 +258,13 @@ function paramRow(step, p, send) {
     row.append(p.type === 'range' ? rangeBox(step, p, send) : numberBox(step, p, send));
     return row;
   }
+  // A grouping (workflow.ts fills it in: its summary, opened under the row)
+  if (p.type === 'labels') {
+    const box = el('span', 'an-summary wf-grouping');
+    box.dataset.param = p.id;
+    row.append(box);
+    return row;
+  }
   if (p.type === 'text') {
     const box = el('input', 'an-sel an-text');
     box.type = 'text'; box.spellcheck = false; box.value = p.value ?? '';
@@ -283,8 +293,8 @@ function paramRow(step, p, send) {
 }
 
 // A result table: filter, sort by a header click, a click on a gene row
-// colors the cells by it
-function tableBlock(stepId, t) {
+// colors the cells by it (`onFeat(gene)` when given, else the analysis's)
+function tableBlock(stepId, t, onFeat = null) {
   const key = `${stepId}/${t.id}`;
   if (!tableState.has(key)) tableState.set(key, { filter: '', sort: null, desc: true });
   const ts = tableState.get(key);
@@ -320,6 +330,7 @@ function tableBlock(stepId, t) {
         row.classList.add('an-trow');
         row.title = `color cells by ${r[featIdx]}`;
         row.addEventListener('click', () => {
+          if (onFeat) { onFeat(String(r[featIdx])); return; }
           featureNote = { feat: String(r[featIdx]), pending: true };
           sendToR('analysis_feature', { step: stepId, feat: String(r[featIdx]) });
           refresh();
@@ -720,12 +731,37 @@ function openCatalog() {
   catalogOpen = bg;
 }
 
+// The Preprocessing tab before the analysis has started: nothing runs
+// until Run (or a parameter change, or a region button)
+function startBar(tab) {
+  const bar = el('div', 'an-settings an-runbar');
+  const any = pipelineSteps(model, tab.id).length > 0;
+  bar.append(el('span', 'an-region', `${tab.label} has not started`),
+    runButton(`run ${tab.label}`, { pipeline: tab.id }, any));
+  return bar;
+}
+
 // A tab whose steps wait for Run
 function runBar(tab) {
   const bar = el('div', 'an-settings an-runbar');
   const any = pipelineSteps(model, tab.id).some(s => canRun(model, s.id));
   bar.append(el('span', 'an-region', 'changes wait for Run'),
     runButton('run every stale step of this tab', { pipeline: tab.id }, any));
+  return bar;
+}
+
+// The catalog's analyses ("analyses"; mode id `steps`) or the workflow (experimental)
+function modeBar() {
+  const bar = el('div', 'an-tabs wf-modes');
+  for (const [m, label, title] of [
+    ['steps', 'analyses', 'the catalog\'s analyses, being ported to templates of the workflow'],
+    ['workflow', 'workflow (experimental)', 'a workflow of analysis steps dragged in from the library']]) {
+    const b = el('button', 'an-tab' + (mode === m ? ' an-active' : ''), label);
+    b.dataset.mode = m;
+    b.title = title;
+    b.addEventListener('click', () => { mode = m; refresh(); });
+    bar.append(b);
+  }
   return bar;
 }
 
@@ -744,6 +780,19 @@ export function createAnalysisPanel(body, ctx) {
     refresh();
   };
   const render = () => {
+    // A redraw during a drag would drop the step being dragged; workflow.ts
+    // redraws when it ends
+    if (workflowDragging()) return;
+    if (takeShowWanted()) mode = 'workflow';
+    // The steps as glyphs fill a narrow tray: no header or tabs. So they do
+    // while the workflow editor is shown, as its outline
+    const narrow = mode === 'workflow' && (store.getState().workflowLayout === 'symbols' || spaceOpen());
+    ctx?.setNarrow?.(narrow);
+    if (narrow) {
+      root.replaceChildren(workflowView({ paramsBlock, tableBlock, refresh }));
+      createIcons({ icons, root });
+      return;
+    }
     // Keep the focused label box while typing
     const focused = document.activeElement;
     if ((focused?.classList?.contains('an-linput') || focused?.classList?.contains('an-num') ||
@@ -754,8 +803,10 @@ export function createAnalysisPanel(body, ctx) {
     const helpWas = helpOpen && root.contains(helpOpen.btn) ? helpOpen.key : null;
     root.replaceChildren();
     const hd = el('div', 'an-hd');
-    hd.append(el('span', 'an-title', 'Giotto analysis'), el('span', 'an-overall', overall(model)));
+    hd.append(el('span', 'an-title', 'Giotto analysis'),
+      el('span', 'an-overall', mode === 'workflow' ? '' : overall(model)));
     const cancel = el('button', 'tool-btn an-cancel');
+    if (mode === 'workflow') cancel.style.display = 'none';
     cancel.title = 'cancel the running step and the steps waiting to run';
     const ic = el('i'); ic.setAttribute('data-lucide', 'square'); cancel.append(ic);
     cancel.disabled = !Object.values(model.status).some(s => s.status === 'running' || s.status === 'queued');
@@ -765,6 +816,17 @@ export function createAnalysisPanel(body, ctx) {
     if (!isConnected()) root.append(el('div', 'an-error an-offline',
       'R is not connected: changes are not run. If the viewer was closed or relaunched, ' +
       'open the URL R printed last.'));
+    root.append(modeBar());
+    if (mode === 'workflow') {
+      root.append(workflowView({ paramsBlock, tableBlock, refresh }));
+      createIcons({ icons, root });
+      root.scrollTop = top;
+      ctx?.setTitle?.('analysis · workflow');
+      // The tray's head: the workflow's layouts and editor, in place of its close button
+      ctx?.setTools?.([layoutTools()]);
+      return;
+    }
+    closeLibrary();
     const tabs = pipelines(model);
     if (wantTab && tabs.some(t => t.id === wantTab)) { activeTab = wantTab; wantTab = null; }
     if (!tabs.some(t => t.id === activeTab)) activeTab = tabs[0]?.id ?? null;
@@ -790,6 +852,7 @@ export function createAnalysisPanel(body, ctx) {
       'GiottoDisk expression: z-score scaling and non-standard normalization are not offered'));
     const tab = tabs.find(t => t.id === activeTab);
     if (tab && !tab.auto) root.append(runBar(tab));
+    else if (tab && !model.started) root.append(startBar(tab));
     for (const s of tab ? pipelineSteps(model, tab.id) : [])
       root.append(stepSection(s, send, tab && !tab.auto));
     createIcons({ icons, root });
@@ -799,10 +862,20 @@ export function createAnalysisPanel(body, ctx) {
       if (b) { helpOpen.btn = b; b.setAttribute('aria-expanded', 'true'); } else closeHelp();
     }
     ctx?.setTitle?.(`analysis · ${overall(model)}`);
+    ctx?.setTools?.([]);
   };
   mounted.add(render);
   render();
-  return { destroy() { mounted.delete(render); root.remove(); }, show: render };
+  return {
+    destroy() { mounted.delete(render); closeLibrary(); root.remove(); },
+    show: render,
+    // The drawer's edge dragged past its narrowest, or a strip dragged out
+    narrow(on) {
+      if (mode !== 'workflow' || spaceOpen()) return false;
+      actions.setWorkflowLayout(on ? 'symbols' : lastTabLayout());
+      return true;
+    },
+  };
 }
 
 // Applied once the column has arrived with the metadata; with `focus`, only
@@ -831,6 +904,8 @@ function applyColor() {
 // schema arrives that R sent unasked (viewer$analysis() from R)
 export function initAnalysis({ place }) {
   ensurePanel = place;
+  initWorkflow({ refresh, place: () => { mode = 'workflow'; ensurePanel(); },
+    helpers: { paramsBlock, tableBlock, refresh } });
   let online = null;
   setInterval(() => {
     const now = isConnected();
@@ -841,8 +916,9 @@ export function initAnalysis({ place }) {
     if (open) ensurePanel();
     refresh();
   });
-  onMessage('analysis_status', ({ steps }) => {
+  onMessage('analysis_status', ({ steps, started }) => {
     model.status = steps ?? {};
+    model.started = !!started;
     noteTimes(model.status);
     refresh();
   });

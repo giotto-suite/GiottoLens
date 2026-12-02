@@ -32,6 +32,13 @@ test_that("a snapshot's spatial units and feature types come from its manifest",
     k <- .manifest_keys(f)
     expect_identical(k$spat_units, c("cell", "nucleus", "aggregate"))
     expect_identical(k$feat_types, c("rna", "protein"))
+    # a unit with expression leads "cell" without
+    jsonlite::write_json(list(slots = list(
+        spatial_info = list(list(keys = list(name = "cell"))),
+        spatial_locs = list(list(keys = list(spat_unit = "bin100"))),
+        expression   = list(list(keys = list(spat_unit = "bin100", feat_type = "rna"))))),
+        f, auto_unbox = TRUE)
+    expect_identical(.manifest_keys(f)$spat_units, c("bin100", "cell"))
     jsonlite::write_json(list(slots = list(
         spatial_info = list(list(keys = list(name = "z0"))))), f, auto_unbox = TRUE)
     expect_identical(.manifest_keys(f), list(spat_units = "z0", feat_types = NULL))
@@ -51,9 +58,16 @@ test_that("left-out keys come from the object: preferred, its defaults, its firs
     fx <- lens_image_fixture()
     expect_identical(.default_keys(fx$g, prefer_unit = "nope"),
         list(spat_unit = "cell", feat_type = "rna"))
-    # "cell" leads the object's active unit, as on the start page
+    # a unit with expression leads "cell" without, as on the start page
     g <- sw(GiottoClass::setGiotto(bx$mem, GiottoClass::createSpatLocsObj(
         bx$xy, spat_unit = "cell", name = "raw", verbose = FALSE), verbose = FALSE))
+    GiottoClass::instructions(g, "active_spat_unit", initialize = FALSE) <- "cell"
+    expect_identical(.default_keys(g)$spat_unit, "bin")
+    expect_identical(.default_keys(g, prefer_unit = "cell")$spat_unit, "cell")
+    # "cell" with expression leads the object's active unit
+    m <- GiottoClass::getExpression(bx$mem, spat_unit = "bin", output = "matrix")
+    g <- sw(GiottoClass::setGiotto(g, GiottoClass::createExprObj(m, spat_unit = "cell",
+        feat_type = "rna", name = "raw"), verbose = FALSE))
     GiottoClass::instructions(g, "active_spat_unit", initialize = FALSE) <- "bin"
     expect_identical(.default_keys(g)$spat_unit, "cell")
     expect_identical(.default_keys(g, prefer_unit = "bin")$spat_unit, "bin")
@@ -121,6 +135,7 @@ test_that("Lens work is not dropped by opening without discard", {
 
 test_that("the page asks R over the socket and gets answers back", {
     skip_if_not_installed("websocket")
+    local_mocked_bindings(.dialog_tool = function() NULL)
     bx <- lens_bins_fixture()
     proj <- bx$g@source@path
     v <- launch_lens(project = proj, open = FALSE)
@@ -145,6 +160,30 @@ test_that("the page asks R over the socket and gets answers back", {
     expect_identical(ws_answer(a, "5")$data$snapshot, info$tag[info$name == "fixture"])
     expect_true(length(ws_msgs(a, "reload")) > 0L)
     a$ws$close()
+})
+
+test_that("a dialog answers an absolute path, starts in a folder that exists, and a cancel picks nothing", {
+    d <- tempfile()
+    dir.create(d)
+    if (exists("dir", envir = .dialog_last)) rm("dir", envir = .dialog_last)
+    got <- NULL
+    withr::local_options(GiottoLens.dialog = function(kind, caption, path) {
+        got <<- list(kind, caption, path)
+        paste0(d, "/")
+    })
+    expect_true(.can_browse())
+    expect_identical(.browse("file", "Pick", d), normalizePath(d))
+    expect_identical(got, list("file", "Pick", d))
+    # a start folder that does not exist: the folder last picked from, else home
+    .browse("folder", "Pick", file.path(d, "no"))
+    expect_identical(got, list("folder", "Pick", dirname(normalizePath(d))))
+    rm("dir", envir = .dialog_last)
+    .browse("folder", "Pick", file.path(d, "no"))
+    expect_identical(got, list("folder", "Pick", path.expand("~")))
+    withr::local_options(GiottoLens.dialog = function(...) NULL)
+    expect_null(.browse("folder", "Pick"))
+    withr::local_options(GiottoLens.dialog = function(...) "")
+    expect_null(.browse("folder", "Pick"))
 })
 
 test_that("object_info() reads the snapshot's sidecars: save tags and contents", {

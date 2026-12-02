@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deleteText, firstTab, isAuto, listed, listedSaves, when, type Save, type Snapshot } from '../../ui/start.ts';
+import { deleteText, firstTab, isAuto, listed, listedSaves, mayClose, when, type Save, type Snapshot } from '../../ui/start.ts';
 
 const snap = (name: string, creator: string | null, keep: boolean | null): Snapshot => ({
   name, tag: `${name}.x`, created: '2026-11-12T19:55:13Z', creator, keep, description: null,
@@ -53,5 +53,14 @@ describe('start page save list', () => {
     expect(deleteText([all[1]])).toMatch(/^Discard the work a viewer left here\?/);
     expect(deleteText(all)).toBe('Delete 1 save and discard 3 work not saved? They cannot be recovered; snapshots stay.');
     expect(deleteText(all.slice(1))).toBe('Discard 3 work not saved? They cannot be recovered.');
+  });
+});
+
+describe('project dialog', () => {
+  it('closes only when closable and no import runs', () => {
+    expect(mayClose(true, false)).toBe(true);
+    expect(mayClose(true, true)).toBe(false);
+    expect(mayClose(false, false)).toBe(false);
+    expect(mayClose(false, true)).toBe(false);
   });
 });

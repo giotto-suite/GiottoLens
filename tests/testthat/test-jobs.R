@@ -99,8 +99,9 @@ test_that("the page hears of jobs and their progress, and can cancel one", {
     b$ws$send(jsonlite::toJSON(list(type = "ask", id = "c1", data = list(op = "cancel_job", id = id)),
         auto_unbox = TRUE))
     expect_true(pump_until(function() identical(end$state, "cancelled"), timeout = 10))
-    ans <- Find(function(m) m$type == "answer" && identical(m$data$id, "c1"), b$state$msgs)
-    expect_true(ans$data$data$cancelled)
+    answer <- function() Find(function(m) m$type == "answer" && identical(m$data$id, "c1"), b$state$msgs)
+    expect_true(pump_until(function() !is.null(answer())))
+    expect_true(answer()$data$data$cancelled)
 })
 
 test_that("jobs need an object from a snapshot, and close() stops the daemon", {
@@ -118,4 +119,132 @@ test_that("jobs need an object from a snapshot, and close() stops the daemon", {
     suppressMessages(jv$v$close())
     expect_null(priv$job_profile)
     expect_identical(as.integer(mirai::status(.compute = profile)$connections), 0L)
+})
+
+test_that("a worker that exits fails its jobs, and the next job starts another", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    pid <- function() priv$run_job("t", "pid", function(g) { message("worker ", Sys.getpid()); Sys.getpid() })
+    a <- pid()
+    # What the worker prints is in its log
+    expect_true(paste("worker", a) %in% readLines(priv$worker_log()))
+
+    # The job running and the one queued behind it
+    end <- queued <- NULL
+    priv$start_job("sleep", function(g) { Sys.sleep(30); 1 }, on_end = function(r) end <<- r)
+    priv$start_job("next", function(g) 1, on_end = function(r) queued <<- r)
+    later::run_now(0.5)
+    tools::pskill(a, tools::SIGKILL)
+    expect_true(pump_until(function() !is.null(end) && !is.null(queued), timeout = 15))
+    for (r in list(end, queued)) {
+        expect_identical(r$state, "error")
+        expect_match(r$message, "the R worker exited; the next job starts another\\. What it printed is in .*worker\\.log")
+    }
+    expect_length(jv$v$jobs()$id, 0L)
+    b <- pid()
+    expect_false(identical(b, a))
+
+    # One that exits between jobs: the next starts another
+    profile <- priv$job_profile
+    tools::pskill(b, tools::SIGKILL)
+    expect_true(pump_until(function() .job_daemon_lost(profile), timeout = 10))
+    expect_false(identical(pid(), b))
+    expect_true(paste("worker", a) %in% readLines(priv$worker_log()))
+})
+
+test_that("a worker that exits twice in a row stops jobs until restart_worker()", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    die <- function(g) tools::pskill(Sys.getpid(), tools::SIGKILL)
+    expect_error(priv$run_job("t", "die", die), "exited; the next job starts another")
+    expect_error(priv$run_job("t", "die", die), "exited again, so jobs wait for viewer\\$restart_worker\\(\\)")
+    # Not started: fails at once
+    t0 <- Sys.time()
+    expect_error(priv$run_job("t", "one", function(g) 1), "exited twice in a row")
+    expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 2)
+    expect_null(priv$job_profile)
+    expect_length(jv$v$jobs()$id, 0L)
+    # A page that connects hears that jobs are stopped, and of the restart
+    testthat::skip_if_not_installed("websocket")
+    a <- ws_client(ws_url(jv$v), load = priv$load_seq)
+    on.exit(a$ws$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() length(ws_msgs(a, "worker")) > 0L))
+    expect_true(ws_msgs(a, "worker")[[1L]]$data$stopped)
+
+    expect_identical(jv$v$restart_worker(), jv$v)
+    expect_true(pump_until(function() length(ws_msgs(a, "worker")) > 1L))
+    expect_false(ws_msgs(a, "worker")[[2L]]$data$stopped)
+    expect_identical(priv$run_job("t", "one", function(g) 1), 1)
+    # A job ended on the new worker: one exit restarts again
+    expect_error(priv$run_job("t", "die", die), "the next job starts another")
+    expect_identical(priv$run_job("t", "one", function(g) 1), 1)
+})
+
+test_that("a job the page started reports to the page when it ends; R's to the console", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    end <- NULL
+    expect_no_warning(priv$for_page("pull", priv$start_job("from page", function(g) 1,
+        apply = function(x) warning("[site] applied ", x), on_end = function(r) end <<- r)))
+    expect_no_warning(expect_true(pump_until(function() !is.null(end), timeout = 30)))
+    e <- utils::tail(priv$log_entries, 1L)[[1L]]
+    expect_identical(e$action, "warning")
+    expect_identical(e$detail$where, "from page")
+    expect_identical(e$detail$message, "applied 1")
+
+    end <- NULL
+    priv$start_job("from R", function(g) 1,
+        apply = function(x) warning("applied ", x), on_end = function(r) end <<- r)
+    expect_warning(pump_until(function() !is.null(end), timeout = 30), "applied 1")
+})
+
+test_that("a lost or restarted worker ends the jobs in it, not one in another worker", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    pid <- function() priv$run_job("t", "pid", function(g) Sys.getpid())
+    a <- pid()
+    # A job in a worker of its own (as an import's), standing in
+    other <- new.env(parent = emptyenv())
+    other$profile <- "elsewhere"
+    other$end <- function(...) stop("ended by the viewer's worker")
+    priv$running_jobs[["999"]] <- other
+    on.exit(priv$running_jobs[["999"]] <- NULL, add = TRUE, after = FALSE)
+    expect_length(priv$in_worker(), 0L)
+    tools::pskill(a, tools::SIGKILL)
+    expect_true(pump_until(function() .job_daemon_lost(priv$job_profile), timeout = 10))
+    expect_false(identical(pid(), a))
+    expect_identical(priv$running_jobs[["999"]], other)
+    jv$v$restart_worker()
+    expect_identical(priv$running_jobs[["999"]], other)
+    expect_null(other$cancelled)
+})
+
+test_that("a job in a worker of its own and the viewer's worker do not end each other", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    pid <- function() priv$run_job("t", "pid", function(g) Sys.getpid())
+    a <- pid()
+    # Its own worker exiting ends it alone, naming its own log
+    end <- NULL
+    priv$start_job("own", function() tools::pskill(Sys.getpid(), tools::SIGKILL), own = TRUE,
+        on_end = function(r) end <<- r)
+    expect_true(pump_until(function() !is.null(end), timeout = 60))
+    expect_identical(end$state, "error")
+    expect_match(end$message, "its R worker exited; what it printed is in .*jobs.*\\.log$")
+    expect_identical(priv$worker_lost, 0L)
+    expect_identical(pid(), a)
+    # The viewer's worker exiting leaves it running
+    end <- NULL
+    priv$start_job("own", function() { Sys.sleep(4); 2 }, own = TRUE, on_end = function(r) end <<- r)
+    tools::pskill(a, tools::SIGKILL)
+    expect_true(pump_until(function() .job_daemon_lost(priv$job_profile), timeout = 10))
+    expect_false(identical(pid(), a))
+    expect_true(pump_until(function() !is.null(end), timeout = 60))
+    expect_identical(end$state, "done")
+    expect_identical(end$result, 2)
 })

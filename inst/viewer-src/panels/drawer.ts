@@ -7,6 +7,16 @@
 //
 // The panel is built the first time it opens and keeps its DOM while closed,
 // catching up in show() when opened again.
+//
+// A panel can have a narrow form (the Analysis panel's workflow as glyphs): it
+// says when it shows it (`ctx.setNarrow()`), and the tray is then a strip
+// without its head. Dragging the edge left past MIN_WIDTH - SNAP asks the
+// panel for it (`handle.narrow(true)`); dragging a strip right by SNAP asks it
+// back. The width dragged stays the wide form's.
+//
+// A panel may put buttons of its own in the head (`ctx.setTools()`, the
+// Analysis panel's layout and expand buttons) in place of its close button:
+// it is then closed by its rail button.
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 // @ts-ignore: plain JS module
@@ -16,8 +26,17 @@ import { sash } from './tray.ts';
 // @ts-ignore: plain JS module
 import { createAnalysisPanel } from './analysis.js';
 
+export interface DrawerCtx extends PanelCtx {
+  setNarrow(on: boolean): void;
+  // Buttons for the head, in place of its close button; null: the close button
+  setTools(tools: HTMLElement[] | null): void;
+}
+// `narrow(on)`: switch to or from the narrow form; false when it has none now
+export interface DrawerHandle extends PanelHandle {
+  narrow?(on: boolean): boolean;
+}
 interface DrawerPanel {
-  create(body: HTMLElement, ctx: PanelCtx): PanelHandle;
+  create(body: HTMLElement, ctx: DrawerCtx): DrawerHandle;
   title: string;
   available(): boolean;
 }
@@ -35,12 +54,16 @@ export const drawerAvailable = (id: DrawerId): boolean => drawerOf(id)!.availabl
 export const DRAWER_WIDTH = 360;   // px, until dragged
 const MIN_WIDTH = 260;
 const MAX_WIDTH = 0.5;             // of the window
+const SNAP = 80;                   // px past MIN_WIDTH (or out of a strip) that switches the form
 
 let host: HTMLElement | null = null;
 let titleEl: HTMLElement | null = null;
+let toolsEl: HTMLElement | null = null;
+let closeEl: HTMLElement | null = null;
 let bodyHost: HTMLElement | null = null;
 let hidden = false;                // the panels toggle
-const built = new Map<DrawerId, { el: HTMLElement; title: string; handle: PanelHandle | null }>();
+const built = new Map<DrawerId, { el: HTMLElement; title: string; handle: DrawerHandle | null; narrow: boolean;
+  tools: HTMLElement[] | null }>();
 
 const el = (tag: string, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
@@ -90,6 +113,7 @@ function place(): void {
   const id = openDrawer();
   const on = shownNow();
   host.classList.toggle('open', on);
+  host.classList.toggle('narrow', on && !!id && !!built.get(id)?.narrow);
   for (const [k, b] of built) b.el.style.display = k === id ? '' : 'none';
   if (!on || !id) return;
   let b = built.get(id);
@@ -97,17 +121,29 @@ function place(): void {
     const body = el('div', 'drawer-panel');
     body.dataset.panel = id;   // a hook for tests, as in the dock and the tray
     bodyHost.append(body);
-    b = { el: body, title: drawerOf(id)!.title, handle: null };
+    b = { el: body, title: drawerOf(id)!.title, handle: null, narrow: false, tools: null };
     built.set(id, b);
     const entry = b;
-    const ctx: PanelCtx = {
+    const ctx: DrawerCtx = {
       id,
       setTitle: t => { entry.title = t; if (openDrawer() === id) titleEl!.textContent = t; },
       visible: () => shownNow() && openDrawer() === id,
+      setNarrow: n => {
+        if (entry.narrow === n) return;
+        entry.narrow = n;
+        if (openDrawer() === id) host?.classList.toggle('narrow', n && shownNow());
+      },
+      setTools: t => { entry.tools = t; if (openDrawer() === id) showTools(t); },
     };
     try { b.handle = drawerOf(id)!.create(body, ctx); } catch (e) { reportError(e, `panel '${id}'`); }
   } else b.handle?.show?.();
   titleEl.textContent = b.title;
+  showTools(b.tools);
+  host.classList.toggle('narrow', b.narrow);
+}
+function showTools(t: HTMLElement[] | null): void {
+  toolsEl?.replaceChildren(...(t ?? []));
+  if (closeEl) closeEl.style.display = t ? 'none' : '';
 }
 
 export function initDrawer(el0: HTMLElement): void {
@@ -116,22 +152,40 @@ export function initDrawer(el0: HTMLElement): void {
   store.subscribe(s => s.drawerWidth, w => setWidth(w ?? DRAWER_WIDTH));
   const head = el('div', 'tray-head drawer-head');
   titleEl = el('span', 'tray-title', '');
+  toolsEl = el('span', 'tray-tools');
   const x = el('button', 'flyout-close', '×') as HTMLButtonElement;
   x.title = 'close';
   x.addEventListener('click', () => actions.setDrawer(null));
-  head.append(titleEl, x);
+  closeEl = x;
+  head.append(titleEl, toolsEl, x);
   bodyHost = el('div', 'drawer-body');
-  // Its right edge: dragged right, it widens
+  // Its right edge: dragged right, it widens; past the narrowest, the panel's
+  // narrow form, and out of that, the wide form again
   const edge = sash('col', () => {
     if (!shownNow() || !host) return null;
+    const b = built.get(openDrawer()!);
+    if (b?.narrow) {
+      let out = false;
+      return {
+        move: d => { out = d > SNAP; host!.classList.toggle('snapping', out); },
+        end: () => { host!.classList.remove('snapping'); if (out) b.handle?.narrow?.(false); },
+      };
+    }
     const w0 = host.getBoundingClientRect().width;
     let w = w0;
+    let snap = false;
     return {
       move: d => {
+        snap = w0 + d < MIN_WIDTH - SNAP;
+        host!.classList.toggle('snapping', snap);
         w = Math.round(Math.min(Math.max(w0 + d, MIN_WIDTH), MAX_WIDTH * window.innerWidth));
         setWidth(w);
       },
-      end: () => actions.setDrawerWidth(w),
+      end: () => {
+        host!.classList.remove('snapping');
+        if (snap && b?.handle?.narrow?.(true)) { setWidth(store.getState().drawerWidth ?? DRAWER_WIDTH); return; }
+        actions.setDrawerWidth(w);
+      },
     };
   });
   edge.classList.add('drawer-sash');

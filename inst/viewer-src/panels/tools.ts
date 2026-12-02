@@ -52,9 +52,9 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
     { fireImmediately: true });
   const mods = bar.querySelector('[data-act=modules]') as HTMLElement;
   mods.addEventListener('click', () => closeModulesMenu ? closeModulesMenu() : openModulesMenu(mods));
-  // Lit while a module is on
+  // Lit while a module of its menu is on
   const offModule = store.subscribe(s => s.module, () =>
-    mods.classList.toggle('active', moduleList().some(m => m.on)), { fireImmediately: true });
+    mods.classList.toggle('active', moduleList().some(m => m.on && m.listed)), { fireImmediately: true });
   // Jobs R runs for the page, and cancelling them (ui/jobs.ts)
   const offJobs = jobsButton(bar.querySelector('[data-act=jobs]') as HTMLElement);
   const closeInfo = infoButton(bar.querySelector('[data-act=info]') as HTMLElement);
@@ -139,7 +139,7 @@ function openModulesMenu(anchor: HTMLElement): void {
   const onDoc = (e: Event) => { if (!anchor.contains(e.target as Node)) close(); };
   const close = () => { menu.remove(); doc.removeEventListener('click', onDoc); closeModulesMenu = null; };
   closeModulesMenu = close;
-  menu.append(...moduleList().map(m => {
+  menu.append(...moduleList().filter(m => m.listed).map(m => {
     const item = Object.assign(doc.createElement('button'), {
       textContent: `${m.on ? '\u2713' : '\u2003'} ${m.label}`, disabled: !m.available,
       title: !m.available ? `${m.label} needs ${m.needs}` : m.on ? `leave ${m.label}` : `${m.label}: its controls and view alone` });

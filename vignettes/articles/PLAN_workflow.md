@@ -1,0 +1,392 @@
+# Plan: workflows and the workflow editor — spine, wired values, compact tray
+
+Branch `exp/analysis-cards` (worktree `GiottoLens-cards`), experimental. Status as of 2026-11-24.
+
+
+## Terms (2026-11-25)
+
+- **Module**: a mode of the viewer that takes over how it presents data and works
+  (registration, the workflow editor).
+- **Workflow**: one spine of steps over an object (later over another workflow's output), with
+  its nodes and wires; the unit you run, save and share.
+- **Workflow editor**: the module where workflows are built.
+- **Step**: an item on the spine; runs Giotto code in order. Its **kind** is the verb family
+  (filter, process, reduce, network, cluster, analyze), its **method** the param class. A step
+  changes the object or reads it and returns a result (a result step).
+- **Operation**: an entry inside a Process step (Normalize, Scale, Threshold).
+- **Node**: an item off the spine, wired into steps' parameters or fed by steps' outputs. Ports:
+  a **value node** has an output only; a **view node** an input only (a step's result, drawn); a
+  view with an output too is the labels node and a decision node (slice 3 of the port).
+- **Wire** (used / overridden) from a node's output to a **port** (a parameter that takes one).
+- **Library**: what is dragged from: steps by kind, nodes, templates. **Template**: a ready-made
+  run of steps (was "preset"). **Inputs**: the head of the spine.
+- **Block**: steps and nodes together, where code or docs need one word.
+
+Code: `viewer$workflow()` (`.LensWorkflow`, `R/workflow.R`, `R/workflow-library.R`:
+`.steplib_*`, `.template_*`, `.oplib_*`), `panels/workflow.ts`, `panels/workflow-editor.ts`,
+messages `workflow_*`, CSS `wf-*`. What follows was written with the old names (cards, chain,
+presets, sub-cards / process steps) and is updated to these.
+
+## Where it stands
+
+Built (R engine `R/workflow.R`, library `R/workflow-library.R`, page `inst/viewer-src/panels/workflow.ts`,
+tests `tests/testthat/test-workflow.R`):
+
+- **Chain engine** (`9f5527d`): a step is a quoted chunk with parameters; filled code is what runs
+  and what `$code()` exports. Object steps (assign `g`) form the object flow; result steps pass the
+  object on. Keys follow what a step reads (declared `reads`/`writes`); a step whose reads did not
+  change is put on the new object (`.cw_put()`) instead of rerun. Runs as viewer jobs or in-process.
+- **workflow view + kinds + methods** (`9ec38b7`): Analysis panel tab "steps (experimental)", library
+  flyout, drag into gaps (since 2b, every gap takes every step; see below). Each step has a
+  **kind** (Giotto verb family: filter, process, reduce, network, cluster, analyze, decide) that
+  sets its viewer behaviour (filter pass column + "colour by"; cluster column coloured on run), and
+  where the verb works several ways a **method** menu built from dispatch (`.cw_dispatch()`:
+  offered when the generic has a method for that param class on the object's expression class,
+  not the catch-all; on disk not an `ANY`-class method either). Fields come from the param class
+  (`.class_fields()`). Process step holds steps (Normalize / Scale / Threshold), each with methods.
+- **Variables** (`9d1a005`): value-based keys and code that names the variable; replaced in
+  phase 3 by value nodes and wires (the `Set value` step, `$bind()` and the bind menus went).
+
+Upstream that this relies on: Giotto#1364 (`processData(ANY, list)`, merged); GiottoDisk#181
+(`zscoreScaleParam` / `defaultScaleParam` on disk, centred values read only as a bounded slice,
+open). The system library was rebuilt from GiottoClass `gsource`, Giotto `gsource` (4.3.7),
+GiottoDisk `dev`.
+
+## Decisions
+
+- **One spine per workflow.** Object steps snap into a single ordered spine; the order is the
+  object flow. No `g` wires, no merging.
+- **Tree of workflows later, by parent selection per workflow** ("starts from: snapshot / workflow A
+  after Clusters"), not by branching wires: each workflow stays one spine with its own auxiliary
+  nodes, a shareable, modular unit. Its root key becomes the parent step's object key.
+- **Wires are for auxiliary items only**: value nodes, decision tests, and outputs of spine steps,
+  wired into parameter ports of spine steps. Replaces the `Set value` step and the
+  "set above it" scoping of variables.
+- **Wire rules**: a wire goes only to a port of a matching type; a decision node's inputs must come
+  from steps above every step its output feeds (it can then run first); refused while dragging,
+  with the reason.
+- **Overrides keep the wire.** A port is *used* (lit wire: the step takes the source's value, waits
+  for it, keys and code follow it) or *overridden* (faded wire: own value; the source does not
+  count). Typing in a wired field overrides; "use wire" or clicking the port goes back; dragging
+  the wire off removes it. An override that differs shows the source's value beside its own, and
+  exported code keeps the literal with a comment (`dimensions_to_use = 1:10,  # pcs = 1:12
+  overridden`). Decisions read as suggestions each step follows or overrides.
+- **Three tray states, one model**: *expanded* (full-screen draw space over the dock), *compact*
+  (one line per step), *symbolic* (a strip of kind glyphs). Order, status and wiring read the
+  same in all three.
+- **Own drawing layer, no graph library.** The spine is our snapped DOM list; only auxiliary nodes
+  float. Needed: node drag, pan/zoom, SVG curves from node outputs to parameter rows, recomputed on
+  layout. Measured for reference (min+gzip): Drawflow 9 KB, Rete core+area+connection 10 KB plus a
+  renderer, litegraph 121 KB; viewer main bundle 587 KB. Rete wants to own every node, which does
+  not fit a mixed layout.
+
+## Phases
+
+1. **Compact and symbolic tray states.**
+   - Compact: per spine step one line — kind icon, label, method, status dot; wired inputs as
+     small badges (`pcs`) in the source's colour, lit or faded by used/overridden; clicking opens
+     the step's form inline.
+   - Symbolic: vertical strip of kind glyphs on the spine line, coloured by status; wired inputs as
+     dots beside a glyph; hover shows name, method, values.
+   - Chosen by tray width or a toggle (saved with the config); the current full step list stays as
+     the detailed state until phase 2 replaces it.
+   - **Done** (`9d1a005`): store `workflowLayout` (`steps` / `compact` / `symbols`, saved with
+     the config), a three-way switch in the Steps bar. Compact lines carry the variables a step
+     takes as badges (all lit until phase 3 brings overrides) and open in place. Symbols put
+     the Analysis panel in a 48 px strip (`ctx.setNarrow()` in `panels/drawer.ts`): back to
+     lines, run all, stop, library, then glyphs whose border is the status, with a dot per
+     variable taken and the details in the hover title. Clicking a glyph opens that step as a
+     line. Dragging the tray's edge more than 80 px below its narrowest asks the panel for its
+     narrow form (`handle.narrow()`); dragging a strip right by 80 px gives the lines back.
+     The dragged width stays the wide form's. Kind glyphs also head the library groups and
+     the full steps. Test: "the steps show as lines, or as glyphs…" in `test-workflow.R`.
+2. **Expanded draw space.** An expand arrow on the Analysis tray opens a space over the dock (as
+   a module maximizes a view); the spine laid out in it; pan and zoom; the library flyout
+   drags into it. Node positions saved with the config / Lens save; R never sees them.
+   - **Done (uncommitted)**: `panels/workflow-editor.ts`, a layer in `#dock`. The spine is one node,
+     moved by its head; wheel pans, Ctrl/Cmd+wheel zooms at the pointer, a drag on the
+     background or the middle button pans, fit and zoom buttons, Escape closes. Store
+     `workflowSpace` (camera, spine position). While open, the tray shows the glyphs as its
+     outline; a glyph brings its step into view. A drag over the space drops into the nearest
+     gap within 80 px.
+   - Since (2026-11-25): the **workflow editor**, a real module (`workflow` in `MODULES`,
+     adr/0031) whose view is a dock view (`workflow` in `TYPES`, `module: true`: docked only
+     while the module is on, not in the "+" menus; closing its tab leaves the module). The
+     library is one tray control, `library`: one page with a header per section, no
+     collapsing; the tray's rail lists the headers in its place (a control's `anchors`),
+     each scrolling the page to its header, and marks the one at the top. The tray's width,
+     fold and leave button work as for any module; `viewer$set_module("workflow")` from R.
+     The search is in the editor's bar. The Analysis tray keeps the glyph outline. The
+     flyout library (outside the editor) keeps its own sections and rail (`libraryClosed`).
+     Dockview marks every drag over a panel droppable in the capture phase, so the editor
+     tells a gap's drop by where the pointer is, never `e.defaultPrevented`. User-facing
+     name: "workflow" / "workflow editor" (see Terms).
+   - A module-only view opens in a dock group of its own (`showBuiltin()`), so the pane the
+     module maximizes holds it alone; the groups' sizes are kept and given back when it goes
+     (`closeView()`, after laying the dock out at its size then, since the Analysis tray
+     widens again as it goes). For every module, the maximized pane's tab bar is hidden
+     (`lens-module-view`, set from dockview's maximize events, which a restored layout fires
+     too): registration's spatial pane shows no tab bar either.
+2b. **Soft placement and the Inputs head** (2026-11-24, done, uncommitted). Strict refusal did
+   not fit objects already partly worked, templates, or workflows continuing from another.
+   - Every gap takes every step. During a drag, gaps where the step has what it reads light
+     up; over the others, faded outlines name the steps it would need above it ("after
+     Nearest network"), as does the drag image. A step placed without what it reads waits
+     (blocked) and offers "add Nearest network above", or "move under Spatial network" when a
+     step below makes it (`needs`, with `below`, per step in `state()`).
+   - The Inputs head heads the spine: what the workflow reads from the object, and what its
+     steps need that nothing makes and the object does not have (`$inputs()`, `inputs` in
+     `state()`), worked out from the steps. A step under a blocked step does not list what
+     that step would make. In phase 6 a continued workflow fills it from its parent's outputs.
+   - PCA defaults to all features at or below 2,000 (`.pca_hvf_above`, the HVF step's
+     `n_top_feats`), HVFs above: a step's `defaults(info)` sets values from the object
+     (`info$n_feats` from `.cw_init()`). Steps mode still defaults to HVFs.
+3. **Value nodes, wires, used/overridden.** Engine: a wire is an edge
+   `(node output) -> (step, param)` with an `override` flag; a value node's type is taken from
+   the first port it is wired to. Page: ports on parameter rows (and gathered on a collapsed
+   step's header), wire drag with type checking, lit/faded wires, "hide overridden wires" toggle.
+   R API: `add_node()`, `connect()`, `override()`. Removes `Set value`, `$bind()` and the bind
+   menus; the variables strip becomes the list of value nodes.
+   - **Done (uncommitted)**: engine `value_nodes` / `wire_list`; R API `add_node()`,
+     `set_node()`, `rename_node()`, `remove_node()`, `connect()`, `disconnect()`,
+     `override()`, `nodes()`, `wires()`. A node is untyped until its first wire (it takes the
+     port's type and, without a value, the step's). Exported code assigns the nodes under
+     `# Values` and puts `# <param>: its own value, over <node>` above a step that overrides.
+     `set()` on a wired parameter overrides. Page: ports on parameter rows (the tray shows only
+     wired ones; a closed step's header carries a dot), the strip lists nodes with
+     "+ value", a used wire shows the node's value with "override", an overridden one the
+     step's control with "use". In the space: value nodes left of the spine (move by the head,
+     rename by double-click, value typed in), wires drawn on an SVG under the steps, dragged
+     from a node's port (the ports that take its type light up), a wire's end dragged off to
+     another port or off entirely, a click on an overridden port uses it again, "hide
+     overridden" in the bar, "fit" frames the nodes too. The library's Value item drops into
+     the space where it falls. Node positions and the hide flag are in `workflowSpace`. Kind
+     `decide`, the `local` and `variables` step fields went with Set value. Not done: an
+     override that differs showing the node's value inline in exported code (it is a comment
+     line above the step instead), wires into a Process step's step fields.
+4. **Decision nodes.** A view node (slice 3 of the port) with an output port too; a node with
+   inputs (wired from spine steps' outputs) and a computed output;
+   bound steps wait until it has a value. First: elbow pick for PCs (click the PCA elbow chart,
+   or an automatic method). Then resolution sweep, number of HVFs.
+5. **Step outputs as wire sources**: e.g. a result step's marker list into enrichment's gene sets.
+   The output ports come with slice 3 of the port; wiring them into step parameters is this phase.
+6. **Tree of workflows**: per-workflow parent selection; several workflows in one viewer.
+
+## Porting the catalog (2026-11-25)
+
+The catalog's analyses (LensAnalysis, the Analysis panel's first tab) become templates of
+workflows, then the tab retires. Their interactions map as agreed: a region becomes a **saved
+selection** read from the viewer (regions are no longer a thing; a selection set under that name
+would be the only "region"), typed cell-type labels a **labels node**, a click on a curve that
+sets a parameter a **decision node** (phase 4), a click on a result that drives the view a step's
+viewer effect.
+
+Slices:
+
+1. **Selections as inputs.** A parameter type `selection` (a saved selection's name), keyed by
+   its rule set; the worker gets its cell IDs, the code shown reads them from the viewer
+   (`viewer$selections("name")`). Steps: *Subset to a selection* (filter kind, drops cells), and
+   selection vs selection markers (DE between two saved selections, or one and the rest).
+2. **The remaining analyses as steps, with templates**: spatial genes (binSpect), spatial
+   co-expression (autocorrelation genes, modules), niches (neighborhood composition, niche
+   clusters), interaction-changed genes, group vs group markers. Groups are a cell-group item;
+   restricting them to some cells is a Subset step above.
+3. **View nodes: a step's results drawn, and what a click on them does** (decided 2026-11-30, see
+   below). In order, each part usable on its own:
+   1. *Results as tables with column roles, and output ports.* Every result is a long table; the
+      report marks the columns that play a role: `cell` (a cell ID), `feat` (a gene or feature
+      ID), `group` (a category: cluster, selection, niche); the rest are measures. A matrix is a
+      long table (row, column, value); cell columns are a table with a `cell` column. Whatever a
+      plot needs computed (-log10 p, cumulative variance) the report adds as a column: views
+      never transform. Each result is an output port on the step. A step may give **presets**:
+      its default view and column mapping (selection vs selection markers: scatter, x = logFC,
+      y = -log10 FDR, colour = direction). R only.
+   2. *View nodes, the table first.* A view node takes a result port; it is greyed while its
+      step is stale and redrawn when it runs. A step with results comes from the library with
+      its default view attached (templates say which); the step keeps its one-line summary and
+      the inline table moves to a table view. A click on a gene row colours the cells by it
+      (what Markers between groups had).
+   3. *Generic chart views*: bar (x, y), scatter (x, y, colour), heatmap (row, column, value),
+      each a chart type plus a mapping of result columns, drawn as Vega-Lite and dockable as a
+      chart panel (`push_panel()`'s). A view states what it needs in roles and measures (bar:
+      a category or ordinal and a number; scatter: two numbers; heatmap: two categories and a
+      number; table: anything), checked when wiring as ports' types are. The catalog's plots become preset mappings: scree and top
+      spatial genes and k scores as bars, HVF and the volcano as scatters, proximity,
+      co-expression and niche composition as heatmaps. They retire the per-analysis spec
+      functions (`.elbow_spec()`, `.de_volcano()`, ...) rather than port them. What a click does
+      comes from the roles, not the view: a row's `feat` colours the cells by it, `cell`
+      selects those cells, `group` highlights the group. Recovers the volcano and its gene click.
+   4. *Cell-column results in the existing panels.* A port carrying a per-cell column (QC
+      metrics, module scores) opens the histogram, density or scatter panel on that column,
+      with their brushing and cross-filter (a QC histogram's brush could set the threshold).
+
+   Decisions behind it:
+   - **Views are of results, not panel types.** A volcano means nothing without a comparison;
+     the dock's panel types show what the viewer always has (the cells). The chart panel
+     `push_panel()` fills is the one container; views are kinds drawn in it. A view tied to its
+     step follows reruns (the `compare_selections()` volcano is a frozen snapshot). DE tables
+     made outside a workflow: `push_panel()` already, later the Inputs node's ports.
+   - **What a row is decides where it is drawn.** Rows that are cells go to the existing
+     histogram/density/scatter panels; rows that are not (PCs, genes, groups, pairs) to the
+     chart views. The histogram panel counts cells per bin and brushes cell rules, so it cannot
+     draw a scree plot (bars already computed, no cells).
+   - **Results are typed by shape, not by analysis** (2026-11-30). Tags per analysis (`markers`,
+     `de`) would grow with analyses times views. With roles, a new method of a family costs
+     nothing or a line in the family's normalizer (Giotto's columns differ by method, as
+     `.markers_table()` handles for scran and Gini), a new family one normalizer, a new view
+     one renderer that then fits every result it can draw. Meaning specific to a plot lives in
+     presets, never in roles: the roles are only what decides a click or a fit, kept small.
+   - **Bespoke nodes stay few and generic in their input**: the labels node is a text field per
+     row of a table with a `group` column; the elbow pick is "pick a value on a bar or line
+     view" with an output port; decision nodes needing their own computation still draw through
+     the views.
+   - **Few generic views over one spec per analysis.** A view is a chart type plus column
+     mappings, which is what GiottoVisuals' `plotSpec()` describes (`feat/plot-spec`, unmerged):
+     moving the views there later swaps the renderer, not the plots. Until then no new
+     Lens-only spec functions. The scree plot has no cumulative line now; a cumulative column
+     in the PCA result or a second layer adds it.
+   - **Layout**: value nodes to the left of the spine feeding in, view nodes to the right taking
+     outputs, so wires do not cross it. In the tray's compact layout a step with views has a
+     badge that opens them. Open: whether docked views stay in the normal layout on leaving
+     the editor (as the old volcano did) or open only from the badge.
+4. **The labels node**: a view node with an output port, taking any result with a `group`
+   column (markers, each group vs rest): one row per group with a typed label, a suggestion from a marker list (as the old Automatic
+   types gave) and the top genes inline; labels out to a step that writes `cell_type`
+   (`annotateGiotto()`), as the Preprocessing tab's labels block and Cell types step did.
+   - **The grouping is the step's own, a node overrides it (2026-12-02, user):** a `labels`
+     parameter's value is a grouping (`.groups_key()`), edited in the step under its row, over
+     the values of the column its `of` parameter names (from the result of the step that made
+     it, or the object's, `info$levels`), without genes: a step reads only what it is wired to
+     (user), so genes come through a groups node taking Markers. Opened in a popover (solid,
+     wider than the tray). A groups node wired in takes over as a value node does; editing the
+     step's grouping overrides the wire. The grouping methods take a node name or
+     "<step>$<parameter>". Preprocessing has no groups node.
+   - **Replaced (2026-12-02) by the groups node** (user): inputs (a result's groups, each with
+     its first genes) dragged onto named outputs, several merged into one, some left out; an
+     "assign all" button; `overlap` lets an input go to several outputs (for set-taking steps
+     such as scran's group comparisons; a step writing one value per cell is blocked naming
+     the overlaps, and turning overlap off keeps each input's first output); unassigned
+     inputs become NA (default), keep their names, or "other". The value is the outputs and
+     options (`.groups_value()`); a `labels` parameter takes its output name per input
+     (`node_out()`). Closed on the canvas it is a summary; opened, two columns. Message
+     `workflow_groups` (op). Next consumer: a groups parameter on Markers (group vs group
+     from outputs).
+   - **Done, part 1 (2026-12-01):** a value node of type `labels` rather than a view with an
+     output: value nodes already have output ports, wires, keys and the `# Values` code, so
+     what is new is its input (`label_from(name, id, result)`, a result with a `group` role)
+     and the page drawing it as rows (group, label, first 5 genes). A group left unlabelled
+     keeps its own name (`node_out()`). The Cell types step (`annotateGiotto()`, kind cluster)
+     takes it through a `labels` parameter; Preprocessing ends with it, a labels node fed by
+     Markers. Messages `workflow_label`, `workflow_label_from`; protocol 16. Decision nodes
+     (phase 4) can be value nodes with an input the same way. Not yet: suggestions from a
+     marker list (an Automatic types step, PAGE or hypergeometric, whose result the labels
+     node reads as a second input), and carrying labels over when clusters change.
+5. **Rename the old tab "analyses"**, then retire it once the templates cover it.
+
+Status (2026-11-25; committed in 6d6d101 and d231eeb):
+- Slice 1 done: `.selection_param()` (value = a saved selection's name, `<id>_name` derived; key =
+  the viewer's hash of its rules; the worker gets the cells as a dot-named variable, evaluated when
+  the step runs; the code shown has `viewer$selections("name")`, also through `prepare()`).
+  LensWorkflow takes `selections = function()`; the viewer gives `workflow_selections()` and tells
+  the page when they change. Steps: Subset to a selection; selection vs selection markers (one
+  findMarkers() call grouping by the two, or one and the rest). The Inputs head lists selections read.
+- Slice 2 done: Spatial genes (object step: `analyzeData(spatAutoCorParam)` writes
+  `<method>.z/.p/.padj`; methods Moran's I, Geary's C, binSpect; none on disk), Co-expression
+  modules (`spatialCoexpression()`, genes from a Spatial genes step's scores, module scores as cell
+  columns), Neighborhood composition (`calculateLabelProportions()`, a new item kind `spat_enrich`),
+  Niche clusters (k-means; k set by hand until decision nodes), Interaction-changed genes (waits
+  without the edgeicg package), group vs group markers. Templates: spatial_genes, coexpression,
+  niches, icf. Not ported: silhouetteRank (no param class), the catalog's auto-k and its
+  view-only filters (ICF), groups restricted to a region (a Subset step above does it).
+- Markers is one step with a `compare` toggle: each group vs rest (`findMarkers_one_vs_all()`),
+  group vs group, or selection vs selection (`findMarkers()`, the second side else the rest).
+  An item or selection parameter a toggle hides is neither read nor needed.
+- Slice 5 started: the old tab reads "analyses".
+- Slice 3 part 1 done (2026-11-30, uncommitted): `.result()` (id, label, `cell`/`feat`/`group`
+  columns, `preset`), `.preset()` (`.views`: table, bar, scatter, heatmap, with required and
+  optional channels), a step's `results` (list or function(p)); a report giving a table it does
+  not declare, or without a column it declares, is an error of the step. `state()` gives each
+  step's `outputs` and the roles on its tables; `$outputs()` lists them. Presets: PCA elbow bar
+  (with a `cumulative` column), proximity and niche composition heatmaps, spatial genes bar,
+  scran pair markers a volcano scatter (the report adds `neg_log10_FDR`, `direction`); each vs
+  rest markers name their column `group`. Proximity's pairs are one way round: a heatmap of
+  them is half filled until the report mirrors them (part 3).
+- Clusters: Louvain is `louvain_igraph` (Giotto dropped `louvain_community`, 2026-11-30).
+- Slice 3 part 2 done (2026-11-30, uncommitted): view nodes (`add_view(id, result, view)`,
+  `remove_view()`, `views()`; `add(views = TRUE)` gives a step a table view of each result,
+  templates too; copied and pasted with their steps, removed with them). Only `table` views so
+  far. In the editor a step shows a port per result on its right edge, wired to its views (to
+  the right of the spine, level with the step, unless moved; positions in
+  `workflowSpace.views`); a result's port dragged onto the space adds a view where it fell. A
+  view shows its table once the step has run (faded wire and a note until then); in the editor
+  a result with a view is not drawn in its step. A click on a gene row (`feat` role) colours
+  the cells by it as the step read it: `feature_item()` keys an item `workflow:<hash of the
+  object the step read>` with the step's expression values (else normalized, else the last
+  made); the viewer reads it through `item_job()` (`.cw_item()` in the worker), as the old
+  tab's `analysis:` items. Messages `workflow_view_add`, `workflow_view_remove`,
+  `workflow_pick`; protocol 12. The tray keeps its steps' tables inline (no nodes there), so
+  no badge yet; a `group` row click does nothing yet.
+- Slice 3 part 3 done (2026-11-30, uncommitted): views are table, bar, scatter or heatmap
+  (`set_view(view, kind, columns)`; R keeps the kind and the columns set by channel, a new
+  step's views take its presets). The page (`panels/views.ts`) offers the kinds a table fits
+  (by column types: bar a column and a number, scatter two numbers, heatmap two text columns
+  and a number), picks the channels not set (columns with a role first; a colour only from
+  12 categories or fewer, never the gene), and draws Vega-Lite (SVG, so clicks hold under the
+  editor's zoom) from the step's table: a bar of text labels shows its 50 highest. A view node
+  has a kind menu and a menu per channel (`workflow_view_set`, protocol 13). A click on a mark
+  with a `feat` column picks the gene, as a table row does. Charts are kept while their kind,
+  columns and rows stay. Proximity gives each pair both ways round. The per-analysis spec
+  functions stay for the old tab until it retires (slice 5).
+- The library's Views section (committed fe04737): Table, Bar, Scatter, Heatmap. `add_view()`
+  without a kind, as a port dragged onto the space, gives the result's preset.
+- Views are placeable (2026-11-30, uncommitted): a kind dropped on the space is a view wired to
+  nothing (`add_view()` without a step); dropped on a step or near a result's port it fits, a
+  view of that result. Wired from either end: a result's port dragged to a view, or a view's
+  port to a result (`connect_view()`); a view's wire dragged off its port unwires it
+  (`disconnect_view()`), the view kept. Result and view ports are hollow until wired. While a
+  kind or a wire is dragged the ports it fits are lit and the others dim; a drop goes to the
+  nearest within 56 px on screen, or the node under the pointer, shown by a glow on the port
+  and an outline on its node. A view wired to nothing or to a step not yet run offers every
+  kind; the fit is checked on the page only (an agent wiring from R sees it at the view).
+  Messages `workflow_view_connect`, `workflow_view_disconnect`; protocol 14.
+- Templates may give value nodes wired into their steps (`nodes`): Preprocessing's `pcs` feeds
+  the nearest network's and UMAP's `dimensions_to_use` (another template's takes `pcs_2`).
+- Not yet: docking a view as a panel (open question above), a `group` click, a second Markers
+  table (expression by group) for dot plots and the labels node.
+- Next: slice 4 part 2 (suggestions from a marker list), or docking.
+
+## Detached steps, selection, copy and paste (2026-11-25, uncommitted)
+
+- **Detached groups** (engine `private$loose`, by step id with its `group`): steps off the
+  spine keep their values and wires but do not run, key or export; their menus offer what
+  the spine's end has. R API `detach(ids, group)`, `attach(ids, at)` (before the step now
+  at `at`, in workflow order; moves runs of spine steps too), `detached()`; `add()` and
+  `add_template()` take `group`. `state()` sends `loose` (status `detached`).
+- **Editor**: a step dragged away from the spine (no gap within SNAP, pointer off the
+  spine node) is detached where it fell, as is a library step or template; all of one
+  group's steps dropped apart move that group. Groups sit right of the spine until moved by
+  their head (`workflowSpace.groups`). Wires into detached steps are dotted.
+- **Selection** (page only), mostly runs of steps (user, 2026-11-26): a marquee on the
+  background (the bar's select tool, `workflowSpace.tool`, or Shift-drag with the pan tool);
+  Shift-click on a step header selects the run from the last one clicked in the same list,
+  Cmd/Ctrl-click adds or takes out one (also on node and group heads). A drag of a
+  selected step takes the selected steps (`selectedFor()`); a drag of a selected node or
+  group moves the selected nodes and groups. A click on the background or Escape clears;
+  Delete removes.
+- **Copy and paste** go through R: `copy(ids, nodes)` snapshots the steps' values, the nodes
+  and the wires into the steps; `paste(group, rename)` makes a new group with new ids, the
+  nodes under new names, wires among copies joined and from other nodes kept. Cmd/Ctrl C,
+  X, V in the editor, also taken as `copy` / `cut` / `paste` events: Positron's viewer pane
+  (Electron) takes the shortcuts for its menu and the page gets only those. Paste lands at
+  the pointer, laid out as copied, and is selected.
+- Messages `workflow_detach`, `workflow_attach`, `workflow_copy`, `workflow_paste`;
+  `workflow_remove` takes `ids`. Protocol 11.
+- Not done: dropping steps into a detached group (groups only split and join the spine),
+  undo.
+
+## Still open from earlier work
+
+- Per-step progress (clicking a gene in a result table is slice 3 of the port); cancel-on-change for a
+  running step; workflow not yet in Lens saves or unsaved-work checks; Bluster clustering (input
+  depends on method); UMAP has no param class; PC ranges in steps have no upper bound against the
+  PCA's components.

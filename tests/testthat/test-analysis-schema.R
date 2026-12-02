@@ -361,3 +361,69 @@ test_that("generated code includes advanced arguments that differ from their def
         list(groups = list(column_name = "cell_type")))
     expect_match(pr, "adjust_method = \"none\", seed_number = 7)", fixed = TRUE)
 })
+
+test_that("filter defaults follow the platform, and PCA and HVF follow the number of features", {
+    steps <- .analysis_steps()
+    d <- .default_values(steps, disk = FALSE)
+    expect_identical(d$filter[c("min_counts_per_cell", "expression_threshold",
+        "feat_det_in_min_cells", "min_det_feats_per_cell")], list(min_counts_per_cell = "10",
+        expression_threshold = "1", feat_det_in_min_cells = "1", min_det_feats_per_cell = "1"))
+    expect_identical(.data_defaults("merscope")$filter$min_counts_per_cell, "10")
+    expect_identical(.data_defaults("xenium")$filter$min_counts_per_cell, "5")
+    expect_identical(.data_defaults(NULL)$filter$min_counts_per_cell, "10")
+    expect_identical(.data_defaults("other")$filter$min_counts_per_cell, "10")
+    expect_identical(.data_defaults(NULL, 815L)$pca, list(feats_to_use = "all"))
+    expect_identical(.data_defaults(NULL, 1000L)$pca, list(feats_to_use = "all"))
+    expect_null(.data_defaults(NULL, 5000L)$pca)
+    expect_null(.data_defaults(NULL, 5000L)$hvf)
+    expect_identical(.data_defaults(NULL, 18000L)$hvf,
+        list(method = "var_p_resid", n_top_feats = "3000"))
+    expect_null(.data_defaults(NULL, NULL)$pca)
+    for (s in names(.data_defaults("xenium", 18000L))) for (k in names(.data_defaults("xenium",
+            18000L)[[s]])) {
+        par <- .par(steps[[s]], k)
+        expect_identical(.param_key(par, .data_defaults("xenium", 18000L)[[s]][[k]]),
+            .data_defaults("xenium", 18000L)[[s]][[k]])
+    }
+    expect_identical(.data_defaults(NULL, 500L)$pca$feats_to_use %in%
+        vapply(.par(steps$pca, "feats_to_use")$choices, `[[`, "", "value"), TRUE)
+})
+
+test_that("the filter's code subsets cells by counts before filterGiotto", {
+    p <- list(min_counts_per_cell = 5L, expression_threshold = 1, feat_det_in_min_cells = 1L,
+        min_det_feats_per_cell = 1L)
+    code <- strsplit(.step_code("filter", p, list(), list()), "\n")[[1L]]
+    expect_identical(code, c(
+        "counts <- addStatistics(g, expression_values = \"raw\", return_gobject = FALSE)$cell_stats",
+        "g <- subsetGiotto(g, cell_ids = counts$cells[counts$total_expr >= 5])",
+        paste0("g <- filterGiotto(g, expression_threshold = 1, feat_det_in_min_cells = 1, ",
+            "min_det_feats_per_cell = 1)")))
+    p$min_counts_per_cell <- 0L
+    expect_identical(.step_code("filter", p, list(), list()), paste0("g <- filterGiotto(g, ",
+        "expression_threshold = 1, feat_det_in_min_cells = 1, min_det_feats_per_cell = 1)"))
+})
+
+test_that("HVF with var_p_resid leaves the expression values out", {
+    steps <- .analysis_steps()
+    d <- .default_values(steps, disk = FALSE)
+    p <- list()
+    for (par in steps$hvf$params) p[par$id] <- list(.param_r(par, d$hvf[[par$id]]))
+    up <- list(normalize = list(scale = FALSE, log_norm = TRUE))
+    expect_match(steps$hvf$code(p, up), "expression_values = ", fixed = TRUE)
+    p$method <- "var_p_resid"
+    code <- steps$hvf$code(p, up)
+    expect_false(grepl("expression_values", code, fixed = TRUE))
+    expect_match(code, "method = \"var_p_resid\"", fixed = TRUE)
+})
+
+test_that("a snapshot's platform is its own or that of the snapshot it was made from", {
+    info <- data.frame(tag = c("a", "b", "c", "d"))
+    info$extra <- list(list(platform = "merscope"), list(), list(owner = "x"), list())
+    info$parents <- list(list(), list("a"), list("b"), list())
+    testthat::local_mocked_bindings(snapshotInfo = function(src, ...) info,
+        .package = "GiottoDisk")
+    expect_identical(.snapshot_platform(NULL, "a"), "merscope")
+    expect_identical(.snapshot_platform(NULL, "c"), "merscope")
+    expect_null(.snapshot_platform(NULL, "d"))
+    expect_null(.snapshot_platform(NULL, "zz"))
+})

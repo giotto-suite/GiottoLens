@@ -25,7 +25,7 @@ const TEMPLATE = `
   <canvas class="deck-canvas"></canvas>
   <div class="reg-pane" data-el="regPane" style="display:none"><canvas class="reg-canvas" data-el="regCanvas"></canvas><div class="reg-pane-label reg-image-label" data-el="regLabel"></div></div>
   <div class="reg-pane-label reg-ref-label" data-el="regRefLabel"></div>
-  <svg class="tx-connector"><line data-el="txLine" x1="0" y1="0" x2="0" y2="0" stroke="#ffff64" stroke-width="1.5" display="none"/></svg>
+  <svg class="tx-connector"><line data-el="txLine" x1="0" y1="0" x2="0" y2="0" style="stroke: var(--canvas-guide)" stroke-width="1.5" display="none"/></svg>
   <div class="hud"><span class="hud-item" data-el="txSample"></span><span class="hud-item cursor-coords" data-el="coords"></span></div>
   <div class="toolbar">
     <button class="tool-btn active" data-mode="pan" title="pan (or, with any tool, hold Space or drag with the middle button)"><i data-lucide="hand"></i></button>

@@ -139,16 +139,32 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
 }
 
 # The tiles of a points or polygons store as the viewer reads them: index,
-# bounds, row count and parquet file (relative to the store directory). An
-# untiled parquetGeomStore is one tile: its one file, over its extent.
+# bounds, row count and parquet file (relative to the store directory). Plan
+# tiles without records have no file and are left out. A tile written as
+# several parquet files gives one row per file, with the tile's bounds and the
+# file's row count; its first file keeps the tile's index, the others take
+# indices after the store's last tile. An untiled parquetGeomStore is one
+# tile: its one file, over its extent.
 .store_tiles <- function(store) {
     if (methods::.hasSlot(store, "tiles")) {
         b    <- store@tiles@bounds    # [xmin, xmax, ymin, ymax] per row
         meta <- store@tiles@metadata  # columns: tile, n_records
-        return(data.frame(index = meta$tile, xmin = b[, 1], xmax = b[, 2],
-            ymin = b[, 3], ymax = b[, 4], n = meta$n_records,
-            file = vapply(meta$tile, function(i) .tile_file(store, i), ""),
-            row.names = NULL))
+        keep <- is.na(meta$n_records) | meta$n_records > 0
+        b    <- b[keep, , drop = FALSE]
+        meta <- meta[keep, , drop = FALSE]
+        files <- lapply(meta$tile, function(i) .tile_files(store, i))
+        k <- lengths(files)
+        row <- rep(seq_along(k), k)
+        first <- !duplicated(row)
+        index <- meta$tile[row]
+        index[!first] <- max(c(store@tiles@metadata$tile, 0L)) + seq_len(sum(!first))
+        file <- unlist(files, use.names = FALSE)
+        n <- meta$n_records[row]
+        split <- k[row] > 1L
+        n[split] <- vapply(file[split], function(f)
+            as.numeric(arrow::open_dataset(file.path(store@path, f))$num_rows), 0)
+        return(data.frame(index = as.integer(index), xmin = b[row, 1], xmax = b[row, 2],
+            ymin = b[row, 3], ymax = b[row, 4], n = n, file = file, row.names = NULL))
     }
     file <- list.files(store@path, pattern = "\\.parquet$", recursive = TRUE)
     if (length(file) != 1L)
@@ -159,19 +175,19 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
         n = arrow::open_dataset(file.path(store@path, file))$num_rows, file = file)
 }
 
-# Tile parquet path relative to the store directory
-.tile_file <- function(store, tile_idx) {
+# The parquet files of a tile, relative to the store directory, sorted
+.tile_files <- function(store, tile_idx) {
     tile_dir <- file.path(
         paste0("source_id=", store@uid),
         sprintf("tile_index=%03d", tile_idx)
     )
     # GiottoDisk writes one tile_index level per tile; stores written before
     # GiottoDisk#75 nest a second tile_index=000 level until they are rewritten
-    for (rel in c(file.path(tile_dir, "part-0.parquet"),
-                  file.path(tile_dir, "tile_index=000", "part-0.parquet"))) {
-        if (file.exists(file.path(store@path, rel))) return(rel)
+    for (dir in c(tile_dir, file.path(tile_dir, "tile_index=000"))) {
+        f <- sort(list.files(file.path(store@path, dir), pattern = "\\.parquet$"))
+        if (length(f)) return(file.path(dir, f))
     }
-    stop("[.tile_file] no tile parquet found under '",
+    stop("[.tile_files] no tile parquet found under '",
         file.path(store@path, tile_dir), "'", call. = FALSE)
 }
 

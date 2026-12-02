@@ -311,6 +311,11 @@ serve_lens <- function(...) {
     locations <- NULL
     if (inherits(x, "giotto")) {
         gpoints <- .pick_layer(x@feat_info, feat_type, "feat_type")
+        if (inherits(gpoints, "giottoBinPoints")) {
+            message("[LensViewer] the points of feature type '", gpoints@feat_type,
+                "' are bin points, which the viewer does not show; shown without points")
+            gpoints <- NULL
+        }
         # Cells are the spatial unit's polygons, or else its spatial locations
         # (adr/0010)
         gpolygons <- NULL
@@ -561,6 +566,107 @@ LensViewer <- R6::R6Class("LensViewer",
                 feat_type = if (missing(feat_type)) NA else feat_type,
                 site = "LensViewer$open_project")
             invisible(self)
+        },
+
+        #' @description Detect a platform's output folder, as the start page's
+        #'   import form does: Giotto's reader finds the files, and each field
+        #'   holds an argument of the platform's `createGiotto*Object()` as the
+        #'   reader would use it. Nothing is written.
+        #' @param dir The platform's output folder
+        #' @param platform `"xenium"`, `"merscope"`, `"atera"`, `"cosmx"`, `"visium"`,
+        #'   `"visiumhd"` or `"stereoseq"`
+        #' @param options Named values of the platform form's options, such as
+        #'   `list(type = "cell")` for Stereo-seq; `NULL` for none
+        #' @returns A list: `dir`, `options`, `info` (what the run's files say), `notes`
+        #'   (the reader's messages and warnings), `fields` (`key` the
+        #'   argument, `value`, `default`, `type`), `name` (the sample's name
+        #'   from the run's files, else the dataset folder's), `name_source`,
+        #'   `description` (MERSCOPE's experiment description, else `NULL`),
+        #'   `details` (the run's details, recorded on the snapshot as `extra`),
+        #'   `project` and `snapshot`
+        #'   (the defaults `import_dataset()` takes), `code` (the R code of the
+        #'   import), and `problem` when the import would stop as detected
+        detect_dataset = function(dir, platform = "xenium", options = NULL) {
+            .import_detect(platform, dir, private$import_base(), "LensViewer$detect_dataset",
+                options = options)
+        },
+
+        #' @description Import a platform's output folder into a new GiottoDisk
+        #'   project: `GiottoDisk::sourceCreate()`, the platform's
+        #'   `createGiotto*Object(backend = src)` (Visium, Visium HD and Stereo-seq:
+        #'   `import*(backend = src)$create_gobject()`) and `GiottoDisk::snapshotSave()`,
+        #'   run as a job in a background R process of its own. A failed or
+        #'   cancelled import deletes what it wrote.
+        #' @param dir The platform's output folder
+        #' @param project The project to import into: a new folder, an empty
+        #'   one, or a GiottoDisk project without snapshots. `NULL`: preference
+        #'   `import_dir` (else the folder of the project open, else a folder
+        #'   `GiottoLens` in the home folder, `USERPROFILE` on Windows) and the
+        #'   sample's name read from the run's files (else the dataset
+        #'   folder's name).
+        #' @param snapshot Name of the snapshot saved
+        #' @param platform `"xenium"`, `"merscope"`, `"atera"`, `"cosmx"`, `"visium"`,
+        #'   `"visiumhd"` or `"stereoseq"`
+        #' @param ... Arguments of the platform's `createGiotto*Object()`, such
+        #'   as `qv_threshold` or `load_images` (Visium, Visium HD and Stereo-seq: of its
+        #'   `import*()` and `create_gobject()`); the others take its defaults
+        #' @param description Description of the snapshot, or `NULL`
+        #' @param open Whether to show the snapshot when the import ends
+        #' @param analyze Whether to start Preprocessing (`analysis()$run()`)
+        #'   when the snapshot is shown; needs `open`
+        #' @param discard As in `set_object()`, for `open`
+        #' @param wait Whether to wait for the import. `FALSE` returns the job
+        #'   id at once (`jobs()`, `cancel_job()`).
+        #' @returns With `wait`, a list of `path`, `name` and `code` (the R
+        #'   code of the import), invisibly; else the job id, invisibly
+        import_dataset = function(dir, project = NULL, snapshot = "imported", platform = "xenium",
+                                  ..., description = NULL, open = TRUE, analyze = FALSE,
+                                  discard = FALSE, wait = TRUE) {
+            site <- "LensViewer$import_dataset"
+            spec <- .import_spec(platform, site)
+            dir <- .import_dir_check(dir, site)
+            if (is.function(spec$dir)) dir <- spec$dir(dir)
+            if (is.null(project)) {
+                project <- .import_default_project(dir, private$import_base(),
+                    .import_sample(spec$platform, dir)$name)
+                private$make_default_base(project)
+            }
+            if (isTRUE(open) && isTRUE(wait)) private$check_work(site, discard)
+            out <- NULL
+            id <- private$start_import(spec, dir, list(...), project, snapshot, description,
+                analyze = isTRUE(open) && isTRUE(analyze), site = site, done = function(r) {
+                    out <<- r
+                    if (!wait && isTRUE(open) && r$state == "done")
+                        tryCatch(self$open_project(r$result$path, r$result$name, discard = discard),
+                            error = function(e) message(conditionMessage(e)))
+                })
+            if (!isTRUE(wait)) return(invisible(id))
+            while (is.null(out)) later::run_now(0.05)
+            if (out$state != "done")
+                stop("[", site, "] import ", out$state, ": ", out$message, call. = FALSE)
+            if (isTRUE(open)) self$open_project(out$result$path, out$result$name, discard = discard)
+            invisible(c(out$result, list(code = out$code)))
+        },
+
+        #' @description Remove the dataset an import made in a project:
+        #'   the files the import added, listed in the project's
+        #'   `.lens_import.json` when it ran, with the folders it made that
+        #'   are then empty; `giottodir.json` as it was before. The viewer's
+        #'   sessions and saves (`lens/`) and other files are kept. Refused
+        #'   when the project has snapshots made after the import or other
+        #'   files added since, and for an import made before the record
+        #'   existed. The project can then take an import again.
+        #' @param project The project folder
+        #' @param discard As in `set_object()`, when the snapshot shown is the
+        #'   project's
+        #' @returns The number of files removed, invisibly
+        remove_import = function(project, discard = FALSE) {
+            site <- "LensViewer$remove_import"
+            src <- .project_source(project, site)
+            if (!is.null(private$project) && private$loaded &&
+                    identical(normalizePath(private$project@path), src@path))
+                private$check_work(site, discard)
+            private$remove_import_in(src@path, site)
         },
 
         #' @description Save the work done in the viewer on the object shown:
@@ -1142,7 +1248,10 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   it is left (adr/0031). `"registration"`: the register control and
         #'   the spatial view, split into the image's pane and the data's while
         #'   placing points; it needs an image. `register_image()` enters it
-        #'   too. Part of the saved config (`state()$config$module`).
+        #'   too. `"workflow"` (experimental): the workflow editor, the steps of
+        #'   `workflow()` with their value nodes and wires, and the library in
+        #'   the tray; it needs a giotto object. Part of the saved config
+        #'   (`state()$config$module`).
         #' @param module A module's name, or `NULL` to leave the one on
         set_module = function(module = NULL) {
             if (!is.null(module) && (!is.character(module) || length(module) != 1L || !module %in% .lens_modules))
@@ -1152,20 +1261,24 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(self)
         },
 
-        #' @description Show the viewer's panels and controls dark or light.
-        #'   The spatial view and scatter plots stay dark in both: their
-        #'   colors (the selection, uncolored cells, image channels) are
-        #'   chosen for a dark background. Part of the saved config
-        #'   (`state()$config$theme`, `NULL` while it follows the preference).
-        #' @param theme `"dark"` or `"light"`; `NULL` goes back to the `theme`
-        #'   preference (see [lens_preferences()]), dark unless set
+        #' @description Set the colors of the viewer's panels and controls,
+        #'   and of the canvas behind the cells. The spatial view and scatter
+        #'   plots are dark in every theme: their colors (the selection,
+        #'   uncolored cells, image channels) are chosen for a dark
+        #'   background. Part of the saved config (`state()$config$theme`,
+        #'   `NULL` while it follows the preference).
+        #' @param theme `"dark"`, `"graphite"`, `"microscope"`, `"stone"`,
+        #'   `"dim"`, `"light"`, `"paper"` or `"contrast"` (see the `theme` preference in
+        #'   [lens_preferences()]); `NULL` goes back to the preference, dark
+        #'   unless set
         set_theme = function(theme = NULL) {
             if (is.null(theme)) {
                 private$request("set_theme", list(reset = TRUE))
                 return(invisible(self))
             }
-            if (!is.character(theme) || length(theme) != 1L || !theme %in% c("dark", "light"))
-                stop("[LensViewer] `theme` must be \"dark\" or \"light\"", call. = FALSE)
+            if (!is.character(theme) || length(theme) != 1L || !theme %in% .lens_themes)
+                stop("[LensViewer] `theme` must be one of: ", paste(.lens_themes, collapse = ", "),
+                    call. = FALSE)
             private$request("set_theme", list(theme = theme))
             invisible(self)
         },
@@ -1339,7 +1452,9 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(file)
         },
 
-        #' @description Recent user actions and browser errors, newest last
+        #' @description Recent user actions, browser errors, and the errors,
+        #'   warnings and messages from what the viewer asked R to do (which the
+        #'   viewer shows instead of the console), newest last
         #' @param n Number of entries
         log = function(n = 20L) {
             entries <- utils::tail(private$log_entries, n)
@@ -1677,6 +1792,26 @@ LensViewer <- R6::R6Class("LensViewer",
             a
         },
 
+        #' @description Experimental: the workflow over the object shown, made
+        #'   by the first call and kept until another object is shown. Each
+        #'   step is a chunk of Giotto code with parameters, and value nodes
+        #'   wired into their parameters give several steps one value; the
+        #'   Analysis panel's workflow view and the workflow editor
+        #'   (`set_module("workflow")`) show it, and steps are dragged into it
+        #'   from the library. Nothing runs until the workflow is run. The
+        #'   cell metadata the steps report (QC, clusters, UMAP) is shown as
+        #'   columns of the viewer.
+        #' @param open Whether the page shows the workflow view
+        #' @returns The workflow (an internal R6 object: `add()`,
+        #'   `add_template()`, `set()`, `move()`, `remove()`, `add_node()`,
+        #'   `connect()`, `run()`, `start()`, `code()`, `gobject()`)
+        workflow = function(open = TRUE) {
+            if (is.null(private$lens_workflow)) private$start_workflow("LensViewer$workflow")
+            if (isTRUE(open) && self$connected())
+                self$send("workflow_state", c(private$lens_workflow$state(), list(open = TRUE)))
+            private$lens_workflow
+        },
+
         #' @description Show a Vega-Lite chart as a docked panel, for example
         #'   from `GiottoVisuals::renderSpec(..., engine = "vegalite")`. Rows
         #'   with a `cell_ID` are linked to the viewer: they dim when not
@@ -1849,6 +1984,20 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @returns Whether the job was cancelled, invisibly
         cancel_job = function(id) invisible(private$cancel(id)),
 
+        #' @description Start the jobs' R worker again. When it exits, the
+        #'   next job starts another; when that one exits too before ending a
+        #'   job, jobs fail at once until this is called, or until the jobs
+        #'   button's Restart worker in the viewer. Jobs running are cancelled.
+        #' @returns The viewer, invisibly
+        restart_worker = function() {
+            for (id in names(private$in_worker())) private$cancel(id, "the R worker was restarted")
+            .job_stop_daemon(private$job_profile)
+            private$job_profile <- NULL
+            private$worker_lost <- 0L
+            private$worker_message()
+            invisible(self)
+        },
+
         #' @description Stop the server and remove this viewer's temp files.
         #'   The power button next to R's connection in the viewer does the
         #'   same; open tabs say the viewer is stopped. Work not saved stays in
@@ -1975,27 +2124,161 @@ LensViewer <- R6::R6Class("LensViewer",
         # What the analysis is given of the viewer
         analysis_host = function() list(
             root = paste0("snapshot:", private$snapshot),
+            platform = if (!is.null(private$project) && !is.null(private$snapshot))
+                tryCatch(.snapshot_platform(private$project, private$snapshot),
+                    error = function(e) NULL),
             start_job = function(label, fun, args, progress = FALSE, on_end = NULL)
                 private$start_job(label, fun, args, progress = progress, on_end = on_end),
             cancel = function(id, why) private$cancel(id, why),
             progress_file = function(id) private$running_jobs[[as.character(id)]]$file %||% NA_character_,
             columns = function(df) private$own_columns("analysis", df),
-            color_item = function(key, done) private$color_item(key, done)),
+            color_item = function(key, done) private$color_item(key, done),
+            # The connections of pages that show the current load
+            current_tabs = function() Filter(function(ws) private$conn_current(ws),
+                as.list(private$conns))),
         close_analysis = function() {
             a <- private$lens_analysis
             private$lens_analysis <- NULL
             if (!is.null(a)) a$close()
+            private$close_workflow()
         },
+        # ── Its workflow of analysis steps (R/workflow.R), experimental ──
+        lens_workflow = NULL,
+        workflow_meta = NULL,
+        start_workflow = function(site) {
+            cat <- private$need_catalog(site)
+            if (!requireNamespace("Giotto", quietly = TRUE))
+                stop("[", site, "] workflows need the Giotto package", call. = FALSE)
+            expr <- Filter(function(s) s$slot == "expression", cat$sources)
+            ft <- private$feat_type %||% if (length(expr)) expr[[1L]]$feat_type else "rna"
+            private$lens_workflow <- .LensWorkflow$new(.job_runner(private$analysis_host()),
+                root = paste0("snapshot:", private$snapshot), spat_unit = cat$spat_unit,
+                feat_type = ft, on_change = function(ch) private$workflow_changed(),
+                selections = function() private$workflow_selections())
+            private$lens_workflow
+        },
+        # The saved selections, as the workflow's steps read them: keyed by their
+        # rules (so a step reruns when they change), their cells evaluated when
+        # a step runs
+        workflow_selections = function() {
+            nm <- names(private$saved_sel) %||% character()
+            stats::setNames(lapply(nm, function(n) {
+                set <- private$saved_sel[[n]]
+                list(key = .key_hash(as.character(jsonlite::toJSON(set, auto_unbox = TRUE,
+                        digits = NA, null = "null"))),
+                    cells = function() private$saved_ids(n, "LensViewer"))
+            }), nm)
+        },
+        close_workflow = function() {
+            ch <- private$lens_workflow
+            private$lens_workflow <- NULL
+            private$workflow_meta <- NULL
+            if (!is.null(ch)) ch$cancel()
+            private$owned$workflow <- NULL
+        },
+        # Tells the page, and shows the steps' cell metadata as columns
+        workflow_changed = function() {
+            ch <- private$lens_workflow
+            if (is.null(ch)) return(invisible())
+            if (self$connected()) private$broadcast(.encode_ws_message("workflow_state", ch$state()))
+            m <- ch$meta()
+            if (!identical(m, private$workflow_meta)) {
+                private$workflow_meta <- m
+                private$own_columns("workflow", m %||% data.frame(cell_ID = character()))
+            }
+            # A cluster step that ran: the cells coloured by its column, once the
+            # page has it (as the Analysis panel's steps do)
+            col <- ch$take_color()
+            if (!is.null(col) && self$connected())
+                private$broadcast(.encode_ws_message("analysis_color", list(column = col)))
+            invisible()
+        },
+        # A message for the workflow from a tab: `workflow_open` makes one
+        workflow_message = function(ws, type, dat) tryCatch({
+            ch <- private$lens_workflow %||% private$start_workflow("LensViewer")
+            one <- function(x) if (is.character(x) && length(x) == 1L) x else
+                stop("[LensViewer] ", type, ": expected one string", call. = FALSE)
+            pos <- function(x) if (is.numeric(x) && length(x) == 1L) as.integer(x)
+            many <- function(x) if (is.null(x) || (is.list(x) && !length(x))) character()
+                else if (is.character(x) || (is.list(x) && all(vapply(x, is.character, NA))))
+                    as.character(unlist(x))
+                else stop("[LensViewer] ", type, ": expected strings", call. = FALSE)
+            if (!identical(type, "workflow_open") && !ch$ready())
+                stop("[LensViewer] the workflow is still being set up", call. = FALSE)
+            switch(type,
+                workflow_open = ch$open(),
+                workflow_add = {
+                    grp <- if (!is.null(dat$group)) one(dat$group)
+                    if (!is.null(dat$template)) ch$add_template(one(dat$template), at = pos(dat$at), group = grp)
+                    else ch$add(one(dat$step), at = pos(dat$at), group = grp)
+                },
+                workflow_move = ch$move(one(dat$id), pos(dat$to)),
+                workflow_remove = for (id in many(dat$ids %||% dat$id)) ch$remove(id),
+                workflow_detach = ch$detach(many(dat$ids), group = one(dat$group)),
+                workflow_attach = ch$attach(many(dat$ids), at = pos(dat$at)),
+                workflow_copy = ch$copy(many(dat$ids), many(dat$nodes)),
+                workflow_paste = ch$paste(group = if (!is.null(dat$group)) one(dat$group),
+                    rename = lapply(dat$rename %||% list(), one)),
+                workflow_set = do.call(ch$set, c(list(one(dat$id)),
+                    stats::setNames(list(dat$value), one(dat$param)))),
+                workflow_op_add = ch$add_operation(one(dat$id), one(dat$op), at = pos(dat$at)),
+                workflow_op_move = ch$move_operation(one(dat$id), one(dat$operation), pos(dat$to)),
+                workflow_op_remove = ch$remove_operation(one(dat$id), one(dat$operation)),
+                workflow_op_set = do.call(ch$set_operation, c(list(one(dat$id), one(dat$operation)),
+                    stats::setNames(list(dat$value), one(dat$param)))),
+                workflow_node_add = ch$add_node(if (!is.null(dat$name)) one(dat$name),
+                    type = if (!is.null(dat$type)) one(dat$type)),
+                workflow_groups = {
+                    nm <- one(dat$name)
+                    groups <- function() as.character(unlist(dat$groups))
+                    out <- function() if (!is.null(dat$output)) one(dat$output)
+                    switch(one(dat$op),
+                        from = ch$group_from(nm, if (!is.null(dat$id)) one(dat$id),
+                            if (!is.null(dat$result)) one(dat$result)),
+                        assign = ch$assign(nm, groups(), out()),
+                        assign_all = ch$assign_all(nm),
+                        take_out = ch$take_out(nm, groups(), one(dat$output)),
+                        add_output = ch$add_output(nm, one(dat$output)),
+                        rename_output = ch$rename_output(nm, one(dat$output), one(dat$to)),
+                        remove_output = ch$remove_output(nm, out()),
+                        overlap = ch$set_overlap(nm, isTRUE(dat$on)),
+                        unassigned = ch$set_unassigned(nm, one(dat$how)),
+                        stop("[workflow_groups] unknown op", call. = FALSE))
+                },
+                workflow_node_set = ch$set_node(one(dat$name), one(dat$value)),
+                workflow_node_rename = ch$rename_node(one(dat$name), one(dat$to)),
+                workflow_node_remove = ch$remove_node(one(dat$name)),
+                workflow_connect = ch$connect(one(dat$node), one(dat$id), one(dat$param)),
+                workflow_disconnect = ch$disconnect(one(dat$id), one(dat$param)),
+                workflow_override = ch$override(one(dat$id), one(dat$param), isTRUE(dat$on)),
+                workflow_view_add = ch$add_view(if (!is.null(dat$id)) one(dat$id),
+                    if (!is.null(dat$result)) one(dat$result), view = if (!is.null(dat$view)) one(dat$view)),
+                workflow_view_connect = ch$connect_view(one(dat$view), one(dat$id),
+                    if (!is.null(dat$result)) one(dat$result)),
+                workflow_view_disconnect = ch$disconnect_view(one(dat$view)),
+                workflow_view_remove = ch$remove_view(one(dat$view)),
+                workflow_view_set = ch$set_view(one(dat$view),
+                    kind = if (!is.null(dat$kind)) one(dat$kind),
+                    columns = if (!is.null(dat$columns)) lapply(dat$columns, function(x)
+                        if (is.null(x) || identical(x, "")) "" else one(x))),
+                # A gene of a result: the cells coloured by it as the step read it
+                workflow_pick = private$color_item(ch$feature_item(one(dat$id), one(dat$feat)),
+                    function(r) if (!is.null(r$error)) private$report("error", r$error)),
+                workflow_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
+                workflow_cancel = ch$cancel())
+        }, error = function(e) {
+            # To the page asking (for_page()), adr/0034
+            private$report("error", conditionMessage(e))
+            # The page shows what R has, not the change it asked for
+            private$workflow_changed()
+        }),
         # A message for the analysis from a tab: `analysis_open` makes one
-        analysis_message = function(ws, type, dat) tryCatch({
+        analysis_message = function(ws, type, dat) {
             if (identical(type, "analysis_open")) {
                 if (is.null(private$lens_analysis)) private$start_analysis("LensViewer")
                 private$lens_analysis$announce()
             } else if (!is.null(private$lens_analysis)) private$lens_analysis$handle(type, dat)
-        }, error = function(e) {
-            private$add_log("error", list(where = type, message = conditionMessage(e)))
-            warning("[LensViewer] ", .console_text(conditionMessage(e)), call. = FALSE)
-        }),
+        },
         # The metadata columns `owner` keeps in the metadata shown, beside
         # those pushed and pulled: `df` (cell_ID and its columns now) replaces
         # its previous set, and rules on columns it no longer has are dropped
@@ -2054,6 +2337,8 @@ LensViewer <- R6::R6Class("LensViewer",
         send_saved = function(open = FALSE) {
             if (self$connected())
                 private$broadcast(.encode_ws_message("selections", private$saved_msg(open)))
+            # The workflow's steps that read them see the change
+            if (!is.null(private$lens_workflow)) private$workflow_changed()
         },
         # Replace the selection's rules with `rules` (by source) and `combine`:
         # the first message replaces, the rest add, so the page ends with
@@ -2111,8 +2396,7 @@ LensViewer <- R6::R6Class("LensViewer",
             if (is.null(de) || !is.character(gene) || length(gene) != 1L || !nzchar(gene)) return()
             key <- .item_key("expression", de$feat_type, gene, name = de$values)
             private$need_item(key, "LensViewer", function(r) {
-                if (!is.null(r$error)) return(private$add_log("error",
-                    list(where = "panel_pick", message = r$error)))
+                if (!is.null(r$error)) return(private$report("error", r$error))
                 try(ws$send(.encode_ws_message("set_color_by", list(column = key, item = r$data))),
                     silent = TRUE)
             })
@@ -2195,12 +2479,17 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             cat <- private$need_catalog(site)
             ref <- .parse_item_key(key, site)
-            # An analysis's item names the step result it is read from
-            # (adr/0021); others, a catalog source of the snapshot shown
+            # An analysis's or workflow's item names the object it is read
+            # from (adr/0021); others, a catalog source of the snapshot shown
             if (startsWith(ref$method %||% "", "analysis:")) {
                 job <- if (!is.null(private$lens_analysis)) private$lens_analysis$item_job(key)
                 if (is.null(job))
                     stop("[", site, "] '", key, "' is not an item of the analysis", call. = FALSE)
+                res <- "item"
+            } else if (startsWith(ref$method %||% "", "workflow:")) {
+                job <- if (!is.null(private$lens_workflow)) private$lens_workflow$item_job(key)
+                if (is.null(job))
+                    stop("[", site, "] '", key, "' is not an item of the workflow", call. = FALSE)
                 res <- "item"
             } else {
                 src <- .catalog_source_for(cat, ref, site)
@@ -2271,6 +2560,8 @@ LensViewer <- R6::R6Class("LensViewer",
         req_id      = 0L,
         replies     = list(),
         log_entries = list(),
+        notice      = NULL,     # the page's action collecting conditions (for_page())
+        autosave_error = NULL,  # the autosave failure last logged
 
         cells_xy    = NULL,
 
@@ -2328,7 +2619,6 @@ LensViewer <- R6::R6Class("LensViewer",
                 }
             }, error = function(e) {
                 private$add_log("error", list(where = "add_image", message = conditionMessage(e)))
-                warning(.console_text(conditionMessage(e)), call. = FALSE)
                 list(error = sub("^\\[LensViewer\\] ", "", conditionMessage(e)))
             })
             try(ws$send(.encode_ws_message("add_image_result", r)), silent = TRUE)
@@ -2339,9 +2629,65 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(url)) unlink(file.path(private$work, sub("^work/", "", url)))
         },
 
+        # The page shows the log too: entries `error`, `warning` and
+        # `message` on its status line
         add_log = function(action, detail) {
             entry <- list(time = as.numeric(Sys.time()), action = action, detail = detail)
             private$log_entries <- utils::tail(c(private$log_entries, list(entry)), 200L)
+            private$broadcast(.encode_ws_message("log_entry", entry))
+        },
+
+        # Run `expr` for the page's action `where`. Its warnings, messages
+        # and error go to the page as one log entry, never to the console:
+        # whoever asked is looking at the page (adr/0034). An error ends
+        # `expr`, which returns NULL. `where` NULL (R's own calls) runs `expr`
+        # as is; a nested call adds to the outer one.
+        for_page = function(where, expr) {
+            if (is.null(where) || !is.null(private$notice)) return(expr)
+            acc <- new.env(parent = emptyenv())
+            acc$items <- list()
+            acc$more <- 0L
+            private$notice <- acc
+            on.exit({
+                private$notice <- NULL
+                private$log_notice(where, acc)
+            }, add = TRUE)
+            withCallingHandlers(
+                tryCatch(expr, error = function(e) {
+                    private$report("error", conditionMessage(e))
+                    NULL
+                }),
+                warning = function(w) {
+                    private$report("warning", conditionMessage(w))
+                    invokeRestart("muffleWarning")
+                },
+                message = function(m) {
+                    if (inherits(m, "lens_console")) return()
+                    private$report("message", conditionMessage(m))
+                    invokeRestart("muffleMessage")
+                })
+        },
+        # The page's action, if one is running (for_page()), else the console
+        report = function(level, text) {
+            acc <- private$notice
+            if (is.null(acc)) {
+                if (level == "message") message(text) else warning(text, call. = FALSE)
+                return(invisible())
+            }
+            if (length(acc$items) >= .lens_notice_items) acc$more <- acc$more + 1L
+            else acc$items[[length(acc$items) + 1L]] <- list(level = level,
+                text = sub("^\\[[^]]*\\] *", "", trimws(text)))
+            invisible()
+        },
+        # One log entry for an action's conditions, at the most severe level;
+        # `message` is that level's first
+        log_notice = function(where, acc) {
+            if (!length(acc$items)) return(invisible())
+            lv <- vapply(acc$items, `[[`, "", "level")
+            level <- c("error", "warning", "message")[min(match(lv, c("error", "warning", "message")))]
+            private$add_log(level, c(list(where = where,
+                message = acc$items[[match(level, lv)]]$text, items = acc$items),
+                if (acc$more) list(more = acc$more)))
         },
 
         # A set_rule message numbered so the page can say which rules its
@@ -2363,7 +2709,9 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(object$x)) object <- private$handover(object)
             # Their results would land on the next object; the daemon keeps
             # the old object until a job asks for another
-            for (id in names(private$running_jobs)) private$cancel(id, "the object shown changed")
+            for (id in names(private$running_jobs))
+                if (!is.null(private$running_jobs[[id]]$load))
+                    private$cancel(id, "the object shown changed")
             catalog <- if (!is.null(object$x)) .lens_catalog(object$x, object$spat_unit)
             imgs <- .image_entries(object$images, object$image_files)
             cells_file <- sprintf("cells-%d.parquet", private$load_seq + 1L)
@@ -2470,6 +2818,11 @@ LensViewer <- R6::R6Class("LensViewer",
                 feat_type = keys$feat_type)
             object$snapshot <- tag
             private$load(object)
+            nxt <- private$analyze_next
+            private$analyze_next <- NULL
+            if (!is.null(nxt) && identical(nxt$path, src@path) && identical(nxt$name, name))
+                later::later(function() tryCatch(self$analysis()$run(), error = function(e)
+                    message("[LensViewer] Preprocessing did not start: ", conditionMessage(e))))
         },
 
         # Stops when the object shown has Lens work and `discard` is FALSE:
@@ -2516,7 +2869,45 @@ LensViewer <- R6::R6Class("LensViewer",
                             exists = file.exists(file.path(recent$path[[i]], "giottodir.json")))),
                         browse  = .can_browse()))
                 },
-                browse = list(data = list(path = .browse_folder())),
+                browse = {
+                    purpose <- str1(dat$purpose) %||% "project"
+                    if (identical(purpose, "project")) list(data = list(path = .browse_folder()))
+                    else list(data = private$import_pick(purpose, str1(dat$from)))
+                },
+                # A new, empty GiottoDisk project in a folder picked in a dialog
+                new_project = list(data = private$new_project()),
+                # The sample's name and the new project's folder, read before
+                # the form (adr/0036)
+                import_name = {
+                    spec <- .import_spec(str1(dat$platform) %||% "", "LensViewer")
+                    dir <- private$import_picked(str1(dat$dir), "the dataset folder")
+                    s <- .import_sample(spec$platform, dir)
+                    base <- private$import_base()
+                    list(data = list(name = s$name, source = s$source, description = s$description,
+                        details = s$details,
+                        parent = if (!is.null(base)) normalizePath(base, mustWork = FALSE)))
+                },
+                # Importing a dataset into a new project (adr/0035)
+                import_detect = {
+                    form <- .import_detect(str1(dat$platform) %||% "",
+                        private$import_picked(str1(dat$dir), "the dataset folder"),
+                        private$import_base(), "LensViewer", options = dat$options)
+                    private$picked <- union(private$picked, form$dir)
+                    list(data = form)
+                },
+                import_code = {
+                    run <- private$import_request(dat)
+                    list(data = list(code = .import_code(run$spec, run$dir, run$args, run$project,
+                        run$snapshot, run$description)))
+                },
+                import_run = {
+                    run <- private$import_request(dat)
+                    if (isTRUE(run$new)) private$make_default_base(run$project)
+                    private$start_import(run$spec, run$dir, run$args, run$project, run$snapshot,
+                        run$description, ref = str1(dat$ref), analyze = run$analyze, site = "LensViewer",
+                        form = run$form, done = function(r) reply(.job_answer(r, function(x) c(x, list(code = r$code)))))
+                    NULL
+                },
                 snapshots = {
                     src <- .project_source(str1(dat$path), "LensViewer")
                     current <- !is.null(private$project) &&
@@ -2524,7 +2915,18 @@ LensViewer <- R6::R6Class("LensViewer",
                     list(data = list(path = src@path,
                         current = if (current) private$snapshot,
                         snapshots = .project_snapshots(src),
-                        saves = .project_saves(src, if (current) private$saved_tag)))
+                        saves = .project_saves(src, if (current) private$saved_tag),
+                        import = .import_record_info(src@path),
+                        browse = .can_browse()))
+                },
+                # The project page's "Remove this import"
+                import_remove = {
+                    work <- if (private$loaded && !isTRUE(dat$discard)) private$unsaved_work()
+                    if (!is.null(work))
+                        return(list(error = paste0("the current object has work not saved: ", work),
+                            code = "work"))
+                    n <- private$remove_import_in(str1(dat$path), "LensViewer")
+                    list(data = list(files = n))
                 },
                 # A save of a project, or the work a viewer that ended left
                 # there (adr/0026); refused as `open` is
@@ -2567,7 +2969,7 @@ LensViewer <- R6::R6Class("LensViewer",
                     private$open_snapshot(src, name, spat_unit = str1(dat$spat_unit) %||% NA,
                         feat_type = str1(dat$feat_type) %||% NA, site = "LensViewer")
                     private$add_log("open", list(path = src@path, name = name))
-                    message("[LensViewer] the viewer opened snapshot '", name, "' of ", src@path)
+                    .console_message("[LensViewer] the viewer opened snapshot '", name, "' of ", src@path)
                     list(data = list(snapshot = private$snapshot))
                 },
                 catalog = list(data = .catalog_payload(private$need_catalog("LensViewer"))),
@@ -2627,13 +3029,17 @@ LensViewer <- R6::R6Class("LensViewer",
                     if (is.null(id))
                         return(list(error = "no waiting window shows that code", code = "code"))
                     reply(list(data = list()))
-                    message("[LensViewer] the viewer moved to another window")
+                    .console_message("[LensViewer] the viewer moved to another window")
                     private$grant(id)
                     NULL
                 },
                 # A job the page started (its `job` messages carry the id)
                 cancel_job = list(data = list(cancelled = is.numeric(dat$id) && length(dat$id) == 1L &&
                     private$cancel(dat$id))),
+                restart_worker = {
+                    self$restart_worker()
+                    list(data = list(restarted = TRUE))
+                },
                 # The cell table's rows in view: IDs of cell indices (0-based).
                 # The page keys nothing by ID (adr/0002).
                 cell_ids = {
@@ -2701,8 +3107,9 @@ LensViewer <- R6::R6Class("LensViewer",
             private$saved_sig <- private$work_sig()
         },
 
-        # The work, as state.json holds it. Comparison tables are in de/;
-        # here only what tells them apart.
+        # The work, as state.json holds it. Comparison tables are in de/ and
+        # a workflow's result tables in workflow/; here only what tells them
+        # apart.
         state_list = function() list(
             rules = private$rule_set, combine = private$combine,
             annotations = .annotations_rows(self$annotations), registration = private$registration_msg,
@@ -2711,7 +3118,9 @@ LensViewer <- R6::R6Class("LensViewer",
             col_types = private$col_types, added = unname(private$added_args),
             de = lapply(names(private$de), function(id) c(list(id = id,
                 file = paste0("de/", id, ".parquet")),
-                private$de[[id]][setdiff(names(private$de[[id]]), "table")]))),
+                private$de[[id]][setdiff(names(private$de[[id]]), "table")])),
+            workflow = if (!is.null(private$lens_workflow) && private$lens_workflow$has_work())
+                private$lens_workflow$snapshot()),
         work_sig = function() .bundle_json(private$state_list()),
 
         bundle_info = function(kind) list(format = .bundle_format, kind = kind,
@@ -2735,6 +3144,13 @@ LensViewer <- R6::R6Class("LensViewer",
             for (d in st$de) {
                 f <- file.path(w, d$file)
                 if (!file.exists(f)) arrow::write_parquet(private$de[[d$id]]$table, f)
+            }
+            # Named by their result's key: written once
+            if (!is.null(st$workflow)) for (t in private$lens_workflow$result_tables()) {
+                f <- file.path(w, t$file)
+                if (file.exists(f)) next
+                dir.create(dirname(f), showWarnings = FALSE)
+                arrow::write_parquet(t$table, f)
             }
             .write_json_atomic(st, file.path(w, "state.json"))
             if (!is.null(private$config_json))
@@ -2762,8 +3178,17 @@ LensViewer <- R6::R6Class("LensViewer",
         autosave = function() {
             later::later(function() {
                 if (is.null(private$server)) return()
-                tryCatch(private$write_state() || private$heartbeat(), error = function(e)
-                    private$add_log("error", list(where = "autosave", message = conditionMessage(e))))
+                # A failure is logged, and so shown in the page, once until it
+                # changes or passes: this runs every second
+                tryCatch({
+                    private$write_state() || private$heartbeat()
+                    private$autosave_error <- NULL
+                }, error = function(e) {
+                    msg <- conditionMessage(e)
+                    if (!identical(msg, private$autosave_error))
+                        private$add_log("error", list(where = "autosave", message = msg))
+                    private$autosave_error <- msg
+                })
                 private$autosave()
             }, getOption("GiottoLens.autosave_interval", 1))
         },
@@ -2841,7 +3266,7 @@ LensViewer <- R6::R6Class("LensViewer",
             } else unlink(dir, recursive = TRUE)
             private$write_state(force = TRUE)
             private$add_log("open_save", hit$name)
-            message("[LensViewer] the viewer opened '", hit$name, "' of ", src@path)
+            .console_message("[LensViewer] the viewer opened '", hit$name, "' of ", src@path)
         },
 
         # The work of bundle `dir` (`st` its state.json, `b` its bundle.json)
@@ -2932,6 +3357,20 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             seqs <- suppressWarnings(as.integer(sub("^de-", "", names(private$de))))
             private$de_seq <- max(c(0L, seqs), na.rm = TRUE)
+            # The workflow: its steps, nodes, wires and views, and its results
+            # with their tables; the objects its steps made are rebuilt when a
+            # step needs them
+            if (is.list(st$workflow)) {
+                ch <- tryCatch(private$start_workflow(site), error = function(e) e)
+                left <- if (inherits(ch, "error")) paste("the workflow:", conditionMessage(ch))
+                    else ch$restore(st$workflow, function(f) {
+                        src <- .bundle_file(w, f)
+                        if (!is.null(src)) tryCatch(as.data.frame(arrow::read_parquet(src)),
+                            error = function(e) NULL)
+                    })
+                if (length(left)) dropped <- c(dropped, paste("from the workflow:",
+                    paste(left, collapse = ", ")))
+            }
             for (a in st$added %||% list()) {
                 r <- tryCatch(self$add_image(as.character(a$file), name = as.character(a$name),
                     type = as.character(a$type)), error = function(e) e)
@@ -2946,8 +3385,14 @@ LensViewer <- R6::R6Class("LensViewer",
 
         # Jobs (R/jobs.R, adr/0025)
         job_profile  = NULL,     # the jobs' mirai compute profile, from the first job
+        import_job   = NULL,     # id of the import running (adr/0035)
+        picked       = character(), # paths picked in the import form's dialogs
+        analyze_next = NULL,     # list(path, name): the imported snapshot whose
+                                 # opening starts Preprocessing
         running_jobs = list(),   # by id: an environment per job
         job_seq      = 0L,
+        watching     = FALSE,    # watch_worker() is scheduled
+        worker_lost  = 0L,       # daemons that exited since a job last ended on one
 
         # Run `fun(g, ...)` (`args`) over the object shown in the jobs'
         # daemon. On the main thread when it ends: `apply(value)` if it
@@ -2956,53 +3401,318 @@ LensViewer <- R6::R6Class("LensViewer",
         # (`state`: done, error or cancelled). Every tab hears of it as a
         # `job` message carrying `ref`, the page's name for it, and with
         # `progress = TRUE` how far it is (.lens_progress()). Returns its id.
+        # ── Imports (R/import.R, adr/0035) ──
+        # The folder a new project goes in by default
+        import_base = function() .import_base(if (!is.null(private$project))
+            dirname(normalizePath(private$project@path)) else .default_projects_dir()),
+
+        # The default projects folder (.default_projects_dir()) made when
+        # `project` is in it and it does not exist
+        make_default_base = function(project) {
+            base <- normalizePath(.default_projects_dir(), mustWork = FALSE)
+            if (identical(normalizePath(dirname(project), mustWork = FALSE), base) && !dir.exists(base))
+                dir.create(base, recursive = TRUE, showWarnings = FALSE)
+            invisible()
+        },
+
+        # A dialog of the import forms (`browse`): `purpose` dataset, file,
+        # folder or parent (the folder a new project goes in, adr/0036); it
+        # starts in `from` when that was picked or is the default folder
+        # (import_base()), made when it is .default_projects_dir(). The path
+        # picked joins `picked`.
+        import_pick = function(purpose, from = NULL) {
+            d <- switch(purpose %||% "",
+                dataset = c("folder", "Choose a dataset folder"),
+                file    = c("file", "Choose a file"),
+                folder  = c("folder", "Choose a folder"),
+                parent  = c("folder", "Choose the folder the new project goes in"),
+                stop("[LensViewer] unknown dialog", call. = FALSE))
+            start <- if (!is.null(from) && nzchar(from)) normalizePath(path.expand(from), mustWork = FALSE)
+            base <- private$import_base()
+            base <- if (!is.null(base)) normalizePath(path.expand(base), mustWork = FALSE)
+            if (!is.null(start) && identical(start, base)) {
+                private$make_default_base(file.path(start, "project"))
+            } else if (!isTRUE(start %in% private$picked)) start <- NULL
+            path <- .browse(d[[1L]], d[[2L]], start)
+            if (is.null(path)) return(list(path = NULL))
+            private$picked <- union(private$picked, path)
+            list(path = path, info = .import_path_info(path))
+        },
+
+        # The start page's new project: a new or empty folder picked in a
+        # dialog (starting in preference `import_dir`), made a GiottoDisk
+        # project and added to the recent ones. `path` NULL when cancelled.
+        new_project = function() {
+            site <- "LensViewer"
+            start <- .import_base(NULL)
+            path <- .browse("folder", "Choose or make an empty folder for the new project",
+                if (!is.null(start)) path.expand(start))
+            if (is.null(path)) return(list(path = NULL))
+            path <- .import_project_check(path, site, empty = TRUE)
+            if (!requireNamespace("GiottoDisk", quietly = TRUE))
+                stop("[", site, "] a new project needs GiottoDisk", call. = FALSE)
+            dir.create(path, showWarnings = FALSE, recursive = TRUE)
+            src <- suppressMessages(GiottoDisk::sourceCreate(path))
+            private$picked <- union(private$picked, src@path)
+            .add_recent(src@path)
+            private$add_log("new_project", list(path = src@path))
+            list(path = src@path)
+        },
+
+        # `path` as picked in a dialog; stops for any other
+        import_picked = function(path, what) {
+            p <- if (is.character(path) && length(path) == 1L && !is.na(path) && nzchar(path))
+                normalizePath(path.expand(path), mustWork = FALSE)
+            if (is.null(p) || !p %in% private$picked)
+                stop("[LensViewer] choose ", what, " with its Choose button", call. = FALSE)
+            p
+        },
+
+        # An import_code / import_run ask: the form detected again, the reader's
+        # arguments from the page's values, the project and snapshot. The
+        # values' paths are the form's or picked; the project is a GiottoDisk
+        # project (giottodir.json), without snapshots (.import_project_check()).
+        import_request = function(dat) {
+            str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
+            dir <- private$import_picked(str1(dat$dir), "the dataset folder")
+            form <- .import_detect(str1(dat$platform) %||% "", dir, private$import_base(), "LensViewer",
+                options = dat$options)
+            if (!is.null(dat$values) && !is.list(dat$values))
+                stop("[LensViewer] `values` must be a list by field", call. = FALSE)
+            other <- setdiff(.import_value_paths(form, dat$values),
+                c(.import_form_paths(form), private$picked))
+            if (length(other))
+                stop("[LensViewer] ", other[[1L]], ": choose files with their Choose buttons",
+                    call. = FALSE)
+            args <- tryCatch(.import_form_args(form, dat$values, "LensViewer"), error = function(e)
+                stop("[LensViewer] ", conditionMessage(e), call. = FALSE))
+            new <- !is.null(dat$new_project)
+            if (new) {
+                project <- private$new_project_path(dat$new_project)
+            } else {
+                project <- str1(dat$project) %||% ""
+                if (nzchar(project)) {
+                    project <- normalizePath(path.expand(project), mustWork = FALSE)
+                    if (!file.exists(file.path(project, "giottodir.json")))
+                        stop("[LensViewer] not a GiottoDisk project: ", project, call. = FALSE)
+                }
+            }
+            desc <- str1(dat$description)
+            list(spec = .import_spec(form$platform, "LensViewer"), dir = form$dir, args = args, form = form,
+                project = project, new = new, snapshot = str1(dat$snapshot) %||% form$snapshot,
+                description = if (nzchar(desc %||% "")) desc, analyze = isTRUE(dat$analyze))
+        },
+
+        # A new project's folder from the page's `new_project`: `name` (letters,
+        # digits, '.', '_', '-') in `parent`, a folder picked or the default one
+        # (import_base()). The folder must be new or empty; the default one may
+        # not exist yet.
+        new_project_path = function(np) {
+            site <- "LensViewer"
+            str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
+            if (!is.list(np)) stop("[", site, "] `new_project` must be a list of parent and name",
+                call. = FALSE)
+            name <- .import_name_check(str1(np$name), site)
+            parent <- str1(np$parent) %||% ""
+            parent <- if (nzchar(parent)) normalizePath(path.expand(parent), mustWork = FALSE)
+            base <- private$import_base()
+            base <- if (!is.null(base)) normalizePath(path.expand(base), mustWork = FALSE)
+            if (is.null(parent) || !(identical(parent, base) || parent %in% private$picked))
+                stop("[", site, "] choose the project's folder with its Choose button", call. = FALSE)
+            path <- file.path(parent, name)
+            default <- identical(parent, normalizePath(.default_projects_dir(), mustWork = FALSE))
+            if (default && !dir.exists(parent)) {
+                if (.cloud_synced(path))
+                    stop("[", site, "] ", path, " is in a cloud-synced folder; choose a local one",
+                        call. = FALSE)
+                return(path)
+            }
+            .import_project_check(path, site, empty = TRUE)
+        },
+
+        # What an import into `project` that did not end (R stopped during it)
+        # left: removed when its record says it was running and it can be
+        # removed (.import_removable())
+        remove_unfinished_import = function(project) {
+            if (!is.character(project) || length(project) != 1L || is.na(project) ||
+                    !nzchar(project)) return(invisible())
+            path <- normalizePath(path.expand(trimws(project)), mustWork = FALSE)
+            if (!dir.exists(path) || !is.null(private$import_job)) return(invisible())
+            rec <- .import_record_read(path)
+            if (is.null(rec) || !identical(rec$state, "running")) return(invisible())
+            if (!isTRUE(.import_removable(path)$ok)) return(invisible())
+            n <- .import_remove(path, "LensViewer")
+            message("[LensViewer] removed ", n, " file(s) an unfinished import left in ", path)
+            invisible()
+        },
+
+        # Remove the import recorded in project `path` (.import_remove()); the
+        # snapshot shown is closed first when it is the project's
+        remove_import_in = function(path, site) {
+            src <- .project_source(path, site)
+            if (!is.null(private$import_job))
+                stop("[", site, "] an import is running; wait for it or cancel it", call. = FALSE)
+            if (!is.null(private$project) &&
+                    identical(normalizePath(private$project@path), src@path)) {
+                private$load_empty(src)
+            }
+            n <- .import_remove(src@path, site)
+            private$add_log("remove_import", list(path = src@path, files = n))
+            message("[LensViewer] removed the import in ", src@path, " (", n, " files)")
+            invisible(n)
+        },
+
+        # Start an import job; `done(r)` gets start_job()'s end, with `code`.
+        # `analyze`: opening the imported snapshot starts Preprocessing.
+        # `form`: the form detected for `dir`, for the checklist of steps
+        # (detected here when NULL).
+        start_import = function(spec, dir, args, project, snapshot, description, ref = NULL,
+                                done = NULL, analyze = FALSE, site, form = NULL) {
+            if (!is.null(private$import_job))
+                stop("[", site, "] an import is running; wait for it or cancel it", call. = FALSE)
+            args <- .import_args_check(spec, args, site, dir)
+            private$remove_unfinished_import(project)
+            project <- .import_project_check(project, site)
+            .import_snapshot_check(snapshot, site)
+            if (!is.null(description) && (!is.character(description) || length(description) != 1L))
+                stop("[", site, "] `description` must be one string", call. = FALSE)
+            before <- .import_project_state(project)
+            code <- .import_code(spec, dir, args, project, snapshot, description)
+            full <- c(stats::setNames(list(dir), spec$dir_arg), args)
+            steps <- tryCatch(spec$steps(form %||% .import_detect(spec$platform, dir, NULL, site),
+                args), error = function(e) list())
+            .import_record_start(project, before, spec$platform, dir, snapshot)
+            id <- tryCatch(private$start_job(paste("import", basename(dir)), .jw_import, list(
+                fun = spec$fun, args = full, project = project, snapshot = snapshot,
+                description = description, threads = .lens_pref("threads"),
+                method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
+                steps = steps, platform = spec$platform, reader = spec$reader,
+                extra = .import_extra(spec, dir),
+                reader_args = c(spec$dir_arg, spec$reader_args)),
+                ref = ref, progress = TRUE, own = TRUE, on_end = function(r) {
+                    private$import_job <- NULL
+                    if (r$state == "done") {
+                        .import_record_done(project)
+                        if (isTRUE(analyze)) private$analyze_next <- r$result
+                        .add_recent(r$result$path)
+                        private$add_log("import", list(dir = dir, path = r$result$path))
+                        message("[LensViewer] imported ", dir, " into ", r$result$path)
+                    } else .import_cleanup(project, before)
+                    r$code <- code
+                    if (!is.null(done)) done(r)
+                }), error = function(e) {
+                    .import_cleanup(project, before)
+                    stop(e)
+                })
+            private$import_job <- id
+            id
+        },
+
+        # `own`: `fun(...)` in a daemon of its own, started for the job and
+        # stopped when it ends, with no object; not cancelled when the object
+        # shown changes (an import, adr/0035)
         start_job = function(label, fun, args = list(), apply = identity, ref = NULL,
-                             on_end = NULL, progress = FALSE) {
-            private$need_object("LensViewer")
-            if (is.null(private$project))
-                stop("[LensViewer] jobs need an object shown from a snapshot", call. = FALSE)
-            if (is.null(private$job_profile))
-                private$job_profile <- .job_daemon(paste0("giottolens-", self$port, "-", .rand_id(6L)))
+                             on_end = NULL, progress = FALSE, own = FALSE) {
+            halted <- FALSE
+            if (!own) {
+                private$need_object("LensViewer")
+                if (is.null(private$project))
+                    stop("[LensViewer] jobs need an object shown from a snapshot", call. = FALSE)
+                if (!is.null(private$job_profile) && .job_daemon_lost(private$job_profile))
+                    private$lose_worker()
+                # Two exits in a row stop jobs until restart_worker(): a job that
+                # kills the worker, asked again, would otherwise load the object
+                # and die each time
+                halted <- private$worker_lost >= 2L
+                if (is.null(private$job_profile) && !halted) {
+                    dir.create(file.path(private$session, "jobs"), showWarnings = FALSE)
+                    private$job_profile <- .job_daemon(paste0("giottolens-", self$port, "-", .rand_id(6L)),
+                        log = private$worker_log())
+                }
+            }
             id <- private$job_seq <- private$job_seq + 1L
             job <- new.env(parent = emptyenv())
             job$id <- id
             job$label <- label
             job$ref <- ref
-            job$load <- private$load_seq
+            job$own <- own
+            job$load <- if (!own) private$load_seq
             job$started <- Sys.time()
             job$cancelled <- FALSE
             job$file <- if (isTRUE(progress)) {
                 dir.create(file.path(private$session, "jobs"), showWarnings = FALSE)
                 file.path(private$session, "jobs", paste0(id, ".progress"))
             }
-            # .args, not `...`: kept out of the daemon's global environment,
-            # which keeps the object between jobs
-            job$m <- mirai::mirai(.jw_run(fun, args, path, name, progress), .args = list(
-                fun = .job_fun(fun), args = args, path = private$project@path,
-                name = private$snapshot_name(), progress = job$file), .compute = private$job_profile)
-            private$running_jobs[[as.character(id)]] <- job
-            private$job_message(job, "running")
-            if (!is.null(job$file)) private$poll_progress(job)
-            end <- function(state, result = NULL, msg = NULL) {
+            # The worker it runs in: the viewer's, or (`own`) one started for
+            # it and stopped when it ends, with a log of its own. What a lost
+            # or restarted worker ends is the jobs in it (in_worker()).
+            if (own) {
+                dir.create(file.path(private$session, "jobs"), showWarnings = FALSE)
+                job$log <- file.path(private$session, "jobs", paste0(id, ".log"))
+                job$profile <- .job_daemon(paste0("giottolens-", self$port, "-job", id, "-",
+                    .rand_id(6L)), log = job$log)
+            } else job$profile <- private$job_profile
+            # Once: a lost worker ends its jobs before their promises settle.
+            # A job the viewer's worker ended shows it is alive.
+            job$end <- end <- function(state, result = NULL, msg = NULL) {
+                if (isTRUE(job$over)) return()
+                job$over <- TRUE
+                if (!isTRUE(job$lost) && state != "cancelled" &&
+                    identical(job$profile, private$job_profile)) private$worker_lost <- 0L
                 private$running_jobs[[as.character(id)]] <- NULL
-                if (!is.null(job$file)) unlink(paste0(job$file, c("", ".tmp")))
+                if (!is.null(job$file)) unlink(paste0(job$file, c("", ".tmp", ".steps", ".steps.tmp")))
+                if (own) .job_stop_daemon(job$profile)
                 private$job_message(job, state, msg)
                 if (!is.null(on_end)) on_end(list(state = state, result = result, message = msg))
             }
+            private$running_jobs[[as.character(id)]] <- job
+            private$job_message(job, "running")
+            if (halted) {
+                job$lost <- TRUE
+                later::later(function() end("error", msg = paste0("the R worker exited twice in a row, ",
+                    "so jobs wait for viewer$restart_worker(). What it printed is in ",
+                    private$worker_log())))
+                return(id)
+            }
+            # .args, not `...`: kept out of the daemon's global environment,
+            # which keeps the object between jobs
+            job$m <- if (own) {
+                mirai::mirai(.jw_call(fun, args, progress), .args = list(fun = .job_fun(fun),
+                    args = args, progress = job$file), .compute = job$profile)
+            } else {
+                mirai::mirai(.jw_run(fun, args, path, name, progress), .args = list(
+                    fun = .job_fun(fun), args = args, path = private$project@path,
+                    name = private$snapshot_name(), progress = job$file), .compute = private$job_profile)
+            }
+            if (!is.null(job$file)) private$poll_progress(job)
+            if (!own) private$watch_worker()
+            # A job the page started reports to the page when it ends too
+            where <- if (!is.null(private$notice)) label
             promises::then(job$m,
-                onFulfilled = function(value) {
-                    if (!identical(private$load_seq, job$load))
-                        return(end("cancelled", msg = "the object shown changed"))
-                    res <- tryCatch(list(ok = apply(value)), error = function(e) e)
-                    if (inherits(res, "error")) end("error", msg = conditionMessage(res))
-                    else end("done", result = res$ok)
-                },
+                onFulfilled = function(value) private$for_page(where, {
+                    if (!is.null(job$load) && !identical(private$load_seq, job$load))
+                        end("cancelled", msg = "the object shown changed")
+                    else {
+                        res <- tryCatch(list(ok = apply(value)), error = function(e) e)
+                        if (inherits(res, "error")) end("error", msg = conditionMessage(res))
+                        else end("done", result = res$ok)
+                    }
+                }),
                 # A cancel rejects too ("Operation canceled"): told apart by
                 # the job's own flag
-                onRejected = function(e) {
+                onRejected = function(e) private$for_page(where, {
+                    # A job running when its worker exits: "Connection reset"
+                    lost <- .job_daemon_lost(job$profile) ||
+                        grepl("Connection reset", conditionMessage(e), fixed = TRUE)
                     if (job$cancelled) end("cancelled", msg = job$why)
+                    else if (lost && own) end("error",
+                        msg = paste0("its R worker exited; what it printed is in ", job$log))
+                    # The viewer's: its jobs fail and the next starts another.
+                    # One a lost worker already ended is not counted again.
+                    else if (lost && !isTRUE(job$over) && identical(job$profile, private$job_profile))
+                        private$lose_worker()
                     else end("error", msg = .job_error_text(e))
-                })
+                }))
             id
         },
         # start_job() and wait for it, pumping the event loop: its result, or
@@ -3025,19 +3735,58 @@ LensViewer <- R6::R6Class("LensViewer",
             later::later(function() {
                 if (is.null(private$running_jobs[[as.character(job$id)]])) return()
                 p <- .read_progress(job$file)
-                if (!is.null(p) && !identical(p, job$progress)) {
-                    job$progress <- p
+                s <- .read_steps(paste0(job$file, ".steps"))
+                if ((!is.null(p) && !identical(p, job$progress)) ||
+                        (!is.null(s) && !identical(s, job$steps))) {
+                    if (!is.null(p)) job$progress <- p
+                    if (!is.null(s)) job$steps <- s
                     private$job_message(job, "running")
                 }
                 private$poll_progress(job)
             }, 0.25)
         },
+        # While jobs run, every 2 s: whether the daemon is still there
+        watch_worker = function() {
+            if (private$watching) return()
+            private$watching <- TRUE
+            later::later(function() {
+                private$watching <- FALSE
+                if (!length(private$in_worker()) || is.null(private$job_profile)) return()
+                if (.job_daemon_lost(private$job_profile)) private$lose_worker()
+                else private$watch_worker()
+            }, 2)
+        },
+        # The daemon exited: its jobs fail, and the next job starts another
+        # unless the one before exited too
+        lose_worker = function() {
+            private$worker_lost <- private$worker_lost + 1L
+            why <- paste0("the R worker exited",
+                if (private$worker_lost >= 2L) " again, so jobs wait for viewer$restart_worker()"
+                else "; the next job starts another",
+                ". What it printed is in ", private$worker_log())
+            jobs <- private$in_worker()
+            .job_stop_daemon(private$job_profile)
+            private$job_profile <- NULL
+            for (job in jobs) {
+                job$lost <- TRUE
+                job$end("error", msg = why)
+            }
+            if (private$worker_lost >= 2L) private$worker_message()
+        },
+        # Whether jobs are stopped, for the page's restart button
+        worker_json = function() .encode_ws_message("worker",
+            list(stopped = private$worker_lost >= 2L, log = private$worker_log())),
+        worker_message = function() if (self$connected()) private$broadcast(private$worker_json()),
+        worker_log = function() file.path(private$session, "jobs", "worker.log"),
+        # The running jobs in the viewer's worker
+        in_worker = function() Filter(function(j) identical(j$profile, private$job_profile),
+            private$running_jobs),
         cancel = function(id, why = "cancelled") {
             job <- private$running_jobs[[as.character(id)]]
             if (is.null(job) || job$cancelled) return(FALSE)
             job$cancelled <- TRUE
             job$why <- why
-            isTRUE(mirai::stop_mirai(job$m))
+            !is.null(job$m) && isTRUE(mirai::stop_mirai(job$m))
         },
         job_message = function(job, state, msg = NULL) {
             if (self$connected()) private$broadcast(private$job_json(job, state, msg))
@@ -3047,13 +3796,16 @@ LensViewer <- R6::R6Class("LensViewer",
         job_json = function(job, state, msg = NULL) {
             .encode_ws_message("job", Filter(Negate(is.null), list(id = job$id, label = job$label,
                 ref = job$ref, state = state, message = msg, progress = job$progress,
-                started = as.numeric(job$started))))
+                steps = job$steps$steps, log = job$steps$log,
+                started = as.numeric(job$started), now = as.numeric(Sys.time()))))
         },
         stop_jobs = function() {
             for (id in names(private$running_jobs)) private$cancel(id, "the viewer was closed")
+            for (job in private$running_jobs) .job_stop_daemon(job$profile)
             .job_stop_daemon(private$job_profile)
             private$job_profile <- NULL
             private$running_jobs <- list()
+            private$import_job <- NULL
         },
 
         snapshot_name = function() {
@@ -3114,6 +3866,8 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(self$registration)) parts <- c(parts, "image registration")
             if (!is.null(private$lens_analysis) && private$lens_analysis$has_work())
                 parts <- c(parts, "an analysis")
+            if (!is.null(private$lens_workflow) && private$lens_workflow$has_work())
+                parts <- c(parts, "a workflow")
             if (length(parts)) paste(parts, collapse = ", ")
         },
 
@@ -3405,14 +4159,17 @@ LensViewer <- R6::R6Class("LensViewer",
                     # about that object would land on this one
                     if (parsed$type %in% .lens_object_types && !priv$conn_current(ws))
                         return(invisible())
-                    switch(parsed$type,
+                    # Reinstalling is done in R: this one stays in the console
+                    if (parsed$type == "ready" && !identical(as.integer(dat$protocol), .lens_protocol))
+                        warning("[LensViewer] the viewer bundle speaks protocol ",
+                            .console_text(dat$protocol %||% "?"), ", this package ", .lens_protocol,
+                            "; reinstall GiottoLens or rebuild inst/viewer", call. = FALSE)
+                    where <- if (parsed$type == "ask" && is.character(dat$op) && length(dat$op) == 1L)
+                        dat$op else parsed$type
+                    priv$for_page(where, switch(parsed$type,
                         # The tab has registered its handlers: send what it
                         # needs, so a reload or new tab matches the others
                         ready = {
-                            if (!identical(as.integer(dat$protocol), .lens_protocol))
-                                warning("[LensViewer] the viewer bundle speaks protocol ",
-                                    .console_text(dat$protocol %||% "?"), ", this package ", .lens_protocol,
-                                    "; reinstall GiottoLens or rebuild inst/viewer", call. = FALSE)
                             # The page loaded before the last set_object(): it
                             # reloads first. A page that does not say which
                             # load it has (an older bundle) is taken as current.
@@ -3445,8 +4202,12 @@ LensViewer <- R6::R6Class("LensViewer",
                                 ws$send(.encode_ws_message("push_panel", c(p, list(restore = TRUE))))
                             # Jobs already running: a reload or a new tab lists them too
                             for (j in priv$running_jobs) ws$send(priv$job_json(j, "running"))
+                            if (priv$worker_lost >= 2L) ws$send(priv$worker_json())
                             ws$send(.encode_ws_message("selections", priv$saved_msg()))
+                            ws$send(.encode_ws_message("log_entries", list(entries = priv$log_entries)))
                             if (!is.null(priv$lens_analysis)) priv$lens_analysis$on_ready(ws)
+                            if (!is.null(priv$lens_workflow))
+                                ws$send(.encode_ws_message("workflow_state", priv$lens_workflow$state()))
                             if (length(priv$waiting))
                                 ws$send(.encode_ws_message("claim_request",
                                     list(waiting = length(priv$waiting))))
@@ -3464,20 +4225,30 @@ LensViewer <- R6::R6Class("LensViewer",
                         analysis_region = , analysis_run = , analysis_add = , analysis_remove = ,
                         analysis_history = , analysis_feature = , analysis_open =
                             priv$analysis_message(ws, parsed$type, dat),
+                        workflow_open = , workflow_add = , workflow_move = , workflow_remove = , workflow_set = ,
+                        workflow_op_add = , workflow_op_move = , workflow_op_remove = ,
+                        workflow_op_set = , workflow_node_add = , workflow_node_set = ,
+                        workflow_node_rename = , workflow_node_remove = , workflow_connect = ,
+                        workflow_disconnect = , workflow_override = , workflow_run = , workflow_cancel = ,
+                        workflow_detach = , workflow_attach = , workflow_copy = , workflow_paste = ,
+                        workflow_view_add = , workflow_view_remove = , workflow_view_set = ,
+                        workflow_view_connect = , workflow_view_disconnect = ,
+                        workflow_groups = ,
+                        workflow_pick =
+                            priv$workflow_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
-                        # The Preferences dialog (the tools bar's gear)
+                        # The Preferences dialog (the tools bar's gear); a
+                        # refused change puts the dialog back
                         preferences_set = tryCatch(.lens_pref_from_viewer(dat),
                             error = function(e) {
-                                priv$add_log("error", list(where = "preferences",
-                                    message = conditionMessage(e)))
-                                warning("[LensViewer] ", .console_text(conditionMessage(e)),
-                                    call. = FALSE)
                                 .lens_pref_broadcast()
+                                stop(e)
                             }),
                         # The images panel's "add image" button
                         choose_image = {
                             type <- if (is.character(dat$type) && length(dat$type) == 1L) dat$type else "if"
-                            later::later(function() priv$choose_image(ws, type))
+                            later::later(function()
+                                priv$for_page("choose_image", priv$choose_image(ws, type)))
                         },
                         config = if (is.character(dat$json) && length(dat$json) == 1L)
                             priv$config_json <- dat$json,
@@ -3501,17 +4272,12 @@ LensViewer <- R6::R6Class("LensViewer",
                             pub$close()
                         }),
                         # "treat as" menu in the viewer
-                        set_column_type = tryCatch({
+                        set_column_type = {
                             pub$set_column_type(as.character(dat$column %||% ""),
                                 as.character(dat$type %||% ""))
                             priv$add_log("set_column_type",
                                 paste0(dat$column, " = ", dat$type))
-                        }, error = function(e) {
-                            priv$add_log("error", list(where = "set_column_type",
-                                message = conditionMessage(e)))
-                            warning("[LensViewer] ", .console_text(conditionMessage(e)),
-                                call. = FALSE)
-                        }),
+                        },
                         {
                             # A selection the page made before it had R's
                             # latest rules: dropped, or it would undo them. The
@@ -3520,8 +4286,7 @@ LensViewer <- R6::R6Class("LensViewer",
                                     dat$r_seq < priv$rule_seq)
                                 return(invisible())
                             tryCatch(.handle_ws_message(pub, parsed, priv$cell_ids),
-                                error = function(e) warning("[LensViewer] message error: ",
-                                    .console_text(conditionMessage(e)), call. = FALSE))
+                                error = function(e) priv$report("error", conditionMessage(e)))
                             if (parsed$type == "registration_update")
                                 priv$registration_msg <- dat
                             if (parsed$type == "cell_selection") {
@@ -3534,7 +4299,7 @@ LensViewer <- R6::R6Class("LensViewer",
                             cb <- priv$cbs[[parsed$type]]
                             if (!is.null(cb)) later::later(function() cb(dat))
                         }
-                    )
+                    ))
                 },
                 close = function(ws) {
                     if (priv$is_pending(ws)) priv$pending <- NULL
@@ -3632,11 +4397,11 @@ print.lens_description <- function(x, ...) {
 # and scatter-2, ... for charts added in the viewer) are the viewer's, so
 # push_panel() cannot take them. Keep in step with TYPES in panels/dock.ts.
 # The modules (panels/modules.ts MODULES)
-.lens_modules <- "registration"
+.lens_modules <- c("registration", "workflow")
 
 .lens_builtin_panels <- c("spatial", "tools", "scatter", "histogram", "density", "table", "cells",
     "transcripts", "selection", "data", "analysis", "images", "register", "annotations",
-    "layers")
+    "layers", "workflow", "library")
 
 .check_panel_id <- function(id, arg = "id", builtin_ok = FALSE) {
     if (!is.character(id) || length(id) != 1L || !grepl("^[A-Za-z0-9_.-]{1,64}$", id))

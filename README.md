@@ -48,6 +48,12 @@ viewer$set_object(g)                # another object; refuses to drop work not s
 g <- viewer$gobject()               # the object shown, loaded from its snapshot
 viewer$checkout("clustered")        # another snapshot of the project
 viewer$open_project("~/proj")       # the project's start page; name = "clustered" opens one
+
+# A new project from a Xenium output folder or a MERSCOPE region folder (also the start
+# page's "Start a new project…" then "Add dataset…")
+form <- viewer$detect_dataset("~/data/xenium/outs")   # what Giotto's reader finds; nothing written
+viewer$import_dataset("~/data/xenium/outs", project = "~/projects/breast", qv_threshold = 30,
+    analyze = TRUE)                                   # analyze: start Preprocessing once it opens
 viewer$object_info()                # the snapshot shown: owner, description, labels, what it holds
 
 # Read what the user did
@@ -128,6 +134,7 @@ viewer without seeing the screen.
 viewer$describe(by = "leiden_clus")   # what is on screen and what is selected, as text
 viewer$log()                          # what the user did, and any browser errors
 viewer$jobs()                         # work running in the background; cancel_job(id) stops one
+viewer$restart_worker()               # after the background worker exited twice in a row
 viewer$allow(4089)                    # give the viewer to the waiting window that shows this code
 viewer$allow()                        # none waiting: the next window to open the URL gets it
 
@@ -186,6 +193,10 @@ counts; × drops one, and the bar's rules button hides them.
   differential expression, and clicking a gene in the volcano plot colors the cells by it.
 - **Annotations and measuring:** annotations drawn as polygons, rectangles or freehand,
   named and sent to R, each able to select the cells inside it; ruler, and a transcript lasso that counts genes in a region.
+- **Import:** "Start a new project…" on the start page makes a project in a new or empty
+  folder; its "Add dataset…" fills a form from Giotto's reader for a Xenium output folder or
+  a MERSCOPE region folder; edit any field and import it, as a job with a checklist of its
+  steps, then open it.
 - **Layout:** the spatial view, the charts and the controls are panels. Drag a tab to move
   or split one, × closes it, and `+` adds one, including a closed spatial view. The tools bar
   at the left edge holds the project dialog, the panels toggle and the selection's actions.

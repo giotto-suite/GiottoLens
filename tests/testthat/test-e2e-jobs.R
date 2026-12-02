@@ -30,3 +30,32 @@ test_that("the jobs button lists running jobs, cancels one, and keeps the finish
     expect_length(v$jobs()$id, 0L)
     expect_no_browser_errors(br)
 })
+
+test_that("jobs stopped by a worker that exited twice: the jobs button restarts it", {
+    fx <- lens_bins_fixture()
+    v  <- launch_lens(fx$g, spat_unit = "bin", feat_type = NULL, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE)
+    expect_true(browser_wait(br, "window.__giottolens?.state.cells?.n === 900"))
+    expect_true(pump_until(function() v$connected()))
+    priv <- lens_priv(v)
+    btn <- "document.querySelector('[data-panel=tools] [data-act=jobs]')"
+    badge <- sprintf("%s.querySelector('.jobs-badge').textContent", btn)
+
+    die <- function(g) tools::pskill(Sys.getpid(), tools::SIGKILL)
+    expect_error(priv$run_job("t", "die", die), "the next job starts another")
+    expect_identical(br$js(badge), "")
+    expect_error(priv$run_job("t", "die", die), "exited again")
+    expect_true(browser_wait(br, sprintf("%s === '!'", badge)))
+    br$js(sprintf("%s.click()", btn))
+    expect_true(browser_wait(br, "!!document.querySelector('.jobs-popover .jobs-restart')"))
+    expect_match(br$js("document.querySelector('.jobs-popover .jobs-log').textContent"), "worker\\.log$")
+
+    br$js("document.querySelector('.jobs-popover .jobs-restart').click()")
+    expect_true(pump_until(function() priv$worker_lost == 0L))
+    expect_true(browser_wait(br, "!document.querySelector('.jobs-popover .jobs-stopped')"))
+    expect_identical(br$js(badge), "")
+    expect_identical(priv$run_job("t", "one", function(g) 1), 1)
+    expect_no_browser_errors(br)
+})

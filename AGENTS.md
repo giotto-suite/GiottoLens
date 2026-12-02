@@ -37,8 +37,13 @@ R/
   export.R     export_manifest(): manifest.json + cells.parquet from tile stores or spatial locations
   marks.R      cell marks for cells without polygons: user mark, bin grid fit, neighbour spacing
   projects.R   opening projects: path check, snapshot list, default keys, recent projects,
-               the IDE folder dialog (adr/0019); what a snapshot is and holds from its
-               sidecars (.object_info())
+               folder and file dialogs: RStudio's, else the OS's (.browse(); option
+               GiottoLens.dialog in tests) (adr/0019, adr/0035); what a snapshot is and
+               holds from its sidecars (.object_info())
+  import.R     adding a dataset to a project (adr/0035): platforms (Xenium, MERSCOPE), the
+               form from Giotto's reader (.import_detect()), its values to reader arguments
+               (.import_form_args()), project checks, the R code, the job (.jw_import());
+               the sample's name from the run's files (.import_sample(), adr/0036)
   metadata.R   prep_meta(), .write_metadata()
   bundle.R     saves (adr/0026): the working bundle's layout, listing saves (.lens_saves()),
                finding one by name (.find_save()), copying one (.copy_bundle())
@@ -79,8 +84,12 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
+              import.ts + import-model.ts (the start page's import form), create.ts +
+              create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
+              and their icons),
               jobs.ts (the tools bar's jobs button and popover; the page's list of jobs),
               info.ts (the tools bar's info button: the snapshot shown, from its sidecars),
+              log.ts (the log: the status line's notice, the bottom bar's log button and drawer),
               preferences.ts (the tools bar's Preferences dialog)
   panels/     dock.ts (dockview: view types, placement, layout), tray.ts (the controls' tray:
               CONTROLS, rail, sections), tools.ts (the tools rail), selection.ts (the selection
@@ -201,7 +210,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Untiled geometry stores are one tile (`.store_tiles()`); `.check_tile_store()` caps them
   (`.lens_untiled_max`, measured; update the comment when re-measuring).
 - `set_object()` refuses to drop work not saved (`unsaved_work()`: `lens_work()` — rules,
-  annotations, saved selections, pushed panels, added images, registration, an analysis; settings alone
+  annotations, saved selections, pushed panels, added images, registration, an analysis, a workflow; settings alone
   are not counted — when `work_sig()` differs from the last save or opening) without
   `discard = TRUE`, and checks before changing anything. A switch from the page goes through
   the same argument after the page's own confirmation (`open`, `open_save` asks, code
@@ -235,6 +244,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   the work was last written (`written_at`), not the beat.
 - Bundles are JSON and parquet; never `saveRDS()`/`qs2` into one. Read a bundle's files only
   through `.bundle_file()` (a regular file inside it, no link): copies land in the project.
+- A workflow is in `state.json` as `$snapshot()` (steps, values, nodes, wires, views, and each
+  step's last result by key) with its result tables in `workflow/<key hash>-<table>.parquet`,
+  written once. `$restore()` checks every value as `set()` does (values become the code
+  steps run) and never sets up the worker; the objects steps made are not saved, so a step
+  that needs one reruns the steps above it.
 
 ### Cells and selection (adr/0001, adr/0002, adr/0010)
 
@@ -325,6 +339,24 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - A button released outside the page (outside an IDE viewer pane) never reaches it;
   `ui/release.js` sends the missed `pointerup`/`mouseup`. Tools listen for `mouseup` on `window`.
 
+### Imports (adr/0035)
+
+- The form comes from Giotto's reader (`importXenium(dir)`: `@paths`, `@micron`,
+  `create_gobject` formals); GiottoLens finds no files of its own beyond the focus image
+  names and aligned images. A field's `default` is the reader's; `.import_form_args()` passes
+  only arguments that differ, keeping the keywords the reader resolves (`"cell"`,
+  `"nucleus"`, `"focus"`). A new platform is an entry in `.import_platforms()` with its
+  `form` and `args`; the page draws any form.
+- Import is the one page action that creates a project: new or empty folder, parent there,
+  not cloud-synced (`.import_project_check()`). It runs as a job with `own = TRUE`: a daemon
+  of its own, no object, stopped when it ends, not cancelled by `load()`. One import at a
+  time (`private$import_job`). A failed or cancelled import removes what it wrote
+  (`.import_cleanup()`). The page opens the result with `open`; with `analyze`,
+  `private$analyze_next` makes `open_snapshot()` of that snapshot start Preprocessing.
+- An import records its platform on the snapshot it saves (`extra$platform`, `.jw_import()`).
+  `.snapshot_platform()` reads it from a snapshot or the nearest snapshot it was made from;
+  nothing else sets or guesses a platform.
+
 ### Jobs (adr/0025)
 
 - Work R does for the page that takes more than a moment runs as a job: private
@@ -339,12 +371,23 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - A job writes to the project's vault (the daemon's artifact dump); never a temp source.
 - Cancelling interrupts (`stop_mirai()`, dispatcher on); a cancel rejects the job's promise
   like an error, so it is told apart by the job's own flag.
+- A daemon that exits is noticed while jobs run and before each starts (`.job_daemon_lost()`):
+  its jobs end with an error and the next job starts another. A second exit before a job
+  ends stops jobs (`worker_lost`) until `restart_worker()`; R tells the page with a `worker`
+  message, and the jobs popover's Restart worker sends the `restart_worker` ask. Never
+  restart one on a timer: the page asks again for items it lacks. All of this is for the
+  jobs in the viewer's worker (`in_worker()`, by `job$profile`, the worker a job runs in):
+  a job given a worker of its own (`own`, an import) is left to it, has its own log
+  (`jobs/<id>.log`), and ends alone when that worker exits.
 
 ### Analysis (adr/0021, adr/0022)
 
 - `viewer$analysis()` makes the `LensAnalysis` of the object shown (`private$lens_analysis`),
   or the page does with `analysis_open` when the Analysis panel opens. Nothing runs until a
-  step is run or a parameter set (`started`). `clear_object()` closes it; `lens_work()` counts
+  step is run, a parameter set or a region button pressed (`started`, sent in
+  `analysis_status`; the Preprocessing tab shows a Run button until then). `announce(open =
+  TRUE)` opens the panel on pages showing the current load (`host$current_tabs()`); with none
+  (a page still reloading after a load), on the next `ready` (`open_on_ready`). `clear_object()` closes it; `lens_work()` counts
   it once a step has run.
 - Steps run as jobs: `.AnalysisWorker` gives the poll loop (`tick()`) `call()`/`read()` over
   `start_job()`. Daemon-side functions (`.aw_*`) take the held object first and keep the
@@ -374,6 +417,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   the value from the nearest step above. Result names of the Preprocessing steps come from
   `.lens_names()` (`.pre_names()`); the viewer gets the cluster and cell type column names
   in `analysis_markers` (`columns`).
+- Defaults that depend on the data come from `.data_defaults(platform, n_feats)`, applied
+  by `default_values()` over the catalog's fixed defaults: the QC filter's min counts per
+  cell by platform (host's `platform`, from `.snapshot_platform()`), and PCA features and
+  HVF method by the number of features. The schema's `default` of a parameter is the same.
 
 ### Preferences
 
@@ -388,6 +435,14 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   in `main.js`). The background applies only when set. The config's `theme` is `null` while
   it follows the `theme` preference, and set only by `set_theme()`: a saved value would
   otherwise win over the preference on every reload.
+- Page colours are tokens in `index.html`, named for what they mean (`--err-text`, `--wire`,
+  `--sel`), never a literal in a rule. A theme is a `data-theme` block setting only the tokens
+  it changes; `THEMES` in `ui/theme.ts` and `.lens_themes` in R list them. A bright theme
+  also gets `data-tone="light"` and builds on the light theme's tokens. The spatial view
+  and scatter are dark in every theme (a bright theme gives them the default dark tokens);
+  what is drawn on them reads `--canvas-*` through `canvasColor()`, and the background is
+  `--canvas-bg` unless the preference is set. Data colours (palettes, NA, image channels)
+  are not themed.
 
 ### Continuous color scales
 
@@ -404,7 +459,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 9)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 17)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -413,7 +468,15 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `answer()` / `ask()`). The start page's ops: `projects`, `browse`, `snapshots`, `open`
   (adr/0019), and `open_save` (adr/0026); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
-  (`.lens_object_ops`). The cell table's: `cell_ids` (also refused to a page on an
+  (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,
+  made a GiottoDisk project; not on the page since adr/0036). The import forms: `browse`
+  (purpose `dataset`, `file` or `folder`; the path picked joins private `picked`),
+  `import_name` (the sample's name and the default folder, adr/0036), `import_detect`,
+  `import_code`, `import_run` (answered when its job ends; adr/0035). Their paths are picked
+  or in the detected form (private `import_picked()`, `import_request()`); they import into a
+  project without snapshots (`project`), or into a new folder `new_project` (`name`, checked,
+  in `parent`, picked or the default folder; private `new_project_path()`). An import's `job` messages carry `steps` and `log` (`.lens_step_tracker()` in
+  jobs.R, the plan from `.import_<platform>_steps()`), and `now` (R's clock) for timers. The cell table's: `cell_ids` (also refused to a page on an
   earlier load). The saved selections' `selection` (save, remove, rename, restore; compare, answered
   when its job ends, has no page control at present) is too. An ask is never queued while disconnected.
 - A tab sends `ready` once its handlers are registered; R then sends the saved config
@@ -422,6 +485,15 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   older load to `reload`, and drops `.lens_object_types` messages from a tab that has not
   reloaded since the last `set_object()` (adr/0017).
 - Browser errors are forwarded as `client_error`, printed in the R console and kept in `log()`.
+- What the page asks R to do reports to the page, never the console (adr/0034): the WebSocket
+  handler runs each message in `for_page(where, ...)`, which logs the action's warnings,
+  messages and error as one entry (`error`, `warning` or `message`, with `items`). A job
+  started inside it reports to the page when it ends; work deferred with `later::later()`
+  needs its own `for_page()`. Raise plain conditions; a handler that goes on after an error
+  calls `report()`; a message for the R user about what the page did (the object or window
+  changed) is `.console_message()`, which stays in the console. Never add a `tryCatch()` that warns to the console. R sends every log entry
+  as `log_entry` and the log on `ready` (`log_entries`); `ui/log.ts` shows the newest notice
+  in place of the status line and the log in a drawer above the bottom bar.
 - Jobs: R broadcasts `job` `{id, label, ref, state, message?, progress?}` as each starts, reports
   progress and ends (`running`, `done`, `error`, `cancelled`), and sends the running ones to a
   tab on `ready`; the page cancels one with the `cancel_job` ask. The page keeps the running
@@ -564,7 +636,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - The selection bar (`ui/selbar.js`, static markup with ids in `index.html`, outside the
   dock) shows R's connection with the stop button (`close`; also on the start page,
   `initRStatus()`), the combine mode's symbol (`#sel-mode`), the page's selection count (a
-  fixed minimum width) and the status line.
+  fixed minimum width), the status line (or a notice in its place, `#notice`) and, at its
+  right end, the log button (`#btn-log`).
   Keep buttons out of it after the count, since they would move as the count changes. The
   actions on the selection (combine mode, invert, clear), its rules as cards and the saved
   selections are the selection panel's, a control in the tray (`panels/selection.ts`,
@@ -600,8 +673,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `set_layer()`, `set_mark()`, `set_outline()`, `set_annotation_style()`, `set_selection_color()`, `set_theme()`, `set_module()`, `set_image()`, `add_image()`,
 `register_image()`, `clear_registration()`,
 `registered_image()`, `add_registered_image()`, `show_genes()`, `push_metadata()`, `catalog()`, `pull()`,
-`push_panel()`, `remove_panel()`, `jobs()`, `cancel_job()`, `save()`, `saves()`, `open_save()`,
-`delete_save()`, `save_selection()`, `selections()`,
+`push_panel()`, `remove_panel()`, `jobs()`, `cancel_job()`, `restart_worker()`, `save()`, `saves()`, `open_save()`,
+`delete_save()`, `detect_dataset()`, `import_dataset()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,
 `analysis()`, `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
