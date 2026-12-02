@@ -1,5 +1,8 @@
 # GiottoLens (development version)
 
+* With `devtools::load_all()`, recent projects and preferences are read from and saved to
+  the user's data directory; the tests set files of their own only when they run.
+
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several
   at a time, merged or left out ("assign all" gives each its own). It writes the output names
