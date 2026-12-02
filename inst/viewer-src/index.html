@@ -541,7 +541,13 @@
     .wf-gfold svg { width: 12px; height: 12px; }
     .wf-gsum { font-size: 10px; color: var(--fg-2); margin: 4px 0 2px; }
     .wf-grouping { display: flex; align-items: center; gap: 4px; min-width: 0; }
-    .wf-grouping .wf-gsum, .wf-grouping .wf-gsumbox { margin: 0; flex: 1; min-width: 0; }
+    .wf-gopen { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; text-align: left;
+      cursor: pointer; }
+    .wf-gopen:hover { border-color: var(--accent); }
+    .wf-gopen svg { flex-shrink: 0; width: 12px; height: 12px; color: var(--fg-2); }
+    .wf-gopen .wf-gsum, .wf-gopen .wf-gsumbox { margin: 0; flex: 1; min-width: 0; }
+    .wf-gopen.wf-gproblem { border-color: var(--warn); }
+    .wf-gopen.wf-gproblem .wf-gsum { color: var(--warn-text); }
     .an-step .wf-gbody, .wf-step .wf-gbody { margin: 2px 0 6px; }
     .wf-gwarn { font-size: 10px; color: var(--err-text); margin-bottom: 2px; }
     .wf-gbody { margin: 4px 0; }

@@ -1794,7 +1794,8 @@
                         gi <- e$groups_in[[par$id]]
                         if (identical(par$type, "labels")) sc <- c(sc, list(
                             groups = lapply(gi$groups, function(x) list(group = x$group,
-                                feats = as.list(x$feats))), dups = gi$dups %||% list()))
+                                feats = as.list(x$feats))), dups = gi$dups %||% list(),
+                            problem = isTRUE(gi$problem)))
                         sc
                     }),
                     outputs = unname(outputs), tables = unname(tabs))
@@ -2515,6 +2516,9 @@
                         }
                         dups <- attr(val, "dups")
                         e$groups_in[[par$id]] <- list(groups = gin, dups = as.list(dups))
+                        # What keeps the step from running is its grouping
+                        if (length(dups) || !length(val))
+                            e$groups_in[[par$id]]$problem <- TRUE
                         if (length(dups)) {
                             why <- c(why, sprintf(paste("%s puts %s in more than one output; %s",
                                 "takes one output per group: turn overlap off or move %s"), what,

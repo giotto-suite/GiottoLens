@@ -447,9 +447,14 @@ test_that("Cell types groups its column's groups into named outputs; a groups no
     st <- ch$steps()
     expect_identical(st$status[st$id == "cell_types"], "blocked")
     expect_match(st$message[st$id == "cell_types"], "puts 2 in more than one output; Cell types")
+    # The page is told it is the grouping that keeps it from running
+    labels_par <- function() Find(function(q) identical(q$id, "labels"),
+        Find(function(x) identical(x$id, "cell_types"), ch$state()$steps)$params)
+    expect_true(labels_par()$problem)
     # Turned off, each keeps its first
     ch$set_overlap(lab, FALSE)
     expect_identical(ch$group_map(lab)$outputs, c("immune", "immune", ""))
+    expect_false(labels_par()$problem)
     ch$take_out(lab, "2", "immune")
     expect_identical(ch$group_map(lab)$outputs, c("immune", "", ""))
     ch$remove_output(lab, "B")
@@ -520,7 +525,8 @@ test_that("in the editor a groups node takes a result's groups by a wire; groups
     br$js(sprintf("document.querySelector('%s .wf-step[data-step=cell_types] .wf-hd').click()", sp))
     own <- sprintf("%s .wf-step[data-step=cell_types]", sp)
     expect_true(browser_wait(br, sprintf("document.querySelector('%s .wf-grouping .wf-gsum').textContent.startsWith('3 groups → 0 outputs')", own), 30))
-    br$js(sprintf("document.querySelector('%s .wf-grouping .wf-gfold').click()", own))
+    expect_false(br$js(sprintf("document.querySelector('%s .wf-gopen').classList.contains('wf-gproblem')", own)))
+    br$js(sprintf("document.querySelector('%s .wf-gopen').click()", own))
     expect_true(browser_wait(br, sprintf("document.querySelectorAll('%s .wf-gbody .wf-gin').length === 3", own), 30))
     br$js(sprintf("[...document.querySelectorAll('%s .wf-gbody .wf-gtools button')].find(b => b.textContent === 'assign all').click()", own))
     expect_true(pump_until(function() identical(ch$group_map("cell_types$labels")$outputs, c("1", "2", "3")), 30))

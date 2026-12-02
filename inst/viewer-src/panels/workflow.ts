@@ -427,17 +427,20 @@ function groupingControls(c: Step, block: HTMLElement): void {
       overlap: p.overlap as boolean, unassigned: p.unassigned as Grouping['unassigned'],
       dups: p.dups as string[] };
     const open = groupingsOpen.has(g.name);
-    const tog = el('button', 'an-btn wf-gfold') as HTMLButtonElement;
+    // A control like the step's menus, marked when it is what keeps the step
+    // from running
+    const tog = el('button', 'an-sel wf-gopen' + (p.problem ? ' wf-gproblem' : '')) as HTMLButtonElement;
     tog.type = 'button';
-    tog.title = open ? 'close' : 'open: put the groups into outputs, named';
-    tog.append(icon(open ? 'chevron-up' : 'chevron-down'));
+    tog.title = open ? 'close' : p.problem ? 'open to put the groups into outputs: this step waits for it'
+      : 'open: put the groups into outputs, named';
+    tog.append(groupsSummary(g), icon(open ? 'chevron-up' : 'chevron-down'));
     tog.addEventListener('click', e => {
       e.preventDefault();
       e.stopPropagation();
       if (open) groupingsOpen.delete(g.name); else groupingsOpen.add(g.name);
       refresh();
     });
-    ctl.replaceChildren(groupsSummary(g), tog);
+    ctl.replaceChildren(tog);
     if (!open || (p.wire && !p.wire.override)) continue;
     const line = row.nextElementSibling?.classList.contains('wf-wireline') ? row.nextElementSibling : row;
     line.after(groupsBody(g, refresh));
