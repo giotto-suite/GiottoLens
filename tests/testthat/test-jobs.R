@@ -181,3 +181,44 @@ test_that("a worker that exits twice in a row stops jobs until restart_worker()"
     expect_error(priv$run_job("t", "die", die), "the next job starts another")
     expect_identical(priv$run_job("t", "one", function(g) 1), 1)
 })
+
+test_that("a job the page started reports to the page when it ends; R's to the console", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    end <- NULL
+    expect_no_warning(priv$for_page("pull", priv$start_job("from page", function(g) 1,
+        apply = function(x) warning("[site] applied ", x), on_end = function(r) end <<- r)))
+    expect_no_warning(expect_true(pump_until(function() !is.null(end), timeout = 30)))
+    e <- utils::tail(priv$log_entries, 1L)[[1L]]
+    expect_identical(e$action, "warning")
+    expect_identical(e$detail$where, "from page")
+    expect_identical(e$detail$message, "applied 1")
+
+    end <- NULL
+    priv$start_job("from R", function(g) 1,
+        apply = function(x) warning("applied ", x), on_end = function(r) end <<- r)
+    expect_warning(pump_until(function() !is.null(end), timeout = 30), "applied 1")
+})
+
+test_that("a lost or restarted worker ends the jobs in it, not one in another worker", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    priv <- jv$priv
+    pid <- function() priv$run_job("t", "pid", function(g) Sys.getpid())
+    a <- pid()
+    # A job in a worker of its own (as an import's), standing in
+    other <- new.env(parent = emptyenv())
+    other$profile <- "elsewhere"
+    other$end <- function(...) stop("ended by the viewer's worker")
+    priv$running_jobs[["999"]] <- other
+    on.exit(priv$running_jobs[["999"]] <- NULL, add = TRUE, after = FALSE)
+    expect_length(priv$in_worker(), 0L)
+    tools::pskill(a, tools::SIGKILL)
+    expect_true(pump_until(function() .job_daemon_lost(priv$job_profile), timeout = 10))
+    expect_false(identical(pid(), a))
+    expect_identical(priv$running_jobs[["999"]], other)
+    jv$v$restart_worker()
+    expect_identical(priv$running_jobs[["999"]], other)
+    expect_null(other$cancelled)
+})

@@ -23,7 +23,7 @@
 import { dataRoot, setDataRoot } from './base.ts';
 
 // Bump when the message format changes; R warns on a mismatch
-export const PROTOCOL = 16;
+export const PROTOCOL = 17;
 
 let ws             = null;
 let reconnectTimer = null;
