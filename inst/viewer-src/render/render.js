@@ -5,7 +5,7 @@ import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 import { txDrawTiles, visibleTiles } from '../data/tiles.js';
-import { lodEnabled, lodTolerance, polygonsAt } from '../data/simplify.ts';
+import { lodEnabled, lodLevel, polygonsAt } from '../data/simplify.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark } from './marks.ts';
@@ -25,6 +25,8 @@ import { canvasColor } from '../ui/theme.ts';
 // re-triangulating every polygon and re-uploading every buffer. Build each
 // binary data object once per underlying array.
 const _memo = new WeakMap();
+// The outline level drawn last (data/simplify.ts lodLevel())
+let _lodTol = null;
 function once(key, make) {
   let v = _memo.get(key);
   if (!v) { v = make(); _memo.set(key, v); }
@@ -111,7 +113,7 @@ export function renderLayers(view) {
     const selColor  = [...s.selectionColor, 255];
     const lineKey   = lineColor.join(',') + ';' + selColor.join(',');
     // outlines simplified by zoom (data/simplify.ts)
-    const tol       = lodEnabled() ? lodTolerance(viewState.zoom) : 0;
+    const tol       = _lodTol = lodEnabled() ? lodLevel(viewState.zoom, _lodTol) : 0;
     if (view.el.polyDetail) view.el.polyDetail.textContent =
       loaded.length && tol > 0 ? `outlines ${tol} µm` : '';
 
@@ -141,6 +143,23 @@ export function renderLayers(view) {
         opacity: s.layers.poly.alpha,
         updateTriggers: { getColor: [sel.version, lineKey], getWidth: [sel.version, lineWidth] },
       }));
+    }
+
+    // Cells of the tiles in view still loading, as a dot or their mark
+    const tileDots = colors ? once(colors, () => new Map()) : null;
+    for (const t of tileDots ? tiles : []) {
+      const off = t.offset ?? 0, n = t.n ?? 0;
+      if (!n || state.cache.has(`polygons:${t.index}`)) continue;
+      let data = tileDots.get(t.index);
+      if (!data) {
+        data = { length: n, attributes: {
+          getPosition:  { value: state.cellPositions.subarray(off * 2, (off + n) * 2), size: 2 },
+          getFillColor: { value: colors.subarray(off * 4, (off + n) * 4), size: 4, normalized: true },
+        } };
+        tileDots.set(t.index, data);
+      }
+      layers.push(cellMarkLayer({ mark, zoom: viewState.zoom, data, id: `-${t.index}`,
+        opacity: s.layers.poly.alpha, onHover: onHoverCell(i => off + i) }));
     }
 
     // Cells drawn from the cell table, as a dot or their mark, where no

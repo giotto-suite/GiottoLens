@@ -45,21 +45,22 @@ interface CellLayerOptions {
   data: unknown;         // binary data: getPosition and getFillColor attributes
   opacity: number;
   onHover: (info: any) => void;
+  id?: string;           // appended to the layer id
 }
 
-export function cellMarkLayer({ mark, zoom, data, opacity, onHover }: CellLayerOptions) {
+export function cellMarkLayer({ mark, zoom, data, opacity, onHover, id = '' }: CellLayerOptions) {
   const common = { data: data as any, opacity, pickable: true, onHover };
   if (!showsShape(mark, zoom)) {
-    return new ScatterplotLayer({ id: 'cell-centroids', ...common,
+    return new ScatterplotLayer({ id: 'cell-centroids' + id, ...common,
       getRadius: DOT_PX, radiusUnits: 'pixels', radiusMinPixels: 1 });
   }
   const m = mark as Mark;
   if (m.shape === 'circle') {
-    return new ScatterplotLayer({ id: 'cell-circles', ...common,
+    return new ScatterplotLayer({ id: 'cell-circles' + id, ...common,
       getRadius: m.size / 2, radiusUnits: 'common', radiusMinPixels: DOT_PX });
   }
   const vertices = m.shape === 'square' ? SQUARE : HEX;
-  return new ColumnLayer({ id: m.shape === 'square' ? 'cell-squares' : 'cell-hexagons', ...common,
+  return new ColumnLayer({ id: (m.shape === 'square' ? 'cell-squares' : 'cell-hexagons') + id, ...common,
     vertices, diskResolution: vertices.length,
     radius: m.size / 2, radiusUnits: 'common', angle: m.angle,
     extruded: false, filled: true, stroked: false, material: false });

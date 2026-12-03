@@ -1,5 +1,10 @@
 # GiottoLens (development version)
 
+* Cell outlines load for half a view around the spatial view as well, nearest its center
+  first, and stay loaded after they leave it, up to 256 MB. Cells whose outlines are still
+  loading are drawn as dots, or their mark. An outline level stays drawn until the zoom is a
+  quarter of a zoom level past its range.
+
 * Cells with polygons are drawn as outlines at every zoom, without centroid dots. Outlines
   are simplified by zoom level, within one screen pixel, and drawn in full when zoomed in;
   the spatial view shows the level in use. A mark set with `set_mark()` takes their place

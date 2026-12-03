@@ -6,6 +6,7 @@ import { spatialView } from '../spatial/current.ts';
 import { store } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constants.js';
 import { drawnMark } from '../render/marks.ts';
+import { widen, nearestFirst, trimPolygons } from './poly-cache.ts';
 import { visibleTiles, loadTile, abortTiles, invalidateTx, txStride } from './tiles.js';
 import { requestRender } from '../render/schedule.js';
 import { updateScalebar, viewportSize } from '../ui/dom.js';
@@ -26,17 +27,21 @@ export function updateTiles(viewState) {
   const marked    = !!drawnMark(cellLayer, store.getState().cellMark);
   const wantPoly  = layers.poly.show && cellLayer?.geometry &&
     (!marked || viewState.zoom >= POLYGON_ZOOM_THRESHOLD - 0.5);
-  const polyTiles = wantPoly ? visibleTiles(viewState, cellLayer.tiles, size) : [];
+  // with a margin around the view, nearest the center first (data/poly-cache.ts)
+  const polyTiles = wantPoly ? nearestFirst(visibleTiles(viewState, cellLayer.tiles, widen(size)),
+    viewState.target) : [];
   const txTiles   = wantTx ? visibleTiles(viewState, txLayer.tiles, size) : [];
   const inScope   = new Set([
     ...polyTiles.map(t => `polygons:${t.index}`),
     ...txTiles.map(t => `transcripts:${t.index}`),
   ]);
 
+  // polygon tiles out of scope stay cached up to a size (data/poly-cache.ts)
   for (const key of state.cache.keys()) {
-    if (inScope.has(key)) continue;
+    if (inScope.has(key) || key.startsWith('polygons:')) continue;
     state.cache.delete(key);
   }
+  trimPolygons(state.cache, inScope);
 
   abortTiles(inScope);
 

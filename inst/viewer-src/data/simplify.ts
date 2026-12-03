@@ -1,12 +1,14 @@
 // Cell outlines simplified by zoom: each ring is reduced with Douglas–Peucker
 // at a tolerance in data units, chosen from the zoom so that it stays under
 // LOD_PX screen pixels. Levels are made per polygon tile when first drawn
-// and kept with the tile.
+// and kept with the tile. A level drawn stays while the zoom is within
+// LOD_HYSTERESIS zoom levels of where it applies.
 import type { FlatPolygons } from './wkb.ts';
 
 // Tolerances of the levels, coarsest first
 export const LOD_TOLERANCES = [4, 2, 1, 0.5, 0.25];
 export const LOD_PX = 1;
+export const LOD_HYSTERESIS = 0.25;
 // Vertices a ring keeps at least (its closing vertex not counted)
 const MIN_RING = 4;
 
@@ -23,6 +25,15 @@ export function lodTolerance(zoom: number): number {
   const scale = Math.pow(2, zoom);
   for (const t of LOD_TOLERANCES) if (t * scale <= LOD_PX) return t;
   return 0;
+}
+
+/** The tolerance at `zoom` when `prev` was drawn last: `prev` while it is the
+ *  level of a zoom within LOD_HYSTERESIS of `zoom`, else lodTolerance(zoom) */
+export function lodLevel(zoom: number, prev: number | null = null): number {
+  if (prev == null) return lodTolerance(zoom);
+  const finest = lodTolerance(zoom + LOD_HYSTERESIS), coarsest = lodTolerance(zoom - LOD_HYSTERESIS);
+  return prev >= finest && prev <= coarsest && (prev === 0 || LOD_TOLERANCES.includes(prev))
+    ? prev : lodTolerance(zoom);
 }
 
 // Squared distance from (px, py) to the segment (ax, ay)–(bx, by)

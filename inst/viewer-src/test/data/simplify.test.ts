@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { simplifyPolygons, simplifyRing, lodTolerance, polygonsAt, LOD_TOLERANCES } from '../../data/simplify.ts';
+import { simplifyPolygons, simplifyRing, lodTolerance, lodLevel, polygonsAt, LOD_TOLERANCES } from '../../data/simplify.ts';
 
 // A closed ring from [x, y] pairs
 const ring = (pts: number[][]) => Float32Array.from([...pts, pts[0]].flat());
@@ -27,6 +27,28 @@ describe('lodTolerance', () => {
   it('gives full outlines past the finest level', () => {
     expect(lodTolerance(2.5)).toBe(0);
     expect(lodTolerance(6)).toBe(0);
+  });
+});
+
+describe('lodLevel', () => {
+  it('starts from the level of the zoom', () => {
+    expect(lodLevel(0)).toBe(1);
+    expect(lodLevel(0, null)).toBe(1);
+  });
+  it('keeps the level drawn within a quarter zoom level of its range', () => {
+    expect(lodLevel(0.1, 1)).toBe(1);
+    expect(lodLevel(0.2, 1)).toBe(1);
+    expect(lodLevel(-0.2, 0.5)).toBe(0.5);
+    expect(lodLevel(2.2, 0.25)).toBe(0.25);
+  });
+  it('changes level past a quarter zoom level', () => {
+    expect(lodLevel(0.3, 1)).toBe(0.5);
+    expect(lodLevel(-0.3, 0.5)).toBe(1);
+    expect(lodLevel(2.3, 0.25)).toBe(0);
+    expect(lodLevel(1.7, 0)).toBe(0.25);
+  });
+  it('drops a tolerance that is not a level', () => {
+    expect(lodLevel(0, 3)).toBe(1);
   });
 });
 
