@@ -63,6 +63,10 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
     { id: 'import_dir', label: 'new projects folder', kind: 'text', placeholder: 'folder of the project open',
       title: 'the folder the new-project dialog starts in' },
   ] }] },
+  { title: 'Developer', groups: [{ title: null, items: [
+    { id: 'perf_monitor', label: 'performance monitor', kind: 'select', options: ['off', 'on'],
+      title: 'frame rate, drawing and loading figures over the spatial view, with the benchmark (viewer$perf(), viewer$benchmark())' },
+  ] }] },
 ];
 
 const ITEMS = SECTIONS.flatMap(s => s.groups.flatMap(g => g.items));

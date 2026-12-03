@@ -18,6 +18,11 @@ export function noteSwaps(n: number): void { if (on) swaps += n; }
 /** The tiles that changed level since the last call */
 export function takeSwaps(): number { const v = swaps; swaps = 0; return v; }
 
+let lodTol = 0;
+/** The outline level wanted this frame, in µm; 0 for outlines in full */
+export function noteLod(tol: number): void { lodTol = tol; }
+export const lastLod = (): number => lodTol;
+
 let lodPx = 0;
 /** The largest outline error on screen this frame, in pixels (render/poly-swap.ts) */
 export function noteLodPx(px: number): void { if (on) lodPx = Math.max(lodPx, px); }
@@ -30,12 +35,11 @@ export const lastDeckMetrics = (): Record<string, number> | null => deckMetrics;
 
 // How cells with polygons are drawn, for comparing the methods in one session:
 // 'simplified', outlines at every zoom, simplified by zoom level; 'outlines',
-// outlines at every zoom in full; 'centroids', dots below outline zoom and
-// full outlines from there, the dots kept until every tile in view is loaded.
+// outlines at every zoom in full.
 // `tileCache` off: only the tiles in view load, and they are dropped when
 // they leave it. Kept in localStorage 'giottolens.perf_mode'.
-export type DrawMode = 'simplified' | 'outlines' | 'centroids';
-export const DRAW_MODES: DrawMode[] = ['simplified', 'outlines', 'centroids'];
+export type DrawMode = 'simplified' | 'outlines';
+export const DRAW_MODES: DrawMode[] = ['simplified', 'outlines'];
 const MODE_KEY = 'giottolens.perf_mode';
 let mode: DrawMode = 'simplified';
 let cacheOn = true;

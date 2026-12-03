@@ -7,7 +7,7 @@ import { store } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constants.js';
 import { drawnMark } from '../render/marks.ts';
 import { widen, nearestFirst, trimPolygons } from './poly-cache.ts';
-import { drawMode, tileCache } from '../perf/hooks.ts';
+import { tileCache } from '../perf/hooks.ts';
 import { visibleTiles, loadTile, abortTiles, invalidateTx, txStride } from './tiles.js';
 import { requestRender } from '../render/schedule.js';
 import { updateScalebar, viewportSize } from '../ui/dom.js';
@@ -25,8 +25,7 @@ export function updateTiles(viewState) {
   const wantTx    = layers.tx.show && txLayer && viewState.zoom >= TRANSCRIPT_ZOOM_THRESHOLD;
   // Outline tiles in view at every zoom when the cells have polygons
   // (adr/0010); with a mark set, from half a zoom level below outline zoom
-  // ('centroids': from half a zoom level below outline zoom; perf/hooks.ts)
-  const marked    = !!drawnMark(cellLayer, store.getState().cellMark) || drawMode() === 'centroids';
+  const marked    = !!drawnMark(cellLayer, store.getState().cellMark);
   const wantPoly  = layers.poly.show && cellLayer?.geometry &&
     (!marked || viewState.zoom >= POLYGON_ZOOM_THRESHOLD - 0.5);
   // with a margin around the view, nearest the center first (data/poly-cache.ts)

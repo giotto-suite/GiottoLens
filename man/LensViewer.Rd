@@ -1335,11 +1335,12 @@ viewer shows instead of the console), newest last
 \if{latex}{\out{\hypertarget{method-LensViewer-perf}{}}}
 \subsection{\code{LensViewer$perf()}}{
   Shows or hides the performance monitor over the spatial
-view (also the bottom bar's gauge button): frame rate, frame and
-layer build times, deck.gl's CPU and GPU time per frame, cells drawn
-with outlines and as dots, outline vertices and level, the polygon
-tiles in view, loaded and loading, the tile cache, memory and
-polygon tile requests.
+view for this page (preference \code{perf_monitor} shows it in every
+viewer): frame rate, frame and layer build times, deck.gl's CPU and
+GPU time per frame and buffer rebuild time, cells drawn with
+outlines and as dots, outline vertices, level and error on screen,
+the polygon tiles in view, loaded and loading, the tile cache,
+memory and polygon tile requests.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$perf(show = TRUE)}
@@ -1363,19 +1364,14 @@ for comparing the methods in one session (also the performance
 monitor's menu). Kept in the browser. The tiles held are dropped.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$draw_mode(
-  mode = c("simplified", "outlines", "centroids"),
-  cache = NULL
-)}
+    \preformatted{LensViewer$draw_mode(mode = c("simplified", "outlines"), cache = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{mode}}{\code{"simplified"}: outlines at every zoom, simplified by
-zoom level. \code{"outlines"}: outlines at every zoom, in full.
-\code{"centroids"}: dots below outline zoom and outlines in full from
-there, the dots kept until every tile in view is loaded.}
+zoom level. \code{"outlines"}: outlines at every zoom, in full.}
       \item{\code{cache}}{\code{TRUE}: tiles around the view load too and stay after
 they leave it. \code{FALSE}: only the tiles in view load, and they are
 dropped when they leave it. \code{NULL} keeps the current setting.}
@@ -1421,7 +1417,8 @@ keeps the current ones}
   }
   \subsection{Returns}{
     A list: \code{summary}, a one-row data.frame (frame rate, frame
-and layer build times in ms, long frames, cells, vertices and
+and layer build times in ms, deck.gl's buffer rebuild time, tiles
+that changed outline level, main-thread long tasks, long frames, cells, vertices and
 levels drawn, tile coverage while moving, settle times, requests,
 cache and memory, with the drawing method in \code{mode} and
 \code{tile_cache}); \code{frames}, a data.frame with one row per frame;

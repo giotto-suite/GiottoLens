@@ -10,7 +10,7 @@ import { levelOf } from '../data/poly-levels.ts';
 import { pickLevels, levelErrorPx } from './poly-swap.ts';
 // @ts-ignore: plain JS module
 import { requestRender } from './schedule.js';
-import { drawMode, noteSwaps, noteLodPx } from '../perf/hooks.ts';
+import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark } from './marks.ts';
@@ -108,16 +108,14 @@ export function renderLayers(view) {
     showCellTooltip(idxOf(info.index), info.x, info.y);
   };
 
-  if (view.el.polyDetail) view.el.polyDetail.textContent = '';
   if (s.layers.poly.show && s.layers.poly.alpha > 0 && state.cells) {
     const cellLayer = state.manifest.layers.cells;
     const geometry  = !!cellLayer.geometry;
     const mark      = drawnMark(cellLayer, s.cellMark);
     // Cells with polygons draw their outlines at every zoom; with a mark set,
-    // the mark replaces them below outline zoom ('centroids': dots, perf/hooks.ts)
+    // the mark replaces them below outline zoom
     const mode      = drawMode();
-    const centroids = mode === 'centroids';
-    const polygons  = geometry && (centroids ? outlines : !(mark && !outlines));
+    const polygons  = geometry && !(mark && !outlines);
     const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;
@@ -132,8 +130,7 @@ export function renderLayers(view) {
     const lineKey   = lineColor.join(',') + ';' + selColor.join(',');
     // outlines simplified by zoom (data/simplify.ts)
     const tol       = _lodTol = mode === 'simplified' && lodEnabled() ? lodLevel(viewState.zoom, _lodTol) : 0;
-    if (view.el.polyDetail) view.el.polyDetail.textContent =
-      loaded.length && tol > 0 ? `outlines ${tol} µm` : '';
+    noteLod(loaded.length ? tol : 0);
 
     // Levels are built in workers (data/poly-levels.ts); a tile keeps the level
     // it shows until the one wanted is built, and one tile a frame changes
@@ -192,7 +189,7 @@ export function renderLayers(view) {
     });
 
     // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark
-    const tileDots = colors && !centroids ? once(colors, () => new Map()) : null;
+    const tileDots = colors ? once(colors, () => new Map()) : null;
     for (const t of tileDots ? tiles : []) {
       const off = t.offset ?? 0, n = t.n ?? 0;
       if (!n || drawn.has(t.index)) continue;
@@ -209,8 +206,8 @@ export function renderLayers(view) {
     }
 
     // Cells drawn from the cell table, as a dot or their mark, where no
-    // outlines are drawn ('centroids': also until every tile in view is loaded)
-    if (!polygons || (centroids && loaded.length < tiles.length)) {
+    // outlines are drawn
+    if (!polygons) {
       layers.push(cellMarkLayer({
         mark, zoom: viewState.zoom,
         data: once(colors, () => ({ length: state.cells.n, attributes: {

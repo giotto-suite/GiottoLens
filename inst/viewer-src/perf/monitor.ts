@@ -1,11 +1,12 @@
 // The performance monitor: a HUD over the spatial view with the frame rate,
 // frame and layer build times, what is drawn, the polygon tiles, memory and
 // requests; and the benchmark, a fixed camera path (perf/stats.ts) whose
-// frames it records. Shown from the bottom bar's gauge button, viewer$perf()
-// or localStorage 'giottolens.perf' set to 'on'; run from its buttons or
-// viewer$benchmark(). Its menu switches how cells are drawn (perf/hooks.ts).
+// frames it records. Shown by preference `perf_monitor` (Preferences >
+// Developer) or viewer$perf(); run from its buttons or viewer$benchmark().
+// Its menu switches how cells are drawn (perf/hooks.ts).
 import { state } from '../core/state.js';
 import { onMessage } from '../core/comms.js';
+import { prefs, onPrefs } from '../core/prefs.ts';
 import { spatialView } from '../spatial/current.ts';
 import { driveView, fittedView } from '../spatial/view.ts';
 // @ts-ignore: plain JS module
@@ -17,12 +18,11 @@ import { visibleTiles } from '../data/tiles.js';
 // @ts-ignore: plain JS module
 import { viewportSize, withZoom } from '../ui/dom.js';
 import { levelsPending } from '../data/poly-levels.ts';
-import { setPerfOn, takeRenderMs, takeSwaps, takeLodPx, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
+import { setPerfOn, takeRenderMs, takeSwaps, takeLodPx, lastLod, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
   type DrawMode } from './hooks.ts';
-import { sceneOf, lodOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv, FRAME_COLUMNS,
+import { sceneOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv, FRAME_COLUMNS,
   type Frame, type RunRecord } from './stats.ts';
 
-const STORAGE_KEY = 'giottolens.perf';
 // Wait for the tiles in view after the path, at most
 const FINAL_WAIT_MS = 15000;
 // The HUD redraws this often
@@ -50,8 +50,6 @@ interface Running {
 interface Result { summary: Record<string, number | string | boolean>; frames: Frame[]; holds: number[] }
 let running: Running | null = null;
 let lastResult: Result | null = null;
-
-const button = (): HTMLElement | null => document.getElementById('btn-perf');
 
 // ── Sampling ─────────────────────────────────────────────────────────────────
 
@@ -95,7 +93,7 @@ function sample(now: number, dt: number, t: number, moving: boolean): Frame | nu
     t, frame_ms: dt, render_ms: takeRenderMs(), attr_ms: attr, swaps: takeSwaps(), levels_pending: levelsPending(),
     moving: moving ? 1 : 0, zoom: view.viewState.zoom,
     outlined: scene.outlined, vertices: scene.vertices, dots: scene.dots, tx_points: scene.tx_points,
-    lod_um: lodOf(view.el?.polyDetail?.textContent), lod_px: takeLodPx(),
+    lod_um: lastLod(), lod_px: takeLodPx(),
     tiles_visible: tiles.length, tiles_loaded: loaded, pending,
     coverage: tiles.length ? (all ? have / all : loaded / tiles.length) : 1,
     cache_mb: cacheMb, heap_mb: mem ? mem.usedJSHeapSize / 1048576 : NaN,
@@ -299,8 +297,7 @@ function buildHud(): HTMLElement {
   opts.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:4px';
   const sel = document.createElement('select');
   sel.className = 'perf-mode';
-  sel.title = 'how cells with polygons are drawn: simplified outlines at every zoom; full outlines at every zoom; ' +
-    'dots below outline zoom and full outlines from there (as before outlines at every zoom)';
+  sel.title = 'how cells with polygons are drawn: outlines simplified by zoom level, or in full';
   sel.style.cssText = 'font:inherit;color:inherit;background:#30363d;border:0;border-radius:4px;padding:1px 4px';
   for (const m of DRAW_MODES) sel.append(new Option(m, m));
   sel.addEventListener('change', () => useDrawMode(sel.value as DrawMode));
@@ -395,20 +392,16 @@ function drawHud(): void {
 /** Shows or hides the monitor */
 export function showPerf(on: boolean): void {
   shown = on;
-  try { globalThis.localStorage?.setItem(STORAGE_KEY, on ? 'on' : 'off'); } catch { /* storage off */ }
-  button()?.classList.toggle('active', on);
   if (on) startLoop();
   else if (!running) stopLoop();
   drawHud();
 }
 
-/** Before initComms(): the bar's button, the saved state, and R's
- *  'perf' and 'benchmark' */
+/** Before initComms(): preference `perf_monitor`, and R's 'perf',
+ *  'draw_mode' and 'benchmark' */
 export function initPerf(): void {
-  button()?.addEventListener('click', () => showPerf(!shown));
-  let saved = false;
-  try { saved = globalThis.localStorage?.getItem(STORAGE_KEY) === 'on'; } catch { /* storage off */ }
-  if (saved) showPerf(true);
+  if (prefs().perf_monitor === 'on') showPerf(true);
+  onPrefs((next, prev) => { if (next.perf_monitor !== prev.perf_monitor) showPerf(next.perf_monitor === 'on'); });
   onMessage('perf', ({ show }: { show?: boolean }) => { showPerf(show !== false); return { shown }; });
   onMessage('draw_mode', ({ mode, cache }: { mode?: DrawMode; cache?: boolean }) => {
     useDrawMode(mode ?? drawMode(), typeof cache === 'boolean' ? cache : tileCache());

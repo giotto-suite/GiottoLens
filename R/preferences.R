@@ -37,7 +37,8 @@
     threads = list(type = "number", default = 4L, min = 1, max = 256, integer = TRUE),
     history = list(type = "number", default = 10L, min = 1, max = 1000, integer = TRUE),
     network_dir = list(type = "text", default = ""),
-    import_dir = list(type = "text", default = "")
+    import_dir = list(type = "text", default = ""),
+    perf_monitor = list(type = "choice", default = "off", choices = c("off", "on"))
 )
 
 # The preferences file: option GiottoLens.preferences_file, else
@@ -176,6 +177,8 @@
 #'   and the one a project from [LensViewer] `$import_dataset()` goes in when
 #'   it is given none (empty: the folder of the project open; with no project
 #'   open, the import asks for a folder).
+#' * `perf_monitor`: `"on"` shows the performance monitor over the spatial
+#'   view (see [LensViewer] `$perf()` and `$benchmark()`); `"off"` hides it.
 #'
 #' @param ... `name = value` pairs to set; `name = NULL` takes the built-in
 #'   default again.

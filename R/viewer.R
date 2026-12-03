@@ -1467,11 +1467,12 @@ LensViewer <- R6::R6Class("LensViewer",
         },
 
         #' @description Shows or hides the performance monitor over the spatial
-        #'   view (also the bottom bar's gauge button): frame rate, frame and
-        #'   layer build times, deck.gl's CPU and GPU time per frame, cells drawn
-        #'   with outlines and as dots, outline vertices and level, the polygon
-        #'   tiles in view, loaded and loading, the tile cache, memory and
-        #'   polygon tile requests.
+        #'   view for this page (preference `perf_monitor` shows it in every
+        #'   viewer): frame rate, frame and layer build times, deck.gl's CPU and
+        #'   GPU time per frame and buffer rebuild time, cells drawn with
+        #'   outlines and as dots, outline vertices, level and error on screen,
+        #'   the polygon tiles in view, loaded and loading, the tile cache,
+        #'   memory and polygon tile requests.
         #' @param show `TRUE` to show it, `FALSE` to hide it
         perf = function(show = TRUE) {
             private$request("perf", list(show = isTRUE(show)))
@@ -1483,13 +1484,11 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   monitor's menu). Kept in the browser. The tiles held are dropped.
         #' @param mode `"simplified"`: outlines at every zoom, simplified by
         #'   zoom level. `"outlines"`: outlines at every zoom, in full.
-        #'   `"centroids"`: dots below outline zoom and outlines in full from
-        #'   there, the dots kept until every tile in view is loaded.
         #' @param cache `TRUE`: tiles around the view load too and stay after
         #'   they leave it. `FALSE`: only the tiles in view load, and they are
         #'   dropped when they leave it. `NULL` keeps the current setting.
         #' @return The method and cache setting now in use, invisibly
-        draw_mode = function(mode = c("simplified", "outlines", "centroids"), cache = NULL) {
+        draw_mode = function(mode = c("simplified", "outlines"), cache = NULL) {
             mode <- match.arg(mode)
             invisible(private$request("draw_mode", Filter(Negate(is.null),
                 list(mode = mode, cache = if (!is.null(cache)) isTRUE(cache)))))
@@ -1515,7 +1514,7 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   and `holds`, the ms from each stop until all tiles in view loaded
         #'   (`NA`: not before the next move).
         benchmark = function(cold = TRUE, speed = 1, mode = NULL, cache = NULL, timeout = 180) {
-            if (!is.null(mode)) mode <- match.arg(mode, c("simplified", "outlines", "centroids"))
+            if (!is.null(mode)) mode <- match.arg(mode, c("simplified", "outlines"))
             r <- private$request("benchmark", Filter(Negate(is.null), list(cold = isTRUE(cold),
                 speed = speed, mode = mode, cache = if (!is.null(cache)) isTRUE(cache))),
                 timeout = timeout)

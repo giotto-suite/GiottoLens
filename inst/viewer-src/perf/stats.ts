@@ -66,12 +66,6 @@ export function sceneOf(layers: any[]): Scene {
   return s;
 }
 
-/** The outline simplification in the HUD text ("outlines 2 µm"); 0 without */
-export function lodOf(text: string | null | undefined): number {
-  const m = /outlines\s+([\d.]+)/.exec(text ?? '');
-  return m ? +m[1] : 0;
-}
-
 // ── The benchmark's camera path ──────────────────────────────────────────────
 
 /** A camera position: x and y as fractions of the data extent, dz the zoom

@@ -1,34 +1,27 @@
 # GiottoLens (development version)
 
-* Cell outline levels, and the triangles of their fill, are built in background workers;
-  deck.gl is given the triangles. A polygon tile keeps the level it shows until the one wanted
-  is built, and one tile a frame changes level, nearest the center of the view first; tiles
-  with no level built yet are drawn as dots. The performance monitor records deck.gl's buffer
-  rebuild time per frame, the tiles that change level, the levels being built and the main
-  thread's long tasks, and the largest outline error on screen, in pixels, of the levels drawn.
-  While the view zooms faster than 2 levels a second, tiles keep the level they show as long
-  as it is within 2 pixels of the outlines in full. Outlines narrower than 0.1 pixels are not drawn, except around selected
-  cells.
+* Cells with polygons are drawn as outlines at every zoom, without centroid dots, and a mark
+  set with `set_mark()` takes their place when zoomed out. Outlines are simplified by zoom
+  level, within one screen pixel, and drawn in full when zoomed in. The levels, and the
+  triangles of their fill, are built in background workers; a polygon tile keeps the level it
+  shows until the one wanted is built, and one tile a frame changes level, nearest the center
+  of the view first. A level stays until the zoom is a quarter of a zoom level past its range;
+  while the view zooms faster than 2 levels a second, tiles keep the level they show as long as
+  it is within 2 pixels of the outlines in full. Outline tiles load for half a view around the
+  spatial view as well, nearest its center first, and stay loaded after they leave it, up to
+  256 MB; cells whose outlines are not drawn yet are drawn as dots, or their mark. The default
+  outline width is 0.01 pixels, and outlines narrower than 0.1 pixels are not drawn, except
+  around selected cells.
 
-* A performance monitor over the spatial view, from the bottom bar's gauge button or
-  `viewer$perf()`: frame rate, frame and layer build times, deck.gl's CPU and GPU time per
-  frame, cells drawn with outlines and as dots, outline vertices and level, polygon tiles in
-  view, loaded and loading, tile cache, memory and requests. `viewer$benchmark()`, or the
-  monitor's run buttons, moves the view along a fixed camera path and records every frame;
-  it returns a summary and the frames, which the monitor also saves as CSV.
-  `viewer$draw_mode()`, or the monitor's menu, switches how cells with polygons are drawn
-  (simplified outlines, full outlines, or dots below outline zoom) and the tile cache, so the
-  methods can be benchmarked in one session.
-
-* Cell outlines load for half a view around the spatial view as well, nearest its center
-  first, and stay loaded after they leave it, up to 256 MB. Cells whose outlines are still
-  loading are drawn as dots, or their mark. An outline level stays drawn until the zoom is a
-  quarter of a zoom level past its range.
-
-* Cells with polygons are drawn as outlines at every zoom, without centroid dots. Outlines
-  are simplified by zoom level, within one screen pixel, and drawn in full when zoomed in;
-  the spatial view shows the level in use. A mark set with `set_mark()` takes their place
-  when zoomed out. The default outline width is 0.01 pixels.
+* A performance monitor over the spatial view, shown by preference `perf_monitor`
+  (Preferences > Developer) or `viewer$perf()`: frame rate, frame and layer build times,
+  deck.gl's CPU and GPU time and buffer rebuild time per frame, cells drawn with outlines and
+  as dots, outline vertices, level and error on screen, polygon tiles in view, loaded and
+  loading, levels being built, tile cache, memory, requests and the main thread's long tasks.
+  `viewer$benchmark()`, or the monitor's run buttons, moves the view along a fixed camera path
+  and records every frame; it returns a summary and the frames, which the monitor also saves as
+  CSV. `viewer$draw_mode()`, or the monitor's menu, switches between simplified and full
+  outlines and turns the tile cache on or off, for comparing them in one session.
 
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several

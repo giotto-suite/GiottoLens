@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { quantile, sceneOf, lodOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv,
+import { quantile, sceneOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv,
   BENCH_PATH, PATH_START, type Frame, type RunRecord } from '../../perf/stats.ts';
 
 const frame = (o: Partial<Frame>): Frame => ({ t: 0, frame_ms: 16, render_ms: 1, attr_ms: 0, swaps: 0, levels_pending: 0, moving: 0, zoom: 0, outlined: 0,
@@ -26,15 +26,6 @@ describe('sceneOf', () => {
       null,
     ]);
     expect(s).toEqual({ outlined: 5, vertices: 17, dots: 12, tx_points: 100, layers: 6 });
-  });
-});
-
-describe('lodOf', () => {
-  it('reads the level from the HUD text', () => {
-    expect(lodOf('outlines 2 µm')).toBe(2);
-    expect(lodOf('outlines 0.25 µm · 1k of 2k cells')).toBe(0.25);
-    expect(lodOf('')).toBe(0);
-    expect(lodOf(undefined)).toBe(0);
   });
 });
 
