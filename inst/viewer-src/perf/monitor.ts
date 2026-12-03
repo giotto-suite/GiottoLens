@@ -16,7 +16,8 @@ import { requestRender } from '../render/schedule.js';
 import { visibleTiles } from '../data/tiles.js';
 // @ts-ignore: plain JS module
 import { viewportSize, withZoom } from '../ui/dom.js';
-import { setPerfOn, takeRenderMs, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
+import { levelsPending } from '../data/poly-levels.ts';
+import { setPerfOn, takeRenderMs, takeSwaps, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
   type DrawMode } from './hooks.ts';
 import { sceneOf, lodOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv, FRAME_COLUMNS,
   type Frame, type RunRecord } from './stats.ts';
@@ -36,6 +37,9 @@ let recent: { now: number; f: Frame }[] = [];
 let cacheMb = 0, cacheTiles = 0, lastCache = 0;
 const net = { requests: 0, bytes: 0, ms: [] as number[] };
 let observer: PerformanceObserver | null = null;
+const long = { n: 0, ms: 0 };
+let longObserver: PerformanceObserver | null = null;
+let lastAttr = 0;
 
 interface Running {
   rec: RunRecord; t0: number; steps: ReturnType<typeof pathSteps>; total: number;
@@ -55,12 +59,13 @@ function cacheStats(now: number): void {
   if (now - lastCache < 500) return;
   lastCache = now;
   let bytes = 0, n = 0;
-  const flat = (p: any) => (p?.positions?.byteLength ?? 0) + (p?.startIndices?.byteLength ?? 0);
+  const flat = (p: any) => (p?.positions?.byteLength ?? 0) + (p?.startIndices?.byteLength ?? 0) +
+    (p?.indices?.byteLength ?? 0);
   for (const [k, d] of state.cache as Map<string, any>) {
     if (!k.startsWith('polygons:')) continue;
     n++;
     bytes += flat(d);
-    if (d?.lod) for (const l of d.lod.values()) bytes += flat(l);
+    if (d?.lod) for (const l of d.lod.values()) bytes += l.positions === d.positions ? (l.indices?.byteLength ?? 0) : flat(l);
   }
   cacheMb = bytes / 1048576;
   cacheTiles = n;
@@ -82,8 +87,13 @@ function sample(now: number, dt: number, t: number, moving: boolean): Frame | nu
   for (const k of state.pending.keys()) if (k.startsWith('polygons:')) pending++;
   cacheStats(now);
   const mem = (performance as any).memory;
+  // deck.gl's attribute time is a running total, reset now and then
+  const total = view.deck.stats?.get?.('Update Attributes')?.time ?? 0;
+  const attr = total >= lastAttr ? total - lastAttr : total;
+  lastAttr = total;
   return {
-    t, frame_ms: dt, render_ms: takeRenderMs(), moving: moving ? 1 : 0, zoom: view.viewState.zoom,
+    t, frame_ms: dt, render_ms: takeRenderMs(), attr_ms: attr, swaps: takeSwaps(), levels_pending: levelsPending(),
+    moving: moving ? 1 : 0, zoom: view.viewState.zoom,
     outlined: scene.outlined, vertices: scene.vertices, dots: scene.dots, tx_points: scene.tx_points,
     lod_um: lodOf(view.el?.polyDetail?.textContent),
     tiles_visible: tiles.length, tiles_loaded: loaded, pending,
@@ -140,6 +150,12 @@ function startObserver(): void {
     }
   });
   observer.observe({ type: 'resource', buffered: false });
+  try {
+    longObserver = new PerformanceObserver(list => {
+      for (const e of list.getEntries()) { long.n++; long.ms += e.duration; }
+    });
+    longObserver.observe({ type: 'longtask', buffered: false });
+  } catch { /* long tasks are Chrome's */ }
 }
 
 // ── Drawing method ───────────────────────────────────────────────────────────
@@ -198,6 +214,8 @@ function finish(r: Running): void {
   rec.requests = net.requests;
   rec.bytes = net.bytes;
   rec.request_ms = net.ms.slice();
+  rec.long_tasks = long.n;
+  rec.long_task_ms = long.ms;
   if (rec.frames.length) {
     const t0 = rec.frames[0].t;
     for (const f of rec.frames) f.t -= t0;
@@ -228,11 +246,13 @@ export function runBenchmark({ cold = true, speed = 1, mode, cache }:
   if (cold) abortAllTiles({ release: true });
   try { performance.clearResourceTimings(); } catch { /* not supported */ }
   net.requests = 0; net.bytes = 0; net.ms = [];
+  long.n = 0; long.ms = 0;
   startLoop();
   takeRenderMs();
   const steps = pathSteps(undefined, undefined, speed);
   const rec: RunRecord = { frames: [], holds: [], final_settle_ms: NaN, requests: 0, bytes: 0, request_ms: [],
-    deck_cpu_ms: [], deck_gpu_ms: [], gpu_mb: [], cold, speed, mode: drawMode(), tile_cache: tileCache() };
+    deck_cpu_ms: [], deck_gpu_ms: [], gpu_mb: [], cold, speed, mode: drawMode(), tile_cache: tileCache(),
+    long_tasks: 0, long_task_ms: 0 };
   clearInterval(metricsTimer);
   metricsTimer = window.setInterval(() => {
     if (!running) { clearInterval(metricsTimer); return; }
@@ -343,6 +363,8 @@ function drawHud(): void {
   const lines = [
     `fps ${ms(fps)}   frame p95 ${ms(p95)} ms   max ${ms(max)} ms`,
     `layers ${ms(rnd)} ms   deck cpu ${ms(m?.cpuTimePerFrame ?? NaN)}   gpu ${ms(m?.gpuTimePerFrame ?? NaN)} ms`,
+    `rebuild max ${ms(fs.length ? Math.max(...fs.map(f => f.attr_ms)) : NaN)} ms   ` +
+      `swaps ${fs.reduce((a, f) => a + f.swaps, 0)}   building ${last?.levels_pending ?? 0}   long tasks ${long.n}`,
   ];
   if (last) {
     lines.push(
@@ -362,7 +384,8 @@ function drawHud(): void {
   } else if (lastResult) {
     const s = lastResult.summary;
     lines.push(`last run (${s.mode}${s.tile_cache ? '' : ', no cache'}, ${s.cold ? 'cold' : 'warm'}): fps ${s.fps_mean}   p95 ${s.frame_ms_p95} ms   long ${s.long_frames_50}`,
-      `  coverage ${s.coverage_moving}   settle ${s.settle_ms_mean} / ${s.settle_ms_max} ms   ${s.mb_fetched} MB`);
+      `  coverage ${s.coverage_moving}   settle ${s.settle_ms_mean} / ${s.settle_ms_max} ms   ${s.mb_fetched} MB`,
+      `  rebuild p95 ${s.attr_ms_p95} / max ${s.attr_ms_max} ms   long tasks ${s.long_tasks}`);
   }
   (hud.querySelector('.perf-text') as HTMLElement).textContent = lines.join('\n');
 }

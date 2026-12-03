@@ -1,5 +1,12 @@
 # GiottoLens (development version)
 
+* Cell outline levels, and the triangles of their fill, are built in background workers;
+  deck.gl is given the triangles. A polygon tile keeps the level it shows until the one wanted
+  is built, and one tile a frame changes level, nearest the center of the view first; tiles
+  with no level built yet are drawn as dots. The performance monitor records deck.gl's buffer
+  rebuild time per frame, the tiles that change level, the levels being built and the main
+  thread's long tasks.
+
 * A performance monitor over the spatial view, from the bottom bar's gauge button or
   `viewer$perf()`: frame rate, frame and layer build times, deck.gl's CPU and GPU time per
   frame, cells drawn with outlines and as dots, outline vertices and level, polygon tiles in

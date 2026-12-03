@@ -5,8 +5,12 @@ import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 import { txDrawTiles, visibleTiles } from '../data/tiles.js';
-import { lodEnabled, lodLevel, polygonsAt } from '../data/simplify.ts';
-import { drawMode } from '../perf/hooks.ts';
+import { lodEnabled, lodLevel } from '../data/simplify.ts';
+import { levelOf } from '../data/poly-levels.ts';
+import { pickLevels } from './poly-swap.ts';
+// @ts-ignore: plain JS module
+import { requestRender } from './schedule.js';
+import { drawMode, noteSwaps } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark } from './marks.ts';
@@ -28,6 +32,10 @@ import { canvasColor } from '../ui/theme.ts';
 const _memo = new WeakMap();
 // The outline level drawn last (data/simplify.ts lodLevel())
 let _lodTol = null;
+// The level each polygon tile shows: { tol, level } (render/poly-swap.ts)
+const _shown = new WeakMap();
+// Polygon tiles that change level in one frame
+const SWAPS_PER_FRAME = 1;
 function once(key, make) {
   let v = _memo.get(key);
   if (!v) { v = make(); _memo.set(key, v); }
@@ -120,15 +128,32 @@ export function renderLayers(view) {
     if (view.el.polyDetail) view.el.polyDetail.textContent =
       loaded.length && tol > 0 ? `outlines ${tol} µm` : '';
 
-    for (const [t, d] of loaded) {
+    // Levels are built in workers (data/poly-levels.ts); a tile keeps the level
+    // it shows until the one wanted is built, and one tile a frame changes
+    // level, nearest the center first (render/poly-swap.ts)
+    const [cx, cy] = viewState.target;
+    const dist = t => Math.hypot((t.xmin + t.xmax) / 2 - cx, (t.ymin + t.ymax) / 2 - cy);
+    loaded.sort(([a], [b]) => dist(a) - dist(b));
+    const picked = pickLevels(loaded.map(([, d]) => {
+      const sh = _shown.get(d);
+      return { shown: sh?.level ?? null, shownTol: sh?.tol ?? null, want: tol, ready: levelOf(d, tol) };
+    }), SWAPS_PER_FRAME);
+    noteSwaps(picked.swaps);
+    if (picked.deferred) requestRender();
+    const drawn = new Set();
+
+    loaded.forEach(([t, d], i) => {
+      const p = picked.use[i];
+      if (!p) return;
+      _shown.set(d, { tol: picked.tols[i], level: p });
+      drawn.add(t.index);
       const off = d.offset;
-      const p   = polygonsAt(d, tol);
       const fillData = once(p, () => ({ length: p.length, startIndices: p.startIndices,
-        attributes: { getPolygon: { value: p.positions, size: 2 } } }));
+        attributes: { getPolygon: { value: p.positions, size: 2 }, indices: p.indices } }));
       const lineData = once(p.positions, () => ({ length: p.length, startIndices: p.startIndices,
         attributes: { getPath: { value: p.positions, size: 2 } } }));
       layers.push(new SolidPolygonLayer({
-        id: `poly-fill-${t.index}`, data: fillData,
+        id: `poly-fill-${t.index}`, data: fillData, _normalize: false,
         getFillColor: (_, { index }) => {
           if (!colored) return [255, 255, 255, 20];
           const k = (off + index) * 4;
@@ -146,13 +171,13 @@ export function renderLayers(view) {
         opacity: s.layers.poly.alpha,
         updateTriggers: { getColor: [sel.version, lineKey], getWidth: [sel.version, lineWidth] },
       }));
-    }
+    });
 
-    // Cells of the tiles in view still loading, as a dot or their mark
+    // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark
     const tileDots = colors && !centroids ? once(colors, () => new Map()) : null;
     for (const t of tileDots ? tiles : []) {
       const off = t.offset ?? 0, n = t.n ?? 0;
-      if (!n || state.cache.has(`polygons:${t.index}`)) continue;
+      if (!n || drawn.has(t.index)) continue;
       let data = tileDots.get(t.index);
       if (!data) {
         data = { length: n, attributes: {

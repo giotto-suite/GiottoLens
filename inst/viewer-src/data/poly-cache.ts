@@ -9,15 +9,17 @@ export const PREFETCH_MARGIN = 0.5;
 export const POLYGON_CACHE_BYTES = 256 * 1024 * 1024;
 
 interface Bounds { xmin: number; xmax: number; ymin: number; ymax: number }
-type CachedTile = Partial<FlatPolygons> & { lod?: Map<number, FlatPolygons> };
+type Flat = Partial<FlatPolygons> & { indices?: Uint32Array };
+type CachedTile = Flat & { lod?: Map<number, Flat> };
 
-const flatBytes = (p: Partial<FlatPolygons> | undefined): number =>
-  (p?.positions?.byteLength ?? 0) + (p?.startIndices?.byteLength ?? 0);
+const flatBytes = (p: Flat | undefined): number =>
+  (p?.positions?.byteLength ?? 0) + (p?.startIndices?.byteLength ?? 0) + (p?.indices?.byteLength ?? 0);
 
-/** Bytes of a cached polygon tile: its outlines and their simplified levels */
+/** Bytes of a cached polygon tile: its outlines and their levels (data/poly-levels.ts) */
 export function tileBytes(d: CachedTile): number {
   let n = flatBytes(d);
-  if (d.lod) for (const l of d.lod.values()) n += flatBytes(l);
+  if (d.lod) for (const l of d.lod.values()) n += l.positions === d.positions
+    ? (l.indices?.byteLength ?? 0) : flatBytes(l);
   return n;
 }
 

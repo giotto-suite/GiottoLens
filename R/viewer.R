@@ -1507,7 +1507,8 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   keeps the current ones
         #' @param timeout Seconds to wait for the result
         #' @return A list: `summary`, a one-row data.frame (frame rate, frame
-        #'   and layer build times in ms, long frames, cells, vertices and
+        #'   and layer build times in ms, deck.gl's buffer rebuild time, tiles
+        #'   that changed outline level, main-thread long tasks, long frames, cells, vertices and
         #'   levels drawn, tile coverage while moving, settle times, requests,
         #'   cache and memory, with the drawing method in `mode` and
         #'   `tile_cache`); `frames`, a data.frame with one row per frame;

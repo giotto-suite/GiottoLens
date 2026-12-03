@@ -6,6 +6,9 @@ export interface Frame {
   t: number;              // ms since the run started
   frame_ms: number;       // since the frame before
   render_ms: number;      // building the spatial view's layers
+  attr_ms: number;        // deck.gl rebuilding layer buffers (attributes)
+  swaps: number;          // polygon tiles that changed outline level
+  levels_pending: number; // outline levels queued or being built in workers
   moving: number;         // 1 while the camera moves
   zoom: number;
   outlined: number;       // cells drawn with outlines
@@ -21,7 +24,7 @@ export interface Frame {
   heap_mb: number;        // JS heap (Chrome)
 }
 
-export const FRAME_COLUMNS: (keyof Frame)[] = ['t', 'frame_ms', 'render_ms', 'moving', 'zoom', 'outlined',
+export const FRAME_COLUMNS: (keyof Frame)[] = ['t', 'frame_ms', 'render_ms', 'attr_ms', 'swaps', 'levels_pending', 'moving', 'zoom', 'outlined',
   'vertices', 'dots', 'tx_points', 'lod_um', 'tiles_visible', 'tiles_loaded', 'pending', 'coverage',
   'cache_mb', 'heap_mb'];
 
@@ -137,6 +140,8 @@ export interface RunRecord {
   cold: boolean;
   speed: number;
   mode: string;                // perf/hooks.ts drawMode()
+  long_tasks: number;          // main-thread tasks over 50 ms (Chrome)
+  long_task_ms: number;
   tile_cache: boolean;
 }
 
@@ -169,6 +174,12 @@ export function summarize(run: RunRecord): Record<string, number | string | bool
     render_ms_p50: r1(quantile(f.map(x => x.render_ms), 0.5)),
     render_ms_p95: r1(quantile(f.map(x => x.render_ms), 0.95)),
     render_ms_max: r1(f.length ? Math.max(...f.map(x => x.render_ms)) : NaN),
+    attr_ms_p95: r1(quantile(f.map(x => x.attr_ms), 0.95)),
+    attr_ms_max: r1(f.length ? Math.max(...f.map(x => x.attr_ms)) : NaN),
+    attr_ms_total: r1(f.reduce((a, x) => a + (Number.isFinite(x.attr_ms) ? x.attr_ms : 0), 0)),
+    swaps: f.reduce((a, x) => a + x.swaps, 0),
+    long_tasks: run.long_tasks,
+    long_task_ms: r1(run.long_task_ms),
     deck_cpu_ms: r1(mean(run.deck_cpu_ms)),
     deck_gpu_ms: r1(mean(run.deck_gpu_ms)),
     outlined_max: f.length ? Math.max(...f.map(x => x.outlined)) : 0,

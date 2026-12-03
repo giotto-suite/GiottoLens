@@ -12,6 +12,12 @@ export function noteRender(ms: number): void { if (on) renderMs += ms; }
 /** The layer build time since the last call */
 export function takeRenderMs(): number { const v = renderMs; renderMs = 0; return v; }
 
+let swaps = 0;
+/** Adds `n` polygon tiles that changed outline level (render/poly-swap.ts) */
+export function noteSwaps(n: number): void { if (on) swaps += n; }
+/** The tiles that changed level since the last call */
+export function takeSwaps(): number { const v = swaps; swaps = 0; return v; }
+
 /** deck.gl's metrics, sent once a second (Deck `_onMetrics`) */
 export function noteDeckMetrics(m: Record<string, number>): void { if (on) deckMetrics = { ...m }; }
 export const lastDeckMetrics = (): Record<string, number> | null => deckMetrics;
