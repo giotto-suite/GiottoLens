@@ -82,6 +82,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-screenshot}{\code{LensViewer$screenshot()}}
     \item \href{#method-LensViewer-log}{\code{LensViewer$log()}}
     \item \href{#method-LensViewer-perf}{\code{LensViewer$perf()}}
+    \item \href{#method-LensViewer-draw_mode}{\code{LensViewer$draw_mode()}}
     \item \href{#method-LensViewer-benchmark}{\code{LensViewer$benchmark()}}
     \item \href{#method-LensViewer-describe}{\code{LensViewer$describe()}}
     \item \href{#method-LensViewer-rules}{\code{LensViewer$rules()}}
@@ -1354,6 +1355,39 @@ polygon tile requests.
 }
 
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-draw_mode"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-draw_mode}{}}}
+\subsection{\code{LensViewer$draw_mode()}}{
+  Sets how the spatial view draws cells with polygons,
+for comparing the methods in one session (also the performance
+monitor's menu). Kept in the browser. The tiles held are dropped.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$draw_mode(
+  mode = c("simplified", "outlines", "centroids"),
+  cache = NULL
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{mode}}{\code{"simplified"}: outlines at every zoom, simplified by
+zoom level. \code{"outlines"}: outlines at every zoom, in full.
+\code{"centroids"}: dots below outline zoom and outlines in full from
+there, the dots kept until every tile in view is loaded.}
+      \item{\code{cache}}{\code{TRUE}: tiles around the view load too and stay after
+they leave it. \code{FALSE}: only the tiles in view load, and they are
+dropped when they leave it. \code{NULL} keeps the current setting.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The method and cache setting now in use, invisibly
+  }
+}
+
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-LensViewer-benchmark"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-benchmark}{}}}
 \subsection{\code{LensViewer$benchmark()}}{
@@ -1365,7 +1399,13 @@ zooms at 7 to 8 levels a second, 12.1 s at \code{speed = 1}, with a stop
 after each move) and the viewer records every frame.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$benchmark(cold = TRUE, speed = 1, timeout = 180)}
+    \preformatted{LensViewer$benchmark(
+  cold = TRUE,
+  speed = 1,
+  mode = NULL,
+  cache = NULL,
+  timeout = 180
+)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -1373,6 +1413,8 @@ after each move) and the viewer records every frame.
     \describe{
       \item{\code{cold}}{\code{TRUE} drops the loaded tiles first; \code{FALSE} keeps them}
       \item{\code{speed}}{Pace of the path; \code{2} runs it in half the time}
+      \item{\code{mode, cache}}{As in \code{draw_mode()}, set before the run; \code{NULL}
+keeps the current ones}
       \item{\code{timeout}}{Seconds to wait for the result}
     }
     \if{html}{\out{</div>}}
@@ -1381,7 +1423,8 @@ after each move) and the viewer records every frame.
     A list: \code{summary}, a one-row data.frame (frame rate, frame
 and layer build times in ms, long frames, cells, vertices and
 levels drawn, tile coverage while moving, settle times, requests,
-cache and memory); \code{frames}, a data.frame with one row per frame;
+cache and memory, with the drawing method in \code{mode} and
+\code{tile_cache}); \code{frames}, a data.frame with one row per frame;
 and \code{holds}, the ms from each stop until all tiles in view loaded
 (\code{NA}: not before the next move).
   }

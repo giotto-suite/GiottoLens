@@ -3,18 +3,21 @@
 // requests; and the benchmark, a fixed camera path (perf/stats.ts) whose
 // frames it records. Shown from the bottom bar's gauge button, viewer$perf()
 // or localStorage 'giottolens.perf' set to 'on'; run from its buttons or
-// viewer$benchmark().
+// viewer$benchmark(). Its menu switches how cells are drawn (perf/hooks.ts).
 import { state } from '../core/state.js';
 import { onMessage } from '../core/comms.js';
 import { spatialView } from '../spatial/current.ts';
 import { driveView, fittedView } from '../spatial/view.ts';
 // @ts-ignore: plain JS module
-import { abortAllTiles } from '../data/schedule.js';
+import { abortAllTiles, updateTiles } from '../data/schedule.js';
+// @ts-ignore: plain JS module
+import { requestRender } from '../render/schedule.js';
 // @ts-ignore: plain JS module
 import { visibleTiles } from '../data/tiles.js';
 // @ts-ignore: plain JS module
 import { viewportSize, withZoom } from '../ui/dom.js';
-import { setPerfOn, takeRenderMs, lastDeckMetrics } from './hooks.ts';
+import { setPerfOn, takeRenderMs, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
+  type DrawMode } from './hooks.ts';
 import { sceneOf, lodOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv, FRAME_COLUMNS,
   type Frame, type RunRecord } from './stats.ts';
 
@@ -139,6 +142,19 @@ function startObserver(): void {
   observer.observe({ type: 'resource', buffered: false });
 }
 
+// ── Drawing method ───────────────────────────────────────────────────────────
+
+/** Switches how cells with polygons are drawn and whether tiles are cached
+ *  (perf/hooks.ts); the tiles held are dropped */
+export function useDrawMode(mode: DrawMode, cache: boolean = tileCache()): void {
+  if (!DRAW_MODES.includes(mode)) throw new Error(`mode must be one of ${DRAW_MODES.join(', ')}`);
+  setDrawMode(mode, cache);
+  abortAllTiles({ release: true });
+  updateTiles(spatialView()?.viewState);
+  requestRender();
+  syncControls();
+}
+
 // ── Benchmark ────────────────────────────────────────────────────────────────
 
 // Moves the camera to where the path is at `t`; true while it moves
@@ -198,8 +214,13 @@ let metricsTimer = 0;
 
 /** Runs the camera path from the fitted view and records its frames. `cold`
  *  drops the loaded tiles first; `speed` scales the path's pace. */
-export function runBenchmark({ cold = true, speed = 1 } = {}): Promise<Result> {
+export function runBenchmark({ cold = true, speed = 1, mode, cache }:
+    { cold?: boolean; speed?: number; mode?: DrawMode; cache?: boolean } = {}): Promise<Result> {
   if (running) return Promise.reject(new Error('a benchmark is already running'));
+  if (mode != null || cache != null) {
+    try { useDrawMode(mode ?? drawMode(), cache ?? tileCache()); }
+    catch (e) { return Promise.reject(e); }
+  }
   const view = spatialView();
   if (!view?.viewState) return Promise.reject(new Error('no spatial view'));
   const ext = state.manifest?.extent;
@@ -211,7 +232,7 @@ export function runBenchmark({ cold = true, speed = 1 } = {}): Promise<Result> {
   takeRenderMs();
   const steps = pathSteps(undefined, undefined, speed);
   const rec: RunRecord = { frames: [], holds: [], final_settle_ms: NaN, requests: 0, bytes: 0, request_ms: [],
-    deck_cpu_ms: [], deck_gpu_ms: [], gpu_mb: [], cold, speed };
+    deck_cpu_ms: [], deck_gpu_ms: [], gpu_mb: [], cold, speed, mode: drawMode(), tile_cache: tileCache() };
   clearInterval(metricsTimer);
   metricsTimer = window.setInterval(() => {
     if (!running) { clearInterval(metricsTimer); return; }
@@ -254,6 +275,24 @@ function buildHud(): HTMLElement {
     'background:rgba(13,17,23,0.88);color:#e6edf3;padding:6px 8px;border-radius:6px;white-space:pre;pointer-events:auto;min-width:250px';
   const text = document.createElement('div');
   text.className = 'perf-text';
+  const opts = document.createElement('div');
+  opts.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:4px';
+  const sel = document.createElement('select');
+  sel.className = 'perf-mode';
+  sel.title = 'how cells with polygons are drawn: simplified outlines at every zoom; full outlines at every zoom; ' +
+    'dots below outline zoom and full outlines from there (as before outlines at every zoom)';
+  sel.style.cssText = 'font:inherit;color:inherit;background:#30363d;border:0;border-radius:4px;padding:1px 4px';
+  for (const m of DRAW_MODES) sel.append(new Option(m, m));
+  sel.addEventListener('change', () => useDrawMode(sel.value as DrawMode));
+  const lab = document.createElement('label');
+  lab.title = 'tiles around the view load too, and stay after they leave it; off: only the tiles in view';
+  lab.style.cssText = 'display:flex;gap:4px;align-items:center;cursor:pointer';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.className = 'perf-cache';
+  box.addEventListener('change', () => useDrawMode(drawMode(), box.checked));
+  lab.append(box, document.createTextNode('tile cache'));
+  opts.append(sel, lab);
   const row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:4px;margin-top:4px';
   const btn = (label: string, title: string, fn: () => void) => {
@@ -267,22 +306,30 @@ function buildHud(): HTMLElement {
   btn('run cold', 'benchmark: drop the loaded tiles, then follow the camera path', () => { void runBenchmark({ cold: true }).catch(() => {}); });
   btn('run warm', 'benchmark: keep the loaded tiles, then follow the camera path', () => { void runBenchmark({ cold: false }).catch(() => {}); });
   btn('frames csv', 'the last run, one row per frame', () => {
-    if (lastResult) download(`giottolens-frames-${stamp()}.csv`,
+    if (lastResult) download(`giottolens-frames-${lastResult.summary.mode}-${lastResult.summary.cold ? 'cold' : 'warm'}-${stamp()}.csv`,
       toCsv(lastResult.frames.map(f => Object.fromEntries(FRAME_COLUMNS.map(c => [c, f[c]])))));
   });
   btn('summary csv', 'the last run, one row', () => {
-    if (lastResult) download(`giottolens-summary-${stamp()}.csv`,
+    if (lastResult) download(`giottolens-summary-${lastResult.summary.mode}-${lastResult.summary.cold ? 'cold' : 'warm'}-${stamp()}.csv`,
       toCsv([{ ...lastResult.summary, holds_ms: lastResult.holds.map(h => Number.isFinite(h) ? Math.round(h) : 'NA').join(' ') }]));
   });
-  el.append(text, row);
+  el.append(text, opts, row);
   return el;
+}
+
+function syncControls(): void {
+  if (!hud) return;
+  const sel = hud.querySelector('.perf-mode') as HTMLSelectElement | null;
+  const box = hud.querySelector('.perf-cache') as HTMLInputElement | null;
+  if (sel) sel.value = drawMode();
+  if (box) box.checked = tileCache();
 }
 
 function drawHud(): void {
   const view = spatialView();
   if (!shown && !running) { hud?.remove(); return; }
   if (!view?.root) return;
-  hud ??= buildHud();
+  if (!hud) { hud = buildHud(); syncControls(); }
   if (hud.parentElement !== view.root) view.root.append(hud);
   const fs = recent.map(r => r.f);
   const last = fs[fs.length - 1];
@@ -310,11 +357,11 @@ function drawHud(): void {
   }
   if (running) {
     const t = performance.now() - running.t0;
-    lines.push(`benchmark ${running.rec.cold ? 'cold' : 'warm'}: ` +
+    lines.push(`benchmark ${running.rec.mode} ${running.rec.cold ? 'cold' : 'warm'}: ` +
       (t <= running.total ? `${(t / 1000).toFixed(1)} / ${(running.total / 1000).toFixed(1)} s` : 'waiting for tiles…'));
   } else if (lastResult) {
     const s = lastResult.summary;
-    lines.push(`last run (${s.cold ? 'cold' : 'warm'}): fps ${s.fps_mean}   p95 ${s.frame_ms_p95} ms   long ${s.long_frames_50}`,
+    lines.push(`last run (${s.mode}${s.tile_cache ? '' : ', no cache'}, ${s.cold ? 'cold' : 'warm'}): fps ${s.fps_mean}   p95 ${s.frame_ms_p95} ms   long ${s.long_frames_50}`,
       `  coverage ${s.coverage_moving}   settle ${s.settle_ms_mean} / ${s.settle_ms_max} ms   ${s.mb_fetched} MB`);
   }
   (hud.querySelector('.perf-text') as HTMLElement).textContent = lines.join('\n');
@@ -340,8 +387,14 @@ export function initPerf(): void {
   try { saved = globalThis.localStorage?.getItem(STORAGE_KEY) === 'on'; } catch { /* storage off */ }
   if (saved) showPerf(true);
   onMessage('perf', ({ show }: { show?: boolean }) => { showPerf(show !== false); return { shown }; });
-  onMessage('benchmark', async ({ cold, speed }: { cold?: boolean; speed?: number }) => {
-    const r = await runBenchmark({ cold: cold !== false, speed: Number.isFinite(speed) && speed! > 0 ? speed : 1 });
+  onMessage('draw_mode', ({ mode, cache }: { mode?: DrawMode; cache?: boolean }) => {
+    useDrawMode(mode ?? drawMode(), typeof cache === 'boolean' ? cache : tileCache());
+    return { mode: drawMode(), cache: tileCache() };
+  });
+  onMessage('benchmark', async ({ cold, speed, mode, cache }:
+      { cold?: boolean; speed?: number; mode?: DrawMode; cache?: boolean }) => {
+    const r = await runBenchmark({ cold: cold !== false, speed: Number.isFinite(speed) && speed! > 0 ? speed : 1,
+      mode: mode ?? undefined, cache: typeof cache === 'boolean' ? cache : undefined });
     return { summary: r.summary, frames: framesColumns(r.frames), holds: r.holds };
   });
 }

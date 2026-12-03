@@ -15,3 +15,28 @@ export function takeRenderMs(): number { const v = renderMs; renderMs = 0; retur
 /** deck.gl's metrics, sent once a second (Deck `_onMetrics`) */
 export function noteDeckMetrics(m: Record<string, number>): void { if (on) deckMetrics = { ...m }; }
 export const lastDeckMetrics = (): Record<string, number> | null => deckMetrics;
+
+// How cells with polygons are drawn, for comparing the methods in one session:
+// 'simplified', outlines at every zoom, simplified by zoom level; 'outlines',
+// outlines at every zoom in full; 'centroids', dots below outline zoom and
+// full outlines from there, the dots kept until every tile in view is loaded.
+// `tileCache` off: only the tiles in view load, and they are dropped when
+// they leave it. Kept in localStorage 'giottolens.perf_mode'.
+export type DrawMode = 'simplified' | 'outlines' | 'centroids';
+export const DRAW_MODES: DrawMode[] = ['simplified', 'outlines', 'centroids'];
+const MODE_KEY = 'giottolens.perf_mode';
+let mode: DrawMode = 'simplified';
+let cacheOn = true;
+try {
+  const v = JSON.parse(globalThis.localStorage?.getItem(MODE_KEY) ?? 'null');
+  if (v && DRAW_MODES.includes(v.mode)) mode = v.mode;
+  if (v && typeof v.cache === 'boolean') cacheOn = v.cache;
+} catch { /* storage off */ }
+
+export const drawMode = (): DrawMode => mode;
+export const tileCache = (): boolean => cacheOn;
+export function setDrawMode(m: DrawMode, cache: boolean = cacheOn): void {
+  mode = m;
+  cacheOn = cache;
+  try { globalThis.localStorage?.setItem(MODE_KEY, JSON.stringify({ mode, cache })); } catch { /* storage off */ }
+}

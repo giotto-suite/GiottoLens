@@ -6,6 +6,9 @@
   view, loaded and loading, tile cache, memory and requests. `viewer$benchmark()`, or the
   monitor's run buttons, moves the view along a fixed camera path and records every frame;
   it returns a summary and the frames, which the monitor also saves as CSV.
+  `viewer$draw_mode()`, or the monitor's menu, switches how cells with polygons are drawn
+  (simplified outlines, full outlines, or dots below outline zoom) and the tile cache, so the
+  methods can be benchmarked in one session.
 
 * Cell outlines load for half a view around the spatial view as well, nearest its center
   first, and stay loaded after they leave it, up to 256 MB. Cells whose outlines are still

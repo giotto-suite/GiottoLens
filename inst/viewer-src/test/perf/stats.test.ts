@@ -65,13 +65,13 @@ describe('summarize', () => {
         frame({ t: 80, frame_ms: 60, moving: 1, outlined: 20, vertices: 300, coverage: 1, lod_um: 1 }),
         frame({ t: 96, frame_ms: 16 })],
       holds: [120, NaN], final_settle_ms: 40, requests: 3, bytes: 2 * 1048576, request_ms: [10, 30],
-      deck_cpu_ms: [2, 4], deck_gpu_ms: [1], gpu_mb: [50, 60], cold: true, speed: 1,
+      deck_cpu_ms: [2, 4], deck_gpu_ms: [1], gpu_mb: [50, 60], cold: true, speed: 1, mode: 'outlines', tile_cache: false,
     };
     const s = summarize(run);
     expect(s).toMatchObject({ frames: 4, frame_ms_max: 60, long_frames_50: 1, long_frames_33: 1, outlined_max: 20,
       vertices_max: 300, vertices_per_cell: 17.5, coverage_moving: 0.75, incomplete_frames_pct: 50,
       settle_ms_mean: 120, stops_not_settled: 1, requests: 3, mb_fetched: 2, deck_cpu_ms: 3, gpu_mb_max: 60,
-      lod_levels_um: '0 1 2', cold: true });
+      lod_levels_um: '0 1 2', cold: true, mode: 'outlines', tile_cache: false });
   });
 });
 

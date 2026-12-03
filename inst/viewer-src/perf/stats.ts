@@ -136,6 +136,8 @@ export interface RunRecord {
   gpu_mb: number[];
   cold: boolean;
   speed: number;
+  mode: string;                // perf/hooks.ts drawMode()
+  tile_cache: boolean;
 }
 
 const r1 = (x: number): number => Number.isFinite(x) ? Math.round(x * 10) / 10 : NaN;
@@ -150,6 +152,8 @@ export function summarize(run: RunRecord): Record<string, number | string | bool
   const drawn = f.filter(x => x.outlined > 0);
   const levels = [...new Set(f.map(x => x.lod_um))].sort((a, b) => a - b);
   return {
+    mode: run.mode,
+    tile_cache: run.tile_cache,
     cold: run.cold,
     speed: run.speed,
     duration_s: r1(dur / 1000),

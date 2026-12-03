@@ -6,6 +6,7 @@ import { store, actions } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 import { txDrawTiles, visibleTiles } from '../data/tiles.js';
 import { lodEnabled, lodLevel, polygonsAt } from '../data/simplify.ts';
+import { drawMode } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark } from './marks.ts';
@@ -98,8 +99,10 @@ export function renderLayers(view) {
     const geometry  = !!cellLayer.geometry;
     const mark      = drawnMark(cellLayer, s.cellMark);
     // Cells with polygons draw their outlines at every zoom; with a mark set,
-    // the mark replaces them below outline zoom
-    const polygons  = geometry && !(mark && !outlines);
+    // the mark replaces them below outline zoom ('centroids': dots, perf/hooks.ts)
+    const mode      = drawMode();
+    const centroids = mode === 'centroids';
+    const polygons  = geometry && (centroids ? outlines : !(mark && !outlines));
     const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;
@@ -113,7 +116,7 @@ export function renderLayers(view) {
     const selColor  = [...s.selectionColor, 255];
     const lineKey   = lineColor.join(',') + ';' + selColor.join(',');
     // outlines simplified by zoom (data/simplify.ts)
-    const tol       = _lodTol = lodEnabled() ? lodLevel(viewState.zoom, _lodTol) : 0;
+    const tol       = _lodTol = mode === 'simplified' && lodEnabled() ? lodLevel(viewState.zoom, _lodTol) : 0;
     if (view.el.polyDetail) view.el.polyDetail.textContent =
       loaded.length && tol > 0 ? `outlines ${tol} µm` : '';
 
@@ -146,7 +149,7 @@ export function renderLayers(view) {
     }
 
     // Cells of the tiles in view still loading, as a dot or their mark
-    const tileDots = colors ? once(colors, () => new Map()) : null;
+    const tileDots = colors && !centroids ? once(colors, () => new Map()) : null;
     for (const t of tileDots ? tiles : []) {
       const off = t.offset ?? 0, n = t.n ?? 0;
       if (!n || state.cache.has(`polygons:${t.index}`)) continue;
@@ -163,8 +166,8 @@ export function renderLayers(view) {
     }
 
     // Cells drawn from the cell table, as a dot or their mark, where no
-    // outlines are drawn
-    if (!polygons) {
+    // outlines are drawn ('centroids': also until every tile in view is loaded)
+    if (!polygons || (centroids && loaded.length < tiles.length)) {
       layers.push(cellMarkLayer({
         mark, zoom: viewState.zoom,
         data: once(colors, () => ({ length: state.cells.n, attributes: {
