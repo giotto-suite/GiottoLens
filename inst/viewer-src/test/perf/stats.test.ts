@@ -3,7 +3,7 @@ import { quantile, sceneOf, lodOf, pathSteps, pathDuration, poseAt, summarize, f
   BENCH_PATH, PATH_START, type Frame, type RunRecord } from '../../perf/stats.ts';
 
 const frame = (o: Partial<Frame>): Frame => ({ t: 0, frame_ms: 16, render_ms: 1, attr_ms: 0, swaps: 0, levels_pending: 0, moving: 0, zoom: 0, outlined: 0,
-  vertices: 0, dots: 0, tx_points: 0, lod_um: 0, tiles_visible: 1, tiles_loaded: 1, pending: 0, coverage: 1,
+  vertices: 0, dots: 0, tx_points: 0, lod_um: 0, lod_px: 0, tiles_visible: 1, tiles_loaded: 1, pending: 0, coverage: 1,
   cache_mb: 0, heap_mb: 100, ...o });
 
 describe('quantile', () => {

@@ -17,7 +17,7 @@ import { visibleTiles } from '../data/tiles.js';
 // @ts-ignore: plain JS module
 import { viewportSize, withZoom } from '../ui/dom.js';
 import { levelsPending } from '../data/poly-levels.ts';
-import { setPerfOn, takeRenderMs, takeSwaps, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
+import { setPerfOn, takeRenderMs, takeSwaps, takeLodPx, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
   type DrawMode } from './hooks.ts';
 import { sceneOf, lodOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv, FRAME_COLUMNS,
   type Frame, type RunRecord } from './stats.ts';
@@ -95,7 +95,7 @@ function sample(now: number, dt: number, t: number, moving: boolean): Frame | nu
     t, frame_ms: dt, render_ms: takeRenderMs(), attr_ms: attr, swaps: takeSwaps(), levels_pending: levelsPending(),
     moving: moving ? 1 : 0, zoom: view.viewState.zoom,
     outlined: scene.outlined, vertices: scene.vertices, dots: scene.dots, tx_points: scene.tx_points,
-    lod_um: lodOf(view.el?.polyDetail?.textContent),
+    lod_um: lodOf(view.el?.polyDetail?.textContent), lod_px: takeLodPx(),
     tiles_visible: tiles.length, tiles_loaded: loaded, pending,
     coverage: tiles.length ? (all ? have / all : loaded / tiles.length) : 1,
     cache_mb: cacheMb, heap_mb: mem ? mem.usedJSHeapSize / 1048576 : NaN,
@@ -370,7 +370,7 @@ function drawHud(): void {
     lines.push(
       `outlined ${k(last.outlined)}   dots ${k(last.dots)}   tx ${k(last.tx_points)}`,
       `vertices ${k(last.vertices)}   ${last.outlined ? ms(last.vertices / last.outlined) : '–'}/cell   ` +
-        `level ${last.lod_um ? last.lod_um + ' µm' : 'full'}   zoom ${last.zoom.toFixed(2)}`,
+        `level ${last.lod_um ? last.lod_um + ' µm' : 'full'} (${ms(last.lod_px)} px)   zoom ${last.zoom.toFixed(2)}`,
       `tiles ${last.tiles_loaded}/${last.tiles_visible} in view   loading ${last.pending}   ` +
         `coverage ${Math.round(100 * last.coverage)}%`,
       `cache ${ms(last.cache_mb)} MB (${cacheTiles} tiles)   heap ${ms(last.heap_mb)} MB   gpu ${ms((m?.gpuMemory ?? NaN) / 1048576)} MB`,

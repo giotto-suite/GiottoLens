@@ -18,6 +18,12 @@ export function noteSwaps(n: number): void { if (on) swaps += n; }
 /** The tiles that changed level since the last call */
 export function takeSwaps(): number { const v = swaps; swaps = 0; return v; }
 
+let lodPx = 0;
+/** The largest outline error on screen this frame, in pixels (render/poly-swap.ts) */
+export function noteLodPx(px: number): void { if (on) lodPx = Math.max(lodPx, px); }
+/** That error since the last call */
+export function takeLodPx(): number { const v = lodPx; lodPx = 0; return v; }
+
 /** deck.gl's metrics, sent once a second (Deck `_onMetrics`) */
 export function noteDeckMetrics(m: Record<string, number>): void { if (on) deckMetrics = { ...m }; }
 export const lastDeckMetrics = (): Record<string, number> | null => deckMetrics;

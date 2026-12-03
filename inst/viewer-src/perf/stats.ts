@@ -16,6 +16,7 @@ export interface Frame {
   dots: number;           // cells drawn as dots or their mark
   tx_points: number;      // transcript points drawn
   lod_um: number;         // outline simplification in µm, 0: full outlines
+  lod_px: number;         // largest outline error on screen, pixels, of the levels drawn
   tiles_visible: number;  // polygon tiles in view
   tiles_loaded: number;   // of those, loaded
   pending: number;        // polygon tiles loading
@@ -25,7 +26,7 @@ export interface Frame {
 }
 
 export const FRAME_COLUMNS: (keyof Frame)[] = ['t', 'frame_ms', 'render_ms', 'attr_ms', 'swaps', 'levels_pending', 'moving', 'zoom', 'outlined',
-  'vertices', 'dots', 'tx_points', 'lod_um', 'tiles_visible', 'tiles_loaded', 'pending', 'coverage',
+  'vertices', 'dots', 'tx_points', 'lod_um', 'lod_px', 'tiles_visible', 'tiles_loaded', 'pending', 'coverage',
   'cache_mb', 'heap_mb'];
 
 /** The `q` quantile of `xs` (linear between ranks); NaN when empty */
@@ -189,6 +190,9 @@ export function summarize(run: RunRecord): Record<string, number | string | bool
     vertices_per_cell: r1(drawn.length ? mean(drawn.map(x => x.vertices / x.outlined)) : NaN),
     dots_max: f.length ? Math.max(...f.map(x => x.dots)) : 0,
     lod_levels_um: levels.join(' '),
+    lod_px_p95: r1(quantile(f.map(x => x.lod_px), 0.95)),
+    lod_px_max: r1(f.length ? Math.max(...f.map(x => x.lod_px)) : NaN),
+    lod_over_2px_pct: r1(f.length ? 100 * f.filter(x => x.lod_px > 2).length / f.length : NaN),
     coverage_moving: r3(mean(moving.map(x => x.coverage))),
     incomplete_frames_pct: r1(moving.length ? 100 * moving.filter(x => x.coverage < 1).length / moving.length : NaN),
     settle_ms_mean: r1(mean(run.holds)),

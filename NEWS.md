@@ -5,8 +5,9 @@
   is built, and one tile a frame changes level, nearest the center of the view first; tiles
   with no level built yet are drawn as dots. The performance monitor records deck.gl's buffer
   rebuild time per frame, the tiles that change level, the levels being built and the main
-  thread's long tasks. While the view zooms faster than 2 levels a second, tiles keep the
-  level they show. Outlines narrower than 0.1 pixels are not drawn, except around selected
+  thread's long tasks, and the largest outline error on screen, in pixels, of the levels drawn.
+  While the view zooms faster than 2 levels a second, tiles keep the level they show as long
+  as it is within 2 pixels of the outlines in full. Outlines narrower than 0.1 pixels are not drawn, except around selected
   cells.
 
 * A performance monitor over the spatial view, from the bottom bar's gauge button or

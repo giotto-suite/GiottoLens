@@ -7,10 +7,10 @@ import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/const
 import { txDrawTiles, visibleTiles } from '../data/tiles.js';
 import { lodEnabled, lodLevel } from '../data/simplify.ts';
 import { levelOf } from '../data/poly-levels.ts';
-import { pickLevels } from './poly-swap.ts';
+import { pickLevels, levelErrorPx } from './poly-swap.ts';
 // @ts-ignore: plain JS module
 import { requestRender } from './schedule.js';
-import { drawMode, noteSwaps } from '../perf/hooks.ts';
+import { drawMode, noteSwaps, noteLodPx } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark } from './marks.ts';
@@ -36,8 +36,10 @@ let _lodTol = null;
 const _shown = new WeakMap();
 // Polygon tiles that change level in one frame
 const SWAPS_PER_FRAME = 1;
-// Above this zoom speed (levels a second) tiles keep the level they show
+// Above this zoom speed (levels a second) tiles keep the level they show,
+// while it is within HOLD_MAX_PX screen pixels of the outlines in full
 const HOLD_ZOOM_SPEED = 2;
+const HOLD_MAX_PX = 2;
 // Outlines narrower than this (pixels) are not drawn, except for selected cells
 const MIN_OUTLINE_PX = 0.1;
 let _lastZoom = null, _lastT = 0;
@@ -148,8 +150,9 @@ export function renderLayers(view) {
     const picked = pickLevels(loaded.map(([, d]) => {
       const sh = _shown.get(d);
       return { shown: sh?.level ?? null, shownTol: sh?.tol ?? null, want: tol, ready: levelOf(d, tol) };
-    }), SWAPS_PER_FRAME, speed > HOLD_ZOOM_SPEED);
+    }), SWAPS_PER_FRAME, speed > HOLD_ZOOM_SPEED, Math.pow(2, viewState.zoom), HOLD_MAX_PX);
     noteSwaps(picked.swaps);
+    noteLodPx(levelErrorPx(picked.tols, Math.pow(2, viewState.zoom)));
     if (picked.deferred) requestRender();
     const drawn = new Set();
     // no outline layer for outlines too narrow to see and nothing selected

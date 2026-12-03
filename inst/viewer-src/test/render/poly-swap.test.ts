@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickLevels } from '../../render/poly-swap.ts';
+import { pickLevels, levelErrorPx } from '../../render/poly-swap.ts';
 
 describe('pickLevels', () => {
   it('changes at most the budget of tiles a frame, in order', () => {
@@ -22,6 +22,15 @@ describe('pickLevels', () => {
       { shown: null, shownTol: null, want: 2, ready: 'b2' },
     ], 1, true);
     expect(r).toEqual({ use: ['a1', 'b2'], tols: [1, 2], swaps: 1, deferred: true });
+  });
+  it('changes a held level once it is coarser than the limit on screen', () => {
+    const item = { shown: 'a4', shownTol: 4, want: 0.5, ready: 'a05' };
+    expect(pickLevels([item], 1, true, 0.25, 2).use).toEqual(['a4']);
+    expect(pickLevels([item], 1, true, 1, 2).use).toEqual(['a05']);
+  });
+  it('gives the largest error on screen', () => {
+    expect(levelErrorPx([4, null, 0.5], 0.5)).toBe(2);
+    expect(levelErrorPx([null], 1)).toBe(0);
   });
   it('does not count a tile already at its level', () => {
     const r = pickLevels([{ shown: 'a2', shownTol: 2, want: 2, ready: 'a2' }, { shown: null, shownTol: null, want: 2, ready: 'b2' }]);
