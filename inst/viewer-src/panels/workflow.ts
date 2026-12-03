@@ -213,6 +213,10 @@ export function initWorkflow(opts: { refresh: () => void; place: () => void; hel
     refresh();
     renderLibrary();
   });
+  // A drag whose source was redrawn away gets no dragend (Chrome fires none at
+  // a removed node) and would hold R's updates back for good; no pointer goes
+  // down during a drag, so one that does ends it
+  window.addEventListener('pointerdown', () => { if (dragging) endDrag(); }, true);
   store.subscribe(s => s.drawerWidth, placeLibrary);
   store.subscribe(s => s.workflowLayout, () => { refresh(); requestAnimationFrame(placeLibrary); });
   store.subscribe(s => s.libraryClosed, renderLibrary);
