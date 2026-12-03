@@ -36,6 +36,11 @@ let _lodTol = null;
 const _shown = new WeakMap();
 // Polygon tiles that change level in one frame
 const SWAPS_PER_FRAME = 1;
+// Above this zoom speed (levels a second) tiles keep the level they show
+const HOLD_ZOOM_SPEED = 2;
+// Outlines narrower than this (pixels) are not drawn, except for selected cells
+const MIN_OUTLINE_PX = 0.1;
+let _lastZoom = null, _lastT = 0;
 function once(key, make) {
   let v = _memo.get(key);
   if (!v) { v = make(); _memo.set(key, v); }
@@ -134,13 +139,21 @@ export function renderLayers(view) {
     const [cx, cy] = viewState.target;
     const dist = t => Math.hypot((t.xmin + t.xmax) / 2 - cx, (t.ymin + t.ymax) / 2 - cy);
     loaded.sort(([a], [b]) => dist(a) - dist(b));
+    // during a fast zoom, tiles that show a level keep it
+    const now = performance.now();
+    const speed = _lastZoom == null || now <= _lastT ? 0
+      : Math.abs(viewState.zoom - _lastZoom) / ((now - _lastT) / 1000);
+    _lastZoom = viewState.zoom;
+    _lastT = now;
     const picked = pickLevels(loaded.map(([, d]) => {
       const sh = _shown.get(d);
       return { shown: sh?.level ?? null, shownTol: sh?.tol ?? null, want: tol, ready: levelOf(d, tol) };
-    }), SWAPS_PER_FRAME);
+    }), SWAPS_PER_FRAME, speed > HOLD_ZOOM_SPEED);
     noteSwaps(picked.swaps);
     if (picked.deferred) requestRender();
     const drawn = new Set();
+    // no outline layer for outlines too narrow to see and nothing selected
+    const lines = lineWidth >= MIN_OUTLINE_PX || sel.count > 0;
 
     loaded.forEach(([t, d], i) => {
       const p = picked.use[i];
@@ -163,14 +176,16 @@ export function renderLayers(view) {
         onHover: onHoverCell(i => off + i),
         updateTriggers: { getFillColor: [s.metaVersion, s.colorBy] },
       }));
-      layers.push(new PathLayer({
-        id: `poly-line-${t.index}`, data: lineData,
-        getColor: (_, { index }) => mask && mask[off + index] ? selColor : lineColor,
-        getWidth: (_, { index }) => mask && mask[off + index] ? selWidth : lineWidth,
-        widthUnits: 'pixels', widthMinPixels: Math.min(1, lineWidth),
-        opacity: s.layers.poly.alpha,
-        updateTriggers: { getColor: [sel.version, lineKey], getWidth: [sel.version, lineWidth] },
-      }));
+      if (lines) {
+        layers.push(new PathLayer({
+          id: `poly-line-${t.index}`, data: lineData,
+          getColor: (_, { index }) => mask && mask[off + index] ? selColor : lineColor,
+          getWidth: (_, { index }) => mask && mask[off + index] ? selWidth : lineWidth,
+          widthUnits: 'pixels', widthMinPixels: Math.min(1, lineWidth),
+          opacity: s.layers.poly.alpha,
+          updateTriggers: { getColor: [sel.version, lineKey], getWidth: [sel.version, lineWidth] },
+        }));
+      }
     });
 
     // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark

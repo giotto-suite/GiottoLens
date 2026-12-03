@@ -45,8 +45,9 @@ export interface Scene { outlined: number; vertices: number; dots: number; tx_po
 
 const DOT_LAYERS = ['cell-centroids', 'cell-circles', 'cell-squares', 'cell-hexagons'];
 
-/** What the layers draw, by layer id: outlines (poly-line-*), cells as dots
- *  or marks (cell-*), transcripts (tx-*) */
+/** What the layers draw, by layer id: cells with their polygons (poly-fill-*,
+ *  whose outline layer may be left out), cells as dots or marks (cell-*),
+ *  transcripts (tx-*) */
 export function sceneOf(layers: any[]): Scene {
   const s: Scene = { outlined: 0, vertices: 0, dots: 0, tx_points: 0, layers: 0 };
   for (const l of layers) {
@@ -55,9 +56,9 @@ export function sceneOf(layers: any[]): Scene {
     const id: string = l.id ?? '';
     const d = l.props?.data;
     const n = typeof d?.length === 'number' ? d.length : 0;
-    if (id.startsWith('poly-line-')) {
+    if (id.startsWith('poly-fill-')) {
       s.outlined += n;
-      s.vertices += (d?.attributes?.getPath?.value?.length ?? 0) / 2;
+      s.vertices += (d?.attributes?.getPolygon?.value?.length ?? 0) / 2;
     } else if (DOT_LAYERS.some(p => id.startsWith(p))) s.dots += n;
     else if (id.startsWith('tx-')) s.tx_points += n;
   }

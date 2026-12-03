@@ -15,11 +15,11 @@ describe('quantile', () => {
 });
 
 describe('sceneOf', () => {
-  it('counts outlines, vertices, dots and transcripts by layer id', () => {
+  it('counts cells with polygons, vertices, dots and transcripts by layer id', () => {
     const s = sceneOf([
-      { id: 'poly-fill-1', props: { data: { length: 3 } } },
-      { id: 'poly-line-1', props: { data: { length: 3, attributes: { getPath: { value: new Float32Array(24) } } } } },
-      { id: 'poly-line-2', props: { data: { length: 2, attributes: { getPath: { value: new Float32Array(10) } } } } },
+      { id: 'poly-line-1', props: { data: { length: 3 } } },
+      { id: 'poly-fill-1', props: { data: { length: 3, attributes: { getPolygon: { value: new Float32Array(24) } } } } },
+      { id: 'poly-fill-2', props: { data: { length: 2, attributes: { getPolygon: { value: new Float32Array(10) } } } } },
       { id: 'cell-centroids-4', props: { data: { length: 7 } } },
       { id: 'cell-circles', props: { data: { length: 5 } } },
       { id: 'tx-transcripts:3', props: { data: { length: 100 } } },
