@@ -44,14 +44,14 @@ describe('camera path', () => {
     expect(steps).toHaveLength(BENCH_PATH.length);
     expect(steps[0].from).toEqual(PATH_START);
     expect(steps[1].t0).toBe(steps[0].end);
-    expect(pathDuration(steps)).toBe(21000);
-    expect(pathDuration(pathSteps(undefined, undefined, 2))).toBe(10500);
+    expect(pathDuration(steps)).toBe(12100);
+    expect(pathDuration(pathSteps(undefined, undefined, 2))).toBe(6050);
   });
   it('moves linearly, then stops', () => {
-    const mid = poseAt(steps, 1250);
+    const mid = poseAt(steps, 375);
     expect(mid.moving).toBe(true);
-    expect(mid.pose.dz).toBeCloseTo(2.5);
-    const stop = poseAt(steps, 3000);
+    expect(mid.pose.dz).toBeCloseTo(3);
+    const stop = poseAt(steps, 1000);
     expect(stop).toMatchObject({ moving: false, step: 0, done: false });
     expect(stop.pose).toEqual(BENCH_PATH[0].to);
     expect(poseAt(steps, 30000)).toMatchObject({ done: true, moving: false });

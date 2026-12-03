@@ -76,13 +76,16 @@ export interface Pose { x: number; y: number; dz: number }
 export interface Leg { to: Pose; ms: number; hold: number }
 
 export const PATH_START: Pose = { x: 0.5, y: 0.5, dz: 0 };
+// Zooms at 7 to 8 levels a second and pans at 3 to 4 views a second
 export const BENCH_PATH: Leg[] = [
-  { to: { x: 0.5, y: 0.5, dz: 5 }, ms: 2500, hold: 1500 },     // zoom in at the center
-  { to: { x: 0.62, y: 0.5, dz: 5 }, ms: 2000, hold: 1000 },    // pan
-  { to: { x: 0.5, y: 0.5, dz: 0 }, ms: 2500, hold: 1500 },     // zoom out to the fitted view
-  { to: { x: 0.3, y: 0.35, dz: 3 }, ms: 2000, hold: 1000 },    // zoom in elsewhere
-  { to: { x: 0.7, y: 0.65, dz: 3 }, ms: 2500, hold: 1000 },    // pan across
-  { to: { x: 0.5, y: 0.5, dz: -0.5 }, ms: 2000, hold: 1500 },  // zoom out past the fitted view
+  { to: { x: 0.5, y: 0.5, dz: 6 }, ms: 750, hold: 1000 },      // zoom in at the center
+  { to: { x: 0.53, y: 0.5, dz: 6 }, ms: 700, hold: 700 },      // pan
+  { to: { x: 0.5, y: 0.5, dz: 0 }, ms: 750, hold: 1000 },      // zoom out to the fitted view
+  { to: { x: 0.35, y: 0.4, dz: 4 }, ms: 600, hold: 700 },      // zoom in elsewhere
+  { to: { x: 0.55, y: 0.55, dz: 4 }, ms: 1000, hold: 700 },    // pan across
+  { to: { x: 0.5, y: 0.5, dz: -0.5 }, ms: 600, hold: 1000 },   // zoom out past the fitted view
+  { to: { x: 0.6, y: 0.45, dz: 5 }, ms: 650, hold: 300 },      // zoom in
+  { to: { x: 0.6, y: 0.45, dz: 0 }, ms: 650, hold: 1000 },     // and straight back out
 ];
 
 export interface Step { from: Pose; to: Pose; t0: number; t1: number; end: number }

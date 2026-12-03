@@ -1479,10 +1479,11 @@ LensViewer <- R6::R6Class("LensViewer",
         },
 
         #' @description Runs the benchmark: the spatial view follows a fixed
-        #'   camera path from the fitted view (zooms in 5 levels at the center,
-        #'   pans, zooms out, zooms in 3 levels elsewhere, pans across and zooms
-        #'   out past the fitted view; 21 s at `speed = 1`, with a stop after
-        #'   each move) and the viewer records every frame.
+        #'   camera path from the fitted view (zooms in 6 levels at the center,
+        #'   pans, zooms out, zooms in 4 levels elsewhere, pans across, zooms out
+        #'   past the fitted view, then zooms in 5 levels and straight back out;
+        #'   zooms at 7 to 8 levels a second, 12.1 s at `speed = 1`, with a stop
+        #'   after each move) and the viewer records every frame.
         #' @param cold `TRUE` drops the loaded tiles first; `FALSE` keeps them
         #' @param speed Pace of the path; `2` runs it in half the time
         #' @param timeout Seconds to wait for the result

@@ -1358,10 +1358,11 @@ polygon tile requests.
 \if{latex}{\out{\hypertarget{method-LensViewer-benchmark}{}}}
 \subsection{\code{LensViewer$benchmark()}}{
   Runs the benchmark: the spatial view follows a fixed
-camera path from the fitted view (zooms in 5 levels at the center,
-pans, zooms out, zooms in 3 levels elsewhere, pans across and zooms
-out past the fitted view; 21 s at \code{speed = 1}, with a stop after
-each move) and the viewer records every frame.
+camera path from the fitted view (zooms in 6 levels at the center,
+pans, zooms out, zooms in 4 levels elsewhere, pans across, zooms out
+past the fitted view, then zooms in 5 levels and straight back out;
+zooms at 7 to 8 levels a second, 12.1 s at \code{speed = 1}, with a stop
+after each move) and the viewer records every frame.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$benchmark(cold = TRUE, speed = 1, timeout = 180)}
