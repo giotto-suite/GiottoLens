@@ -1,5 +1,12 @@
 # GiottoLens (development version)
 
+* A performance monitor over the spatial view, from the bottom bar's gauge button or
+  `viewer$perf()`: frame rate, frame and layer build times, deck.gl's CPU and GPU time per
+  frame, cells drawn with outlines and as dots, outline vertices and level, polygon tiles in
+  view, loaded and loading, tile cache, memory and requests. `viewer$benchmark()`, or the
+  monitor's run buttons, moves the view along a fixed camera path and records every frame;
+  it returns a summary and the frames, which the monitor also saves as CSV.
+
 * Cell outlines load for half a view around the spatial view as well, nearest its center
   first, and stay loaded after they leave it, up to 256 MB. Cells whose outlines are still
   loading are drawn as dots, or their mark. An outline level stays drawn until the zoom is a

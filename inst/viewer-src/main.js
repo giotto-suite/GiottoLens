@@ -21,6 +21,7 @@ import { initReleaseGuard } from './ui/release.js';
 import { initSelectionBar, initRStatus, initPanelsToggle } from './ui/selbar.js';
 import { initJobs } from './ui/jobs.ts';
 import { initLog, logEntries } from './ui/log.ts';
+import { initPerf } from './perf/monitor.ts';
 import { initRegistration } from './ui/registration.ts';
 import { showStartPage } from './ui/start.ts';
 import { initDock, refreshBuiltins, refreshCharts, pushPanel, removePanel, panelHandle } from './panels/dock.ts';
@@ -237,6 +238,7 @@ async function main() {
   initRegistration();
 
   initRemote();
+  initPerf();
   // Preferences come before the saved config. A config field still holding
   // the old preference takes the new one.
   onMessage('preferences', applyPrefs);

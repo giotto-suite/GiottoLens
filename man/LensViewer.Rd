@@ -81,6 +81,8 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-show_genes}{\code{LensViewer$show_genes()}}
     \item \href{#method-LensViewer-screenshot}{\code{LensViewer$screenshot()}}
     \item \href{#method-LensViewer-log}{\code{LensViewer$log()}}
+    \item \href{#method-LensViewer-perf}{\code{LensViewer$perf()}}
+    \item \href{#method-LensViewer-benchmark}{\code{LensViewer$benchmark()}}
     \item \href{#method-LensViewer-describe}{\code{LensViewer$describe()}}
     \item \href{#method-LensViewer-rules}{\code{LensViewer$rules()}}
     \item \href{#method-LensViewer-wait_for_selection}{\code{LensViewer$wait_for_selection()}}
@@ -1324,6 +1326,63 @@ viewer shows instead of the console), newest last
       \item{\code{n}}{Number of entries}
     }
     \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-perf"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-perf}{}}}
+\subsection{\code{LensViewer$perf()}}{
+  Shows or hides the performance monitor over the spatial
+view (also the bottom bar's gauge button): frame rate, frame and
+layer build times, deck.gl's CPU and GPU time per frame, cells drawn
+with outlines and as dots, outline vertices and level, the polygon
+tiles in view, loaded and loading, the tile cache, memory and
+polygon tile requests.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$perf(show = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{show}}{\code{TRUE} to show it, \code{FALSE} to hide it}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-benchmark"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-benchmark}{}}}
+\subsection{\code{LensViewer$benchmark()}}{
+  Runs the benchmark: the spatial view follows a fixed
+camera path from the fitted view (zooms in 5 levels at the center,
+pans, zooms out, zooms in 3 levels elsewhere, pans across and zooms
+out past the fitted view; 21 s at \code{speed = 1}, with a stop after
+each move) and the viewer records every frame.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$benchmark(cold = TRUE, speed = 1, timeout = 180)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{cold}}{\code{TRUE} drops the loaded tiles first; \code{FALSE} keeps them}
+      \item{\code{speed}}{Pace of the path; \code{2} runs it in half the time}
+      \item{\code{timeout}}{Seconds to wait for the result}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list: \code{summary}, a one-row data.frame (frame rate, frame
+and layer build times in ms, long frames, cells, vertices and
+levels drawn, tile coverage while moving, settle times, requests,
+cache and memory); \code{frames}, a data.frame with one row per frame;
+and \code{holds}, the ms from each stop until all tiles in view loaded
+(\code{NA}: not before the next move).
   }
 }
 

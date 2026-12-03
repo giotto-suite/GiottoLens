@@ -1466,6 +1466,43 @@ LensViewer <- R6::R6Class("LensViewer",
             )
         },
 
+        #' @description Shows or hides the performance monitor over the spatial
+        #'   view (also the bottom bar's gauge button): frame rate, frame and
+        #'   layer build times, deck.gl's CPU and GPU time per frame, cells drawn
+        #'   with outlines and as dots, outline vertices and level, the polygon
+        #'   tiles in view, loaded and loading, the tile cache, memory and
+        #'   polygon tile requests.
+        #' @param show `TRUE` to show it, `FALSE` to hide it
+        perf = function(show = TRUE) {
+            private$request("perf", list(show = isTRUE(show)))
+            invisible(self)
+        },
+
+        #' @description Runs the benchmark: the spatial view follows a fixed
+        #'   camera path from the fitted view (zooms in 5 levels at the center,
+        #'   pans, zooms out, zooms in 3 levels elsewhere, pans across and zooms
+        #'   out past the fitted view; 21 s at `speed = 1`, with a stop after
+        #'   each move) and the viewer records every frame.
+        #' @param cold `TRUE` drops the loaded tiles first; `FALSE` keeps them
+        #' @param speed Pace of the path; `2` runs it in half the time
+        #' @param timeout Seconds to wait for the result
+        #' @return A list: `summary`, a one-row data.frame (frame rate, frame
+        #'   and layer build times in ms, long frames, cells, vertices and
+        #'   levels drawn, tile coverage while moving, settle times, requests,
+        #'   cache and memory); `frames`, a data.frame with one row per frame;
+        #'   and `holds`, the ms from each stop until all tiles in view loaded
+        #'   (`NA`: not before the next move).
+        benchmark = function(cold = TRUE, speed = 1, timeout = 180) {
+            r <- private$request("benchmark", list(cold = isTRUE(cold), speed = speed),
+                timeout = timeout)
+            num <- function(v) vapply(v, function(x) if (is.null(x)) NA_real_ else as.numeric(x), 0)
+            one <- function(x) if (is.null(x)) NA else x
+            list(
+                summary = as.data.frame(lapply(r$summary, one), stringsAsFactors = FALSE),
+                frames  = as.data.frame(lapply(r$frames, num)),
+                holds   = num(r$holds))
+        },
+
         #' @description A plain-text summary of the viewer for a person or an
         #'   agent that cannot see the screen: where the cells come from and how
         #'   they are drawn, the view in data coordinates, layers, colouring, the
