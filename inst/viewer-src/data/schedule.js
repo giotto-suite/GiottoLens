@@ -4,8 +4,8 @@
 import { state } from '../core/state.js';
 import { spatialView } from '../spatial/current.ts';
 import { store } from '../core/store.ts';
-import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constants.js';
-import { drawnMark } from '../render/marks.ts';
+import { TRANSCRIPT_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constants.js';
+import { drawsPolygons } from '../render/marks.ts';
 import { widen, nearestFirst, trimPolygons } from './poly-cache.ts';
 import { tileCache } from '../perf/hooks.ts';
 import { visibleTiles, loadTile, abortTiles, invalidateTx, txStride } from './tiles.js';
@@ -23,11 +23,10 @@ export function updateTiles(viewState) {
   const txLayer   = state.manifest.layers.transcripts;
   const cellLayer = state.manifest.layers.cells;
   const wantTx    = layers.tx.show && txLayer && viewState.zoom >= TRANSCRIPT_ZOOM_THRESHOLD;
-  // Outline tiles in view at every zoom when the cells have polygons
-  // (adr/0010); with a mark set, from half a zoom level below outline zoom
-  const marked    = !!drawnMark(cellLayer, store.getState().cellMark);
+  // Outline tiles from half a zoom level before polygons are drawn
+  // (render/marks.ts drawsPolygons())
   const wantPoly  = layers.poly.show && cellLayer?.geometry &&
-    (!marked || viewState.zoom >= POLYGON_ZOOM_THRESHOLD - 0.5);
+    drawsPolygons(cellLayer, viewState.zoom + 0.5, state.cells?.n ?? 0);
   // with a margin around the view, nearest the center first (data/poly-cache.ts)
   const cached    = tileCache();
   const polyTiles = !wantPoly ? [] : cached

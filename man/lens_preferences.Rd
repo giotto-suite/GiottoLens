@@ -56,6 +56,10 @@ The spatial view and scatter plots are dark in every theme (see
 \item \code{selection_color}: the color selected cells draw in, \code{"#rrggbb"} (see
 \link{LensViewer} \verb{$set_selection_color()}).
 \item \code{fill_opacity}: polygon fill opacity of a colored cell.
+\item \code{polygons_every_zoom}: cells with polygons draw them at every zoom when
+there are at most this many; with more, a cell under 2 pixels across
+draws as a circle of the cells' size, and polygon tiles load only where
+cells are wider.
 \item \code{expr_values}: the expression values the picker opens on, when the
 object has them.
 \item \code{de_values}: the expression values \code{compare_selections()} reads, when

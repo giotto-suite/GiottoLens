@@ -13,7 +13,7 @@ import { requestRender } from './schedule.js';
 import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
-import { cellMarkLayer, drawnMark } from './marks.ts';
+import { cellMarkLayer, drawnMark, shapeMark, drawsPolygons } from './marks.ts';
 import { liveView } from '../selection/live.ts';
 import { SolidPolygonLayer, ScatterplotLayer, PathLayer, PolygonLayer, TextLayer } from 'deck.gl';
 import { imageLayer } from './image-layer.ts';
@@ -43,6 +43,10 @@ const HOLD_MAX_PX = 2;
 // Outlines narrower than this (pixels) are not drawn, except for selected cells
 const MIN_OUTLINE_PX = 0.1;
 let _lastZoom = null, _lastT = 0;
+// Per-tile dot data of the cells whose outlines are not drawn yet, by tile
+// index, kept per colour array. Not in _memo: `colors` is also the key of the
+// whole-table dot data there.
+const _tileDots = new WeakMap();
 function once(key, make) {
   let v = _memo.get(key);
   if (!v) { v = make(); _memo.set(key, v); }
@@ -111,11 +115,11 @@ export function renderLayers(view) {
   if (s.layers.poly.show && s.layers.poly.alpha > 0 && state.cells) {
     const cellLayer = state.manifest.layers.cells;
     const geometry  = !!cellLayer.geometry;
-    const mark      = drawnMark(cellLayer, s.cellMark);
-    // Cells with polygons draw their outlines at every zoom; with a mark set,
-    // the mark replaces them below outline zoom
+    // Cells with polygons draw them once a cell is SHAPE_PX wide on screen, and
+    // their mark at true size below that (render/marks.ts)
+    const mark      = geometry ? shapeMark(cellLayer, s.cellMark) : drawnMark(cellLayer, s.cellMark);
     const mode      = drawMode();
-    const polygons  = geometry && !(mark && !outlines);
+    const polygons  = geometry && drawsPolygons(cellLayer, viewState.zoom, state.cells.n);
     const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;
@@ -189,7 +193,8 @@ export function renderLayers(view) {
     });
 
     // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark
-    const tileDots = colors ? once(colors, () => new Map()) : null;
+    let tileDots = colors ? _tileDots.get(colors) : null;
+    if (colors && !tileDots) _tileDots.set(colors, tileDots = new Map());
     for (const t of tileDots ? tiles : []) {
       const off = t.offset ?? 0, n = t.n ?? 0;
       if (!n || drawn.has(t.index)) continue;
@@ -201,7 +206,7 @@ export function renderLayers(view) {
         } };
         tileDots.set(t.index, data);
       }
-      layers.push(cellMarkLayer({ mark, zoom: viewState.zoom, data, id: `-${t.index}`,
+      layers.push(cellMarkLayer({ mark, zoom: viewState.zoom, data, id: `-${t.index}`, trueSize: geometry,
         opacity: s.layers.poly.alpha, onHover: onHoverCell(i => off + i) }));
     }
 
@@ -209,7 +214,7 @@ export function renderLayers(view) {
     // outlines are drawn
     if (!polygons) {
       layers.push(cellMarkLayer({
-        mark, zoom: viewState.zoom,
+        mark, zoom: viewState.zoom, trueSize: geometry,
         data: once(colors, () => ({ length: state.cells.n, attributes: {
           getPosition:  { value: state.cellPositions, size: 2 },
           getFillColor: { value: colors, size: 4, normalized: true },
