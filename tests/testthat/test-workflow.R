@@ -81,9 +81,10 @@ test_that("a Process step runs its steps as Giotto param objects", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
     code <- gsub("\\s+", " ", ch$code())
-    expect_match(code, paste0("g <- Giotto::processExpression(g, param = list(Giotto::normParam(",
+    expect_match(code, paste0("g <- GiottoClass::processData(g, param = list(Giotto::normParam(",
         "\"library\", scalefactor = 6000), Giotto::normParam(\"log\", base = 2, offset = 1)), ",
-        "expression_values = \"raw\", name = \"normalized\")"), fixed = TRUE)
+        "key = GiottoClass::gkey(slot = \"expression\", name = \"raw\"), ",
+        "name = \"normalized\")"), fixed = TRUE)
     suppressMessages(ch$run("process"))
     # As normalizeGiotto()'s standard method makes them
     fx <- lens_analysis_fixture()
