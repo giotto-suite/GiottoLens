@@ -1,5 +1,8 @@
 # GiottoLens (development version)
 
+* The Spatial genes step writes its code as `Giotto::spatialAutoCor(g, param = ...)`, the
+  wrapper that adds the results to the feature metadata. The verb `analyzeData()` on a
+  giotto object returns the table only and no longer takes `return_gobject`.
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several
   at a time, merged or left out ("assign all" gives each its own). It writes the output names

@@ -1657,7 +1657,7 @@ test_that("spatial genes by Moran's I, Geary's C or binSpect over a spatial netw
     menu <- Filter(function(q) q$id == "method", sg$params)[[1L]]
     expect_identical(vapply(menu$choices, `[[`, "", "value"), c("moran", "geary", "binspect"))
     expect_match(gsub("\\s+", " ", ch$code()),
-        'g <- Giotto::analyzeData(g, param = Giotto::spatAutoCorParam("moran"', fixed = TRUE)
+        'g <- Giotto::spatialAutoCor(g, param = Giotto::spatAutoCorParam("moran"', fixed = TRUE)
     suppressMessages(ch$run())
     d <- ch$steps()
     expect_identical(d$status[d$id == "spatial_genes"], "done")

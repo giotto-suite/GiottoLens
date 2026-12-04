@@ -387,10 +387,9 @@
         p
     },
     chunk = quote(
-        g <- Giotto::analyzeData(g, param = .(method_call),
+        g <- Giotto::spatialAutoCor(g, param = .(method_call),
             expression_values = .(expression_values$name),
-            spatial_network_name = .(network$name), feats = .(feats_call),
-            return_gobject = TRUE)),
+            spatial_network_name = .(network$name), feats = .(feats_call))),
     writes = function(p) lapply(paste0(p$method, c(".z", ".p", ".padj")),
         function(n) .item("feat_meta", n)),
     results = list(.result("spatial_genes", "spatial genes", feat = "feat",
