@@ -149,6 +149,10 @@
 # An item's key: `@` and slot, feature type, source name, method and item,
 # each percent-encoded (every byte but letters, digits and `_.~-`) and joined
 # by `/`. itemKey() in data/items.ts writes the same; change both together.
+# For an item in the object, everything before the item is the
+# GiottoClass::gkey() string form of its source, so GiottoClass::getGiotto()
+# reads it; test-catalog.R holds the two together. The method part also
+# carries values gkey() has no key for, such as an analysis result's id.
 # Metadata column names never start with `@` (.meta_name()).
 .item_key <- function(slot, feat_type, item, name = NULL, method = NULL) {
     enc <- function(s) {
