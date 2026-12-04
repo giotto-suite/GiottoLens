@@ -5,6 +5,12 @@ import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 import { txDrawTiles, visibleTiles } from '../data/tiles.js';
+import { lodEnabled, lodLevel } from '../data/simplify.ts';
+import { levelOf } from '../data/poly-levels.ts';
+import { pickLevels, levelErrorPx } from './poly-swap.ts';
+// @ts-ignore: plain JS module
+import { requestRender } from './schedule.js';
+import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark } from './marks.ts';
@@ -24,6 +30,19 @@ import { canvasColor } from '../ui/theme.ts';
 // re-triangulating every polygon and re-uploading every buffer. Build each
 // binary data object once per underlying array.
 const _memo = new WeakMap();
+// The outline level drawn last (data/simplify.ts lodLevel())
+let _lodTol = null;
+// The level each polygon tile shows: { tol, level } (render/poly-swap.ts)
+const _shown = new WeakMap();
+// Polygon tiles that change level in one frame
+const SWAPS_PER_FRAME = 1;
+// Above this zoom speed (levels a second) tiles keep the level they show,
+// while it is within HOLD_MAX_PX screen pixels of the outlines in full
+const HOLD_ZOOM_SPEED = 2;
+const HOLD_MAX_PX = 2;
+// Outlines narrower than this (pixels) are not drawn, except for selected cells
+const MIN_OUTLINE_PX = 0.1;
+let _lastZoom = null, _lastT = 0;
 function once(key, make) {
   let v = _memo.get(key);
   if (!v) { v = make(); _memo.set(key, v); }
@@ -92,7 +111,12 @@ export function renderLayers(view) {
   if (s.layers.poly.show && s.layers.poly.alpha > 0 && state.cells) {
     const cellLayer = state.manifest.layers.cells;
     const geometry  = !!cellLayer.geometry;
-    const tiles     = outlines && geometry ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
+    const mark      = drawnMark(cellLayer, s.cellMark);
+    // Cells with polygons draw their outlines at every zoom; with a mark set,
+    // the mark replaces them below outline zoom
+    const mode      = drawMode();
+    const polygons  = geometry && !(mark && !outlines);
+    const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;
     const mask      = sel.mask;
@@ -104,15 +128,45 @@ export function renderLayers(view) {
     const selWidth  = lineWidth + 1;
     const selColor  = [...s.selectionColor, 255];
     const lineKey   = lineColor.join(',') + ';' + selColor.join(',');
+    // outlines simplified by zoom (data/simplify.ts)
+    const tol       = _lodTol = mode === 'simplified' && lodEnabled() ? lodLevel(viewState.zoom, _lodTol) : 0;
+    noteLod(loaded.length ? tol : 0);
 
-    for (const [t, d] of loaded) {
+    // Levels are built in workers (data/poly-levels.ts); a tile keeps the level
+    // it shows until the one wanted is built, and one tile a frame changes
+    // level, nearest the center first (render/poly-swap.ts)
+    const [cx, cy] = viewState.target;
+    const dist = t => Math.hypot((t.xmin + t.xmax) / 2 - cx, (t.ymin + t.ymax) / 2 - cy);
+    loaded.sort(([a], [b]) => dist(a) - dist(b));
+    // during a fast zoom, tiles that show a level keep it
+    const now = performance.now();
+    const speed = _lastZoom == null || now <= _lastT ? 0
+      : Math.abs(viewState.zoom - _lastZoom) / ((now - _lastT) / 1000);
+    _lastZoom = viewState.zoom;
+    _lastT = now;
+    const picked = pickLevels(loaded.map(([, d]) => {
+      const sh = _shown.get(d);
+      return { shown: sh?.level ?? null, shownTol: sh?.tol ?? null, want: tol, ready: levelOf(d, tol) };
+    }), SWAPS_PER_FRAME, speed > HOLD_ZOOM_SPEED, Math.pow(2, viewState.zoom), HOLD_MAX_PX);
+    noteSwaps(picked.swaps);
+    noteLodPx(levelErrorPx(picked.tols, Math.pow(2, viewState.zoom)));
+    if (picked.deferred) requestRender();
+    const drawn = new Set();
+    // no outline layer for outlines too narrow to see and nothing selected
+    const lines = lineWidth >= MIN_OUTLINE_PX || sel.count > 0;
+
+    loaded.forEach(([t, d], i) => {
+      const p = picked.use[i];
+      if (!p) return;
+      _shown.set(d, { tol: picked.tols[i], level: p });
+      drawn.add(t.index);
       const off = d.offset;
-      const fillData = once(d, () => ({ length: d.length, startIndices: d.startIndices,
-        attributes: { getPolygon: { value: d.positions, size: 2 } } }));
-      const lineData = once(d.positions, () => ({ length: d.length, startIndices: d.startIndices,
-        attributes: { getPath: { value: d.positions, size: 2 } } }));
+      const fillData = once(p, () => ({ length: p.length, startIndices: p.startIndices,
+        attributes: { getPolygon: { value: p.positions, size: 2 }, indices: p.indices } }));
+      const lineData = once(p.positions, () => ({ length: p.length, startIndices: p.startIndices,
+        attributes: { getPath: { value: p.positions, size: 2 } } }));
       layers.push(new SolidPolygonLayer({
-        id: `poly-fill-${t.index}`, data: fillData,
+        id: `poly-fill-${t.index}`, data: fillData, _normalize: false,
         getFillColor: (_, { index }) => {
           if (!colored) return [255, 255, 255, 20];
           const k = (off + index) * 4;
@@ -122,21 +176,40 @@ export function renderLayers(view) {
         onHover: onHoverCell(i => off + i),
         updateTriggers: { getFillColor: [s.metaVersion, s.colorBy] },
       }));
-      layers.push(new PathLayer({
-        id: `poly-line-${t.index}`, data: lineData,
-        getColor: (_, { index }) => mask && mask[off + index] ? selColor : lineColor,
-        getWidth: (_, { index }) => mask && mask[off + index] ? selWidth : lineWidth,
-        widthUnits: 'pixels', widthMinPixels: Math.min(1, lineWidth),
-        opacity: s.layers.poly.alpha,
-        updateTriggers: { getColor: [sel.version, lineKey], getWidth: [sel.version, lineWidth] },
-      }));
+      if (lines) {
+        layers.push(new PathLayer({
+          id: `poly-line-${t.index}`, data: lineData,
+          getColor: (_, { index }) => mask && mask[off + index] ? selColor : lineColor,
+          getWidth: (_, { index }) => mask && mask[off + index] ? selWidth : lineWidth,
+          widthUnits: 'pixels', widthMinPixels: Math.min(1, lineWidth),
+          opacity: s.layers.poly.alpha,
+          updateTriggers: { getColor: [sel.version, lineKey], getWidth: [sel.version, lineWidth] },
+        }));
+      }
+    });
+
+    // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark
+    const tileDots = colors ? once(colors, () => new Map()) : null;
+    for (const t of tileDots ? tiles : []) {
+      const off = t.offset ?? 0, n = t.n ?? 0;
+      if (!n || drawn.has(t.index)) continue;
+      let data = tileDots.get(t.index);
+      if (!data) {
+        data = { length: n, attributes: {
+          getPosition:  { value: state.cellPositions.subarray(off * 2, (off + n) * 2), size: 2 },
+          getFillColor: { value: colors.subarray(off * 4, (off + n) * 4), size: 4, normalized: true },
+        } };
+        tileDots.set(t.index, data);
+      }
+      layers.push(cellMarkLayer({ mark, zoom: viewState.zoom, data, id: `-${t.index}`,
+        opacity: s.layers.poly.alpha, onHover: onHoverCell(i => off + i) }));
     }
 
-    // Every cell from the cell table, as a dot or its mark: the whole sample
-    // shows at once. Hidden where outlines are drawn and all their tiles are in.
-    if (!geometry || !outlines || loaded.length < tiles.length) {
+    // Cells drawn from the cell table, as a dot or their mark, where no
+    // outlines are drawn
+    if (!polygons) {
       layers.push(cellMarkLayer({
-        mark: drawnMark(cellLayer, s.cellMark), zoom: viewState.zoom,
+        mark, zoom: viewState.zoom,
         data: once(colors, () => ({ length: state.cells.n, attributes: {
           getPosition:  { value: state.cellPositions, size: 2 },
           getFillColor: { value: colors, size: 4, normalized: true },
@@ -148,8 +221,8 @@ export function renderLayers(view) {
 
     const selStyle = {
       getFillColor: [...s.selectionColor, 180], getLineColor: selColor,
-      stroked: !outlines, getLineWidth: 1, lineWidthUnits: 'pixels',
-      getRadius: outlines ? 1.5 : 3, radiusUnits: 'pixels', radiusMinPixels: 1,
+      stroked: !(polygons || outlines), getLineWidth: 1, lineWidthUnits: 'pixels',
+      getRadius: polygons || outlines ? 1.5 : 3, radiusUnits: 'pixels', radiusMinPixels: 1,
     };
     const positions = live ? live.base : state.selPositions;
     if (positions?.length) {

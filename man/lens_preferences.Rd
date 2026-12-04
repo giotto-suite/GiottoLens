@@ -70,6 +70,8 @@ cache).
 and the one a project from \link{LensViewer} \verb{$import_dataset()} goes in when
 it is given none (empty: the folder of the project open; with no project
 open, the import asks for a folder).
+\item \code{perf_monitor}: \code{"on"} shows the performance monitor over the spatial
+view (see \link{LensViewer} \verb{$perf()} and \verb{$benchmark()}); \code{"off"} hides it.
 }
 }
 \examples{

@@ -28,7 +28,7 @@
     background = list(type = "color", default = "#0d1117"),
     outline_color = list(type = "color", default = "#000000"),
     selection_color = list(type = "color", default = "#ffdc32"),
-    outline_width = list(type = "number", default = 1, min = 0, max = 10),
+    outline_width = list(type = "number", default = 0.01, min = 0, max = 10),
     outline_opacity = list(type = "number", default = 0.8, min = 0, max = 1),
     fill_opacity = list(type = "number", default = 0.9, min = 0, max = 1),
     expr_values = list(type = "text", default = "normalized"),
@@ -37,7 +37,8 @@
     threads = list(type = "number", default = 4L, min = 1, max = 256, integer = TRUE),
     history = list(type = "number", default = 10L, min = 1, max = 1000, integer = TRUE),
     network_dir = list(type = "text", default = ""),
-    import_dir = list(type = "text", default = "")
+    import_dir = list(type = "text", default = ""),
+    perf_monitor = list(type = "choice", default = "off", choices = c("off", "on"))
 )
 
 # The preferences file: option GiottoLens.preferences_file, else
@@ -176,6 +177,8 @@
 #'   and the one a project from [LensViewer] `$import_dataset()` goes in when
 #'   it is given none (empty: the folder of the project open; with no project
 #'   open, the import asks for a folder).
+#' * `perf_monitor`: `"on"` shows the performance monitor over the spatial
+#'   view (see [LensViewer] `$perf()` and `$benchmark()`); `"off"` hides it.
 #'
 #' @param ... `name = value` pairs to set; `name = NULL` takes the built-in
 #'   default again.

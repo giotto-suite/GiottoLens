@@ -2,6 +2,7 @@
 import { spatialView } from '../spatial/current.ts';
 import { store } from '../core/store.ts';
 import { renderLayers } from './render.js';
+import { noteRender } from '../perf/hooks.ts';
 
 let _pending = false;
 export function requestRender() {
@@ -12,7 +13,11 @@ export function requestRender() {
     // A view behind another tab has no size: it catches up when shown (its
     // resize observer asks for a render)
     const view = spatialView();
-    if (view?.root.clientWidth) renderLayers(view);
+    if (view?.root.clientWidth) {
+      const t0 = performance.now();
+      renderLayers(view);
+      noteRender(performance.now() - t0);
+    }
   });
 }
 
