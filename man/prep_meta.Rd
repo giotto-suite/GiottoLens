@@ -45,7 +45,8 @@ data.frame ready for \code{\link[=launch_lens]{launch_lens()}} or \link{LensView
 Inspect or modify the result before pushing if needed.
 }
 \details{
-\code{dimreds} accepts names as they appear in \code{list_dim_reductions(g)$name}
-(e.g. \code{"umap.projection"}, \code{"pca"}) \strong{or} by \code{dim_type}
+\code{dimreds} accepts reduction names, as
+\code{GiottoClass::objManifest(g, slots = "dimension_reduction", output = "data.table")}
+lists them (e.g. \code{"umap.projection"}, \code{"pca"}), \strong{or} reduction methods
 (e.g. \code{"umap"}, \code{"pca"}); the first match is used.
 }

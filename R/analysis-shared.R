@@ -14,7 +14,8 @@
         .values_param("normalized")),
     run = function(g, p) g,
     result = function(g, p, before) {
-        ex <- as.data.frame(GiottoClass::list_expression(g))
+        ex <- as.data.frame(GiottoClass::objManifest(g, slots = "expression",
+            output = "data.table"))
         vals <- .lens_values(p)
         list(summary = sprintf("%d cells, %d features (%s, %s values)",
                 length(GiottoClass::spatIDs(g)), length(GiottoClass::featIDs(g)),

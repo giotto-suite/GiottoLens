@@ -187,7 +187,8 @@ test_that("a change reruns the steps that read what it changed", {
     u <- GiottoClass::getDimReduction(g, reduction_method = "umap", name = "umap",
         output = "matrix")
     expect_equal(unname(u[, 1L]), ch$result("umap")$meta$umap_1)
-    expect_setequal(GiottoClass::list_nearest_networks(g)$name, c("sNN.pca", "kNN.pca"))
+    expect_setequal(GiottoClass::objManifest(g, slots = "nn_network",
+        output = "data.table")$name, c("sNN.pca", "kNN.pca"))
     cm <- GiottoClass::pDataDT(g)
     expect_identical(as.character(cm$leiden_clus), as.character(leiden$meta$leiden_clus))
 

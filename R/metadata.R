@@ -4,8 +4,9 @@
 #' data.frame ready for [launch_lens()] or [LensViewer]`$push_metadata()`.
 #' Inspect or modify the result before pushing if needed.
 #'
-#' `dimreds` accepts names as they appear in `list_dim_reductions(g)$name`
-#' (e.g. `"umap.projection"`, `"pca"`) **or** by `dim_type`
+#' `dimreds` accepts reduction names, as
+#' `GiottoClass::objManifest(g, slots = "dimension_reduction", output = "data.table")`
+#' lists them (e.g. `"umap.projection"`, `"pca"`), **or** reduction methods
 #' (e.g. `"umap"`, `"pca"`); the first match is used.
 #'
 #' @param x          A giotto object.
@@ -57,11 +58,12 @@ prep_meta <- function(
     }
 
     if (!is.null(dimreds)) {
-        # Build lookup table: name → dim_type
-        dr_registry <- as.data.frame(GiottoClass::list_dim_reductions(x))
+        # Build lookup table: name → reduction method
+        dr_registry <- as.data.frame(GiottoClass::objManifest(x,
+            slots = "dimension_reduction", output = "data.table"))
 
         for (dr_query in dimreds) {
-            # Match by name first, then by dim_type
+            # Match by name first, then by reduction method
             dr_row <- NULL
             if (!is.null(dr_registry)) {
                 idx <- which(
@@ -71,7 +73,7 @@ prep_meta <- function(
                 )
                 if (!length(idx))
                     idx <- which(
-                        dr_registry$dim_type  == dr_query &
+                        dr_registry$reduction_method == dr_query &
                         dr_registry$spat_unit == spat_unit &
                         dr_registry$feat_type == feat_type
                     )
@@ -79,7 +81,7 @@ prep_meta <- function(
             }
 
             if (is.null(dr_row)) {
-                warning("prep_meta: '", dr_query, "' not found in list_dim_reductions()",
+                warning("prep_meta: '", dr_query, "' not found in the dimension reductions",
                         call. = FALSE)
                 next
             }
@@ -89,8 +91,8 @@ prep_meta <- function(
                     x,
                     spat_unit        = spat_unit,
                     feat_type        = feat_type,
-                    reduction        = dr_row$data_type,
-                    reduction_method = dr_row$dim_type,
+                    reduction        = dr_row$reduction,
+                    reduction_method = dr_row$reduction_method,
                     name             = dr_row$name,
                     output           = "matrix"
                 ),
