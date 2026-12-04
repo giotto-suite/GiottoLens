@@ -1,8 +1,5 @@
 # GiottoLens (development version)
 
-* With `devtools::load_all()`, recent projects and preferences are read from and saved to
-  the user's data directory; the tests set files of their own only when they run.
-
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several
   at a time, merged or left out ("assign all" gives each its own). It writes the output names
@@ -17,6 +14,8 @@
   `add_node(type = "groups")` and `group_from()` for a node.
 * In the workflow editor a wire being dragged has its kind's colour: amber from a value,
   blue from a result.
+* A workflow no longer stops updating, showing a step running that has finished, after a
+  drag in the workflow the browser never ended: the next click ends it.
 
 * A workflow is part of the viewer's work: `save()` keeps its steps, values, value nodes,
   wires and views, and each step's last result, and `open_save()` brings them back with the
