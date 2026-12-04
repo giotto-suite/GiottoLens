@@ -10,7 +10,9 @@
 
 # Sources for spatial unit `spat_unit` of giotto object `x`: a list of
 # list(id, slot, feat_type, name, method, items). Names only: nothing here
-# reads values.
+# reads values. They come from GiottoClass::objManifest()'s contents level,
+# which reads the names a subobject has cached; a source whose names would
+# need a store query is fetched for them, as before.
 .lens_catalog <- function(x, spat_unit) {
     sources <- list()
     add <- function(slot, feat_type, items, name = NULL, method = NULL) {
@@ -19,27 +21,28 @@
         sources[[length(sources) + 1L]] <<- list(id = length(sources) + 1L, slot = slot,
             feat_type = feat_type, name = name, method = method, items = items)
     }
-    cm <- GiottoClass::list_cell_metadata(x, spat_unit = spat_unit)
-    for (ft in unique(cm$feat_type))
-        add("cell_metadata", ft, colnames(GiottoClass::getCellMetadata(x,
-            spat_unit = spat_unit, feat_type = ft, output = "cellMetaObj", copy_obj = FALSE)))
-    ex <- GiottoClass::list_expression(x, spat_unit = spat_unit)
-    for (i in seq_len(NROW(ex)))
-        add("expression", ex$feat_type[[i]], GiottoClass::featIDs(GiottoClass::getExpression(x,
-            spat_unit = spat_unit, feat_type = ex$feat_type[[i]], values = ex$name[[i]],
-            output = "exprObj")), name = ex$name[[i]])
-    en <- GiottoClass::list_spatial_enrichments(x, spat_unit = spat_unit)
-    for (i in seq_len(NROW(en)))
-        add("spatial_enrichment", en$feat_type[[i]], colnames(GiottoClass::getSpatialEnrichment(x,
-            spat_unit = spat_unit, feat_type = en$feat_type[[i]], name = en$name[[i]],
-            output = "spatEnrObj", copy_obj = FALSE)[]), name = en$name[[i]])
-    dr <- GiottoClass::list_dim_reductions(x, data_type = "cells", spat_unit = spat_unit)
-    for (i in seq_len(NROW(dr)))
-        add("dimension_reduction", dr$feat_type[[i]], colnames(GiottoClass::getDimReduction(x,
-            spat_unit = spat_unit, feat_type = dr$feat_type[[i]], reduction = "cells",
-            reduction_method = dr$dim_type[[i]], name = dr$name[[i]], output = "dimObj")[]),
-            name = dr$name[[i]], method = dr$dim_type[[i]])
+    slots <- c("cell_metadata", "expression", "spatial_enrichment", "dimension_reduction")
+    m <- GiottoClass::objManifest(x, slots = slots, detail = "contents")
+    for (sn in slots) {
+        for (r in m$slots[[sn]]) {
+            k <- r$keys
+            if (!identical(k$spat_unit, spat_unit)) next
+            if (sn == "dimension_reduction" && !identical(k$reduction, "cells")) next
+            add(sn, k$feat_type, .catalog_names(x, sn, r),
+                name = if (sn != "cell_metadata") k$name, method = k$reduction_method)
+        }
+    }
     list(spat_unit = spat_unit, sources = sources)
+}
+
+# A source's names from its contents record: feature IDs for expression,
+# column names otherwise. Where the record could not read them without a
+# store query, the subobject is fetched for them.
+.catalog_names <- function(x, slot, r) {
+    if (!length(r$unread)) return(if (slot == "expression") r$feat_ids else r$columns)
+    obj <- do.call(GiottoClass::getGiotto, c(list(x, slot = slot), r$keys))
+    switch(slot, expression = GiottoClass::featIDs(obj),
+        cell_metadata = colnames(obj), colnames(obj[]))
 }
 
 # The page's copy. Expression matrices of one feature type usually share
