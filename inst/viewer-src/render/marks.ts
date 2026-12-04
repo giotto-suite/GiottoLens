@@ -5,6 +5,9 @@
 // they are as wide as a dot.
 import { ScatterplotLayer, ColumnLayer } from 'deck.gl';
 import type { CellMark } from '../core/store.ts';
+import { prefs } from '../core/prefs.ts';
+// @ts-ignore: plain JS module
+import { POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 
 export interface Mark {
   shape: 'circle' | 'square' | 'hex';
@@ -21,8 +24,34 @@ export function drawnMark(layer: { mark?: Mark; marks?: boolean } | undefined,
   return { ...layer.mark, ...setting, show: undefined } as Mark;
 }
 
+// The mark cells with polygons draw where their polygons are not drawn: the
+// launch mark at true size even when it is not turned on, so zoomed out the
+// cells look like cells; undefined (dots) when the setting turns marks off.
+export function shapeMark(layer: { mark?: Mark; marks?: boolean } | undefined,
+                          setting: CellMark): Mark | undefined {
+  return setting.show === false ? undefined : drawnMark(layer, { ...setting, show: true });
+}
+
+// Cells narrower than this on screen draw as their mark, not their polygons.
+// Polygon tiles then load only where a cell is this wide, so the cells loaded
+// are bounded by the screen's area, not the dataset's size.
+export const SHAPE_PX = 2;
+
+// Whether cells with polygons draw them at `zoom`: at every zoom for a layer
+// of at most `polygons_every_zoom` cells (preference); for more, a cell (the
+// launch mark's size) at least SHAPE_PX wide on screen, or without a mark,
+// outline zoom
+export function drawsPolygons(layer: { mark?: Mark } | undefined, zoom: number, cells: number): boolean {
+  if (cells <= prefs().polygons_every_zoom) return true;
+  if (!layer?.mark) return zoom >= POLYGON_ZOOM_THRESHOLD;
+  return layer.mark.size * Math.pow(2, zoom) >= SHAPE_PX;
+}
+
 // Radius of a cell dot in pixels
 export const DOT_PX = 2;
+// Smallest radius, in pixels, of a cell drawn at true size in place of its
+// polygon: small enough that dense tissue reads as an area, not stacked dots
+export const TRUE_MIN_PX = 0.5;
 
 // Outlines with radius 1 for ColumnLayer `vertices`, scaled by `radius`
 // (half the mark's size): a square of side 2, and a hexagon 2 across its flats
@@ -46,9 +75,11 @@ interface CellLayerOptions {
   opacity: number;
   onHover: (info: any) => void;
   id?: string;           // appended to the layer id
+  trueSize?: boolean;    // a circle stands in for a polygon: its true size down to
+                         // TRUE_MIN_PX, hard-edged like the polygon it replaces
 }
 
-export function cellMarkLayer({ mark, zoom, data, opacity, onHover, id = '' }: CellLayerOptions) {
+export function cellMarkLayer({ mark, zoom, data, opacity, onHover, id = '', trueSize = false }: CellLayerOptions) {
   const common = { data: data as any, opacity, pickable: true, onHover };
   if (!showsShape(mark, zoom)) {
     return new ScatterplotLayer({ id: 'cell-centroids' + id, ...common,
@@ -57,7 +88,8 @@ export function cellMarkLayer({ mark, zoom, data, opacity, onHover, id = '' }: C
   const m = mark as Mark;
   if (m.shape === 'circle') {
     return new ScatterplotLayer({ id: 'cell-circles' + id, ...common,
-      getRadius: m.size / 2, radiusUnits: 'common', radiusMinPixels: DOT_PX });
+      getRadius: m.size / 2, radiusUnits: 'common',
+      radiusMinPixels: trueSize ? TRUE_MIN_PX : DOT_PX, antialiasing: !trueSize });
   }
   const vertices = m.shape === 'square' ? SQUARE : HEX;
   return new ColumnLayer({ id: (m.shape === 'square' ? 'cell-squares' : 'cell-hexagons') + id, ...common,

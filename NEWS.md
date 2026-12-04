@@ -13,6 +13,9 @@
   outline width is 0.01 pixels, and outlines narrower than 0.1 pixels are not drawn, except
   around selected cells.
 
+* With more cells than preference `polygons_every_zoom` (default 200,000), cells under 2 pixels
+  across draw as circles of the cells' size, and outline tiles load only where cells are wider.
+
 * A performance monitor over the spatial view, shown by preference `perf_monitor`
   (Preferences > Developer) or `viewer$perf()`: frame rate, frame and layer build times,
   deck.gl's CPU and GPU time and buffer rebuild time per frame, cells drawn with outlines and
