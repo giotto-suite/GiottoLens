@@ -43,6 +43,10 @@ const HOLD_MAX_PX = 2;
 // Outlines narrower than this (pixels) are not drawn, except for selected cells
 const MIN_OUTLINE_PX = 0.1;
 let _lastZoom = null, _lastT = 0;
+// Per-tile dot data of the cells whose outlines are not drawn yet, by tile
+// index, kept per colour array. Not in _memo: `colors` is also the key of the
+// whole-table dot data there.
+const _tileDots = new WeakMap();
 function once(key, make) {
   let v = _memo.get(key);
   if (!v) { v = make(); _memo.set(key, v); }
@@ -189,7 +193,8 @@ export function renderLayers(view) {
     });
 
     // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark
-    const tileDots = colors ? once(colors, () => new Map()) : null;
+    let tileDots = colors ? _tileDots.get(colors) : null;
+    if (colors && !tileDots) _tileDots.set(colors, tileDots = new Map());
     for (const t of tileDots ? tiles : []) {
       const off = t.offset ?? 0, n = t.n ?? 0;
       if (!n || drawn.has(t.index)) continue;
