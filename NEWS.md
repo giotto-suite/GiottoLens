@@ -14,8 +14,6 @@
   `add_node(type = "groups")` and `group_from()` for a node.
 * In the workflow editor a wire being dragged has its kind's colour: amber from a value,
   blue from a result.
-* A workflow no longer stops updating, showing a step running that has finished, after a
-  drag in the workflow the browser never ended: the next click ends it.
 
 * A workflow is part of the viewer's work: `save()` keeps its steps, values, value nodes,
   wires and views, and each step's last result, and `open_save()` brings them back with the
