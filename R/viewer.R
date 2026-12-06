@@ -1193,9 +1193,9 @@ LensViewer <- R6::R6Class("LensViewer",
 
         #' @description Set the color, width and opacity of cell outlines;
         #'   `NULL` arguments leave a setting as is. Selected cells draw in the
-        #'   selection color, 1 px wider. Outlines show once zoomed in far
-        #'   enough to draw polygons. The "outlines" section of the cells panel
-        #'   sets the same values.
+        #'   selection color, 1 px wider. Outlines fade in as cells grow from 4
+        #'   to 8 pixels across on screen. The "outlines" section of the cells
+        #'   panel sets the same values.
         #' @param color Colour, as a name or hex string (`"#3d7dff"`)
         #' @param width Width in screen pixels, in \[0.01, 20\]
         #' @param alpha Opacity, in \[0, 1\]

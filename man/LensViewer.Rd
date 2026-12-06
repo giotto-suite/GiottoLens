@@ -972,9 +972,9 @@ and opacity first}
 \subsection{\code{LensViewer$set_outline()}}{
   Set the color, width and opacity of cell outlines;
 \code{NULL} arguments leave a setting as is. Selected cells draw in the
-selection color, 1 px wider. Outlines show once zoomed in far
-enough to draw polygons. The "outlines" section of the cells panel
-sets the same values.
+selection color, 1 px wider. Outlines fade in as cells grow from 4
+to 8 pixels across on screen. The "outlines" section of the cells
+panel sets the same values.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_outline(color = NULL, width = NULL, alpha = NULL)}

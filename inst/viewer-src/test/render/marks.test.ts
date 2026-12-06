@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { cellMarkLayer, drawnMark, shapeMark, drawsPolygons, showsShape, DOT_PX, TRUE_MIN_PX,
+import { cellMarkLayer, drawnMark, shapeMark, drawsPolygons, outlineScale, showsShape, DOT_PX,
+  TRUE_MIN_PX,
   type Mark } from '../../render/marks.ts';
 import { applyPrefs, BUILTIN } from '../../core/prefs.ts';
 import { POLYGON_ZOOM_THRESHOLD } from '../../core/constants.js';
@@ -82,5 +83,22 @@ describe('cells with polygons', () => {
     expect(l.props.getRadius).toBe(4);
     expect(l.props.radiusMinPixels).toBe(TRUE_MIN_PX);
     expect(l.props.antialiasing).toBe(false);
+  });
+});
+
+describe('outlineScale', () => {
+  const cells = { mark: { shape: 'circle' as const, size: 8, angle: 0 } };
+  it('fades outlines in as a cell grows from 4 to 8 px on screen', () => {
+    // 8 units across: 4 px at zoom -1, 6 px at log2(0.75), 8 px at zoom 0
+    expect(outlineScale(cells, -1.5)).toBe(0);
+    expect(outlineScale(cells, -1)).toBe(0);
+    expect(outlineScale(cells, Math.log2(0.75))).toBeCloseTo(0.5);
+    expect(outlineScale(cells, 0)).toBe(1);
+    expect(outlineScale(cells, 3)).toBe(1);
+  });
+  it('without a mark, over the zoom level above outline zoom', () => {
+    expect(outlineScale({}, POLYGON_ZOOM_THRESHOLD)).toBe(0);
+    expect(outlineScale({}, POLYGON_ZOOM_THRESHOLD + 0.5)).toBeCloseTo(0.5);
+    expect(outlineScale(undefined, POLYGON_ZOOM_THRESHOLD + 2)).toBe(1);
   });
 });

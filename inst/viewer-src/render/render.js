@@ -13,7 +13,7 @@ import { requestRender } from './schedule.js';
 import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
-import { cellMarkLayer, drawnMark, shapeMark, drawsPolygons } from './marks.ts';
+import { cellMarkLayer, drawnMark, shapeMark, drawsPolygons, outlineScale } from './marks.ts';
 import { liveView } from '../selection/live.ts';
 import { SolidPolygonLayer, ScatterplotLayer, PathLayer, PolygonLayer, TextLayer } from 'deck.gl';
 import { imageLayer } from './image-layer.ts';
@@ -40,7 +40,7 @@ const SWAPS_PER_FRAME = 1;
 // while it is within HOLD_MAX_PX screen pixels of the outlines in full
 const HOLD_ZOOM_SPEED = 2;
 const HOLD_MAX_PX = 2;
-// Outlines narrower than this (pixels) are not drawn, except for selected cells
+// Outlines narrower than this (pixels) are not drawn, except with cells selected
 const MIN_OUTLINE_PX = 0.1;
 let _lastZoom = null, _lastT = 0;
 // Per-tile dot data of the cells whose outlines are not drawn yet, by tile
@@ -156,8 +156,10 @@ export function renderLayers(view) {
     noteLodPx(levelErrorPx(picked.tols, Math.pow(2, viewState.zoom)));
     if (picked.deferred) requestRender();
     const drawn = new Set();
-    // no outline layer for outlines too narrow to see and nothing selected
-    const lines = lineWidth >= MIN_OUTLINE_PX || sel.count > 0;
+    // Outlines fade in as cells grow on screen (render/marks.ts outlineScale());
+    // no outline layer while they are too narrow to see and nothing is selected
+    const fade  = outlineScale(cellLayer, viewState.zoom);
+    const lines = fade > 0 && (lineWidth * fade >= MIN_OUTLINE_PX || sel.count > 0);
 
     loaded.forEach(([t, d], i) => {
       const p = picked.use[i];
@@ -185,7 +187,7 @@ export function renderLayers(view) {
           id: `poly-line-${t.index}`, data: lineData,
           getColor: (_, { index }) => mask && mask[off + index] ? selColor : lineColor,
           getWidth: (_, { index }) => mask && mask[off + index] ? selWidth : lineWidth,
-          widthUnits: 'pixels', widthMinPixels: Math.min(1, lineWidth),
+          widthUnits: 'pixels', widthScale: fade, widthMinPixels: 0,
           opacity: s.layers.poly.alpha,
           updateTriggers: { getColor: [sel.version, lineKey], getWidth: [sel.version, lineWidth] },
         }));

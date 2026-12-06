@@ -9,9 +9,8 @@
   while the view zooms faster than 2 levels a second, tiles keep the level they show as long as
   it is within 2 pixels of the outlines in full. Outline tiles load for half a view around the
   spatial view as well, nearest its center first, and stay loaded after they leave it, up to
-  256 MB; cells whose outlines are not drawn yet are drawn as dots, or their mark. The default
-  outline width is 0.01 pixels, and outlines narrower than 0.1 pixels are not drawn, except
-  around selected cells.
+  256 MB; cells whose outlines are not drawn yet are drawn as dots, or their mark. Outlines fade
+  in as cells grow from 4 to 8 pixels across, so they do not pile up when zoomed out.
 
 * With more cells than preference `polygons_every_zoom` (default 200,000), cells under 2 pixels
   across draw as circles of the cells' size, and outline tiles load only where cells are wider.

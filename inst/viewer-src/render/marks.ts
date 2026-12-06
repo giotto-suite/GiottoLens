@@ -47,6 +47,23 @@ export function drawsPolygons(layer: { mark?: Mark } | undefined, zoom: number, 
   return layer.mark.size * Math.pow(2, zoom) >= SHAPE_PX;
 }
 
+// Cell outlines fade in between these cell widths on screen, in pixels. On
+// smaller cells every outline piles onto its neighbours, which hides the fills
+// and slows deck.gl down; selected cells keep their dots (render.js).
+export const OUTLINE_FROM_PX = 4;
+export const OUTLINE_FULL_PX = 8;
+
+// The share of their width cell outlines draw with at `zoom` (PathLayer
+// `widthScale`, so a zoom changes no buffer): 0 while a cell (the launch
+// mark's size) is under OUTLINE_FROM_PX on screen, 1 from OUTLINE_FULL_PX;
+// without a mark, over the zoom level above outline zoom
+export function outlineScale(layer: { mark?: Mark } | undefined, zoom: number): number {
+  const t = layer?.mark
+    ? (layer.mark.size * Math.pow(2, zoom) - OUTLINE_FROM_PX) / (OUTLINE_FULL_PX - OUTLINE_FROM_PX)
+    : zoom - POLYGON_ZOOM_THRESHOLD;
+  return Math.min(1, Math.max(0, t));
+}
+
 // Radius of a cell dot in pixels
 export const DOT_PX = 2;
 // Smallest radius, in pixels, of a cell drawn at true size in place of its

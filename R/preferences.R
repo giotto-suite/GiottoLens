@@ -28,7 +28,7 @@
     background = list(type = "color", default = "#0d1117"),
     outline_color = list(type = "color", default = "#000000"),
     selection_color = list(type = "color", default = "#ffdc32"),
-    outline_width = list(type = "number", default = 0.01, min = 0, max = 10),
+    outline_width = list(type = "number", default = 1, min = 0, max = 10),
     polygons_every_zoom = list(type = "number", default = 200000L, min = 0, max = 1e9,
         integer = TRUE),
     outline_opacity = list(type = "number", default = 0.8, min = 0, max = 1),
