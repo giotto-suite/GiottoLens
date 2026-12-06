@@ -44,9 +44,12 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
   { title: 'Cells', groups: [{ title: null, items: [
     { id: 'outline_color', label: 'outline color', kind: 'color' },
     { id: 'selection_color', label: 'selection color', kind: 'color' },
-    { id: 'outline_width', label: 'outline width (px)', kind: 'number', min: 0, max: 10, step: 0.25 },
+    { id: 'outline_width', label: 'outline width (px)', kind: 'number', min: 0, max: 10, step: 0.01 },
     { id: 'outline_opacity', label: 'outline opacity', kind: 'range', min: 0, max: 1, step: 0.05 },
     { id: 'fill_opacity', label: 'fill opacity', kind: 'range', min: 0, max: 1, step: 0.05 },
+    { id: 'polygons_every_zoom', label: 'polygons at every zoom up to (cells)', kind: 'number',
+      min: 0, max: 1e9, step: 1000,
+      title: 'with more cells, cells under 2 px draw as circles and outlines load only where cells are wider' },
   ] }] },
   { title: 'Expression', groups: [{ title: null, items: [
     { id: 'expr_values', label: 'picker opens on', kind: 'values' },
@@ -62,6 +65,10 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
   { title: 'Projects', groups: [{ title: null, items: [
     { id: 'import_dir', label: 'new projects folder', kind: 'text', placeholder: 'folder of the project open',
       title: 'the folder the new-project dialog starts in' },
+  ] }] },
+  { title: 'Developer', groups: [{ title: null, items: [
+    { id: 'perf_monitor', label: 'performance monitor', kind: 'select', options: ['off', 'on'],
+      title: 'frame rate, drawing and loading figures over the spatial view, with the benchmark (viewer$perf(), viewer$benchmark())' },
   ] }] },
 ];
 

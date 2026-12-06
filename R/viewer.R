@@ -1466,6 +1466,66 @@ LensViewer <- R6::R6Class("LensViewer",
             )
         },
 
+        #' @description Shows or hides the performance monitor over the spatial
+        #'   view for this page (preference `perf_monitor` shows it in every
+        #'   viewer): frame rate, frame and layer build times, deck.gl's CPU and
+        #'   GPU time per frame and buffer rebuild time, cells drawn with
+        #'   outlines and as dots, outline vertices, level and error on screen,
+        #'   the polygon tiles in view, loaded and loading, the tile cache,
+        #'   memory and polygon tile requests.
+        #' @param show `TRUE` to show it, `FALSE` to hide it
+        perf = function(show = TRUE) {
+            private$request("perf", list(show = isTRUE(show)))
+            invisible(self)
+        },
+
+        #' @description Sets how the spatial view draws cells with polygons,
+        #'   for comparing the methods in one session (also the performance
+        #'   monitor's menu). Kept in the browser. The tiles held are dropped.
+        #' @param mode `"simplified"`: outlines at every zoom, simplified by
+        #'   zoom level. `"outlines"`: outlines at every zoom, in full.
+        #' @param cache `TRUE`: tiles around the view load too and stay after
+        #'   they leave it. `FALSE`: only the tiles in view load, and they are
+        #'   dropped when they leave it. `NULL` keeps the current setting.
+        #' @return The method and cache setting now in use, invisibly
+        draw_mode = function(mode = c("simplified", "outlines"), cache = NULL) {
+            mode <- match.arg(mode)
+            invisible(private$request("draw_mode", Filter(Negate(is.null),
+                list(mode = mode, cache = if (!is.null(cache)) isTRUE(cache)))))
+        },
+
+        #' @description Runs the benchmark: the spatial view follows a fixed
+        #'   camera path from the fitted view (zooms in 6 levels at the center,
+        #'   pans, zooms out, zooms in 4 levels elsewhere, pans across, zooms out
+        #'   past the fitted view, then zooms in 5 levels and straight back out;
+        #'   zooms at 7 to 8 levels a second, 12.1 s at `speed = 1`, with a stop
+        #'   after each move) and the viewer records every frame.
+        #' @param cold `TRUE` drops the loaded tiles first; `FALSE` keeps them
+        #' @param speed Pace of the path; `2` runs it in half the time
+        #' @param mode,cache As in `draw_mode()`, set before the run; `NULL`
+        #'   keeps the current ones
+        #' @param timeout Seconds to wait for the result
+        #' @return A list: `summary`, a one-row data.frame (frame rate, frame
+        #'   and layer build times in ms, deck.gl's buffer rebuild time, tiles
+        #'   that changed outline level, main-thread long tasks, long frames, cells, vertices and
+        #'   levels drawn, tile coverage while moving, settle times, requests,
+        #'   cache and memory, with the drawing method in `mode` and
+        #'   `tile_cache`); `frames`, a data.frame with one row per frame;
+        #'   and `holds`, the ms from each stop until all tiles in view loaded
+        #'   (`NA`: not before the next move).
+        benchmark = function(cold = TRUE, speed = 1, mode = NULL, cache = NULL, timeout = 180) {
+            if (!is.null(mode)) mode <- match.arg(mode, c("simplified", "outlines"))
+            r <- private$request("benchmark", Filter(Negate(is.null), list(cold = isTRUE(cold),
+                speed = speed, mode = mode, cache = if (!is.null(cache)) isTRUE(cache))),
+                timeout = timeout)
+            num <- function(v) vapply(v, function(x) if (is.null(x)) NA_real_ else as.numeric(x), 0)
+            one <- function(x) if (is.null(x)) NA else x
+            list(
+                summary = as.data.frame(lapply(r$summary, one), stringsAsFactors = FALSE),
+                frames  = as.data.frame(lapply(r$frames, num)),
+                holds   = num(r$holds))
+        },
+
         #' @description A plain-text summary of the viewer for a person or an
         #'   agent that cannot see the screen: where the cells come from and how
         #'   they are drawn, the view in data coordinates, layers, colouring, the
