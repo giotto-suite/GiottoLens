@@ -19,7 +19,8 @@
 #'                   `list(leiden_clus = "categorical", nr_feats = "continuous")`.
 #'                   Unnamed entries are kept without casting.
 #' @param dimreds    Character vector of dimension reduction names or types
-#'                   (see `list_dim_reductions(g)`).  `NULL` skips all.
+#'                   (see `objManifest(g, slots = "dimension_reduction")`).
+#'                   `NULL` skips all.
 #' @param dims       Integer vector of axes to pull from each reduction
 #'                   (default `1:2`, silently capped to available axes).
 #' @param spat_unit  Spatial unit key (default `"cell"`).
