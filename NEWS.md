@@ -1,5 +1,8 @@
 # GiottoLens (development version)
 
+* The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed
+  objects. Its methods are looked up on the giotto object.
+
 * Cells with polygons are drawn as outlines at every zoom, without centroid dots, and a mark
   set with `set_mark()` takes their place when zoomed out. Outlines are simplified by zoom
   level, within one screen pixel, and drawn in full when zoomed in. The levels, and the
