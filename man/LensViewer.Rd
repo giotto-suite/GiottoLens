@@ -845,25 +845,28 @@ column of \code{catalog()}); or one row of \code{catalog()}}
 \if{html}{\out{<a id="method-LensViewer-set_mark"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-set_mark}{}}}
 \subsection{\code{LensViewer$set_mark()}}{
-  Set how cells are drawn once zoomed in: as dots, or as
-circles, squares or hexagons of a size and angle. Fields given
-replace the viewer's and the others stay; with no arguments the
-mark goes back to the one from launch (see \code{launch_lens(mark =)}).
-The setting is saved with the viewer's and survives a reload. Cells
-with polygons show their outlines over any mark once zoomed in
-close.
+  Set the mark cells are drawn as: dots, or circles,
+squares or hexagons of a size and angle. Cells without polygons
+always draw it; cells with polygons draw it where their polygons
+are not drawn: with \code{polygons = FALSE} at every zoom, else for small
+cells in large datasets (preference \code{polygons_every_zoom}). Fields
+given replace the viewer's and the others stay; with no arguments
+the mark goes back to the one from launch (see \code{launch_lens(mark =)})
+and \code{polygons} to preference \code{draw_polygons}. The setting is saved
+with the viewer's and survives a reload.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$set_mark(shape = NULL, size = NULL, angle = NULL, show = NULL)}
+    \preformatted{LensViewer$set_mark(shape = NULL, size = NULL, angle = NULL, polygons = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{shape}}{\code{"circle"}, \code{"square"} or \code{"hex"}}
+      \item{\code{shape}}{\code{"circle"}, \code{"square"}, \code{"hex"} or \code{"dot"}}
       \item{\code{size}}{Width in data units (a hexagon across its flats)}
       \item{\code{angle}}{Rotation in degrees, for squares and hexagons}
-      \item{\code{show}}{\code{FALSE} draws dots, \code{TRUE} the mark}
+      \item{\code{polygons}}{\code{FALSE} draws cells with polygons as the mark at every
+zoom; \code{TRUE} draws their polygons}
     }
     \if{html}{\out{</div>}}
   }

@@ -124,14 +124,14 @@ neighbour. `launch_lens(mark =)` overrides any field. Circles are sized in data 
 are drawn by `ColumnLayer`, which has no pixel minimum, so dots stand in until a mark is as
 wide as a dot. Selection stays centroid membership whatever the mark.
 
-The launch mark is a default, not a fixed property: `viewer$set_mark()` changes its shape,
-size or angle, or switches it to dots, as a setting kept with the rest of the configuration
+The launch mark is a default, not a fixed property: `viewer$set_mark()` changes its shape
+(dots included), size or angle, as a setting kept with the rest of the configuration
 (`cellMark`) and so restored after a reload. It is set from R only; the viewer has no control
 for it, since the inferred mark is usually right. Segmented
-cells carry an inferred mark too, off by default. They draw it where their polygons are not
-drawn (adr/0037): above `polygons_every_zoom` cells, or with the mark turned on, a cell under
-2 px across is a hard-edged circle at its true size, which reads much as the simplified
-polygon would. For 660k VisiumHD-sized
+cells carry an inferred mark too, drawn where their polygons are not (adr/0037): at every
+zoom with `set_mark(polygons = FALSE)` or preference `draw_polygons` off, and above
+`polygons_every_zoom` cells for a cell under 2 px across, as a hard-edged circle at its true
+size, which reads much as the simplified polygon would. For 660k VisiumHD-sized
 bins, the grid fit takes 0.3 s and the chunking 0.1 s; the neighbour spacing, used without a
 grid, 0.9 s.
 

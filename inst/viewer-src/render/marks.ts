@@ -1,8 +1,8 @@
-// Cells drawn as marks when there is no polygon to draw (adr/0010). A circle
-// is sized in data units with a pixel minimum, so it is a dot zoomed out and
-// grows to its true size zoomed in. deck.gl's ColumnLayer, which draws the
-// squares and hexagons, has no pixel minimum, so dots stand in for them until
-// they are as wide as a dot.
+// Cells drawn as marks where no polygon is drawn (adr/0010, adr/0037): dots,
+// or circles, squares or hexagons in data units. A circle has a pixel minimum,
+// so it is a dot zoomed out and grows to its true size zoomed in. deck.gl's
+// ColumnLayer, which draws the squares and hexagons, has no pixel minimum, so
+// dots stand in for them until they are as wide as a dot.
 import { ScatterplotLayer, ColumnLayer } from 'deck.gl';
 import type { CellMark } from '../core/store.ts';
 import { prefs } from '../core/prefs.ts';
@@ -10,26 +10,26 @@ import { prefs } from '../core/prefs.ts';
 import { POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 
 export interface Mark {
-  shape: 'circle' | 'square' | 'hex';
+  shape: 'circle' | 'square' | 'hex' | 'dot';
   size: number;     // across, in data units (a hexagon across its flats)
   angle: number;    // degrees
 }
 
-// The mark drawn for a cell layer: its launch mark (manifest `mark`, drawn by
-// default when `marks`) with the viewer's setting on top; undefined for dots.
-// R's .drawn_mark() is the same.
-export function drawnMark(layer: { mark?: Mark; marks?: boolean } | undefined,
-                          setting: CellMark): Mark | undefined {
-  if (!layer?.mark || !(setting.show ?? layer.marks)) return undefined;
-  return { ...layer.mark, ...setting, show: undefined } as Mark;
+// The mark drawn for a cell layer: its launch mark (manifest `mark`) with the
+// viewer's shape, size and angle (`cellMark`, from set_mark()) on top;
+// undefined, for dots, without a launch mark. R's .drawn_mark() is the same.
+export function drawnMark(layer: { mark?: Mark } | undefined, setting: CellMark): Mark | undefined {
+  if (!layer?.mark) return undefined;
+  const { shape, size, angle } = setting;
+  return { ...layer.mark, ...(shape != null && { shape }), ...(size != null && { size }),
+    ...(angle != null && { angle }) };
 }
 
-// The mark cells with polygons draw where their polygons are not drawn: the
-// launch mark at true size even when it is not turned on, so zoomed out the
-// cells look like cells; undefined (dots) when the setting turns marks off.
-export function shapeMark(layer: { mark?: Mark; marks?: boolean } | undefined,
-                          setting: CellMark): Mark | undefined {
-  return setting.show === false ? undefined : drawnMark(layer, { ...setting, show: true });
+// Whether cells with polygons draw them at all: the viewer's setting
+// (`set_mark(polygons =)`), else preference `draw_polygons`. Off, they draw
+// their mark at every zoom. R's .polygons_on() is the same.
+export function polygonsOn(setting: CellMark): boolean {
+  return setting.polygons ?? prefs().draw_polygons === 'on';
 }
 
 // Cells narrower than this on screen draw as their mark, not their polygons.
@@ -37,13 +37,14 @@ export function shapeMark(layer: { mark?: Mark; marks?: boolean } | undefined,
 // are bounded by the screen's area, not the dataset's size.
 export const SHAPE_PX = 2;
 
-// Whether cells with polygons draw them at `zoom`: at every zoom for a layer
-// of at most `polygons_every_zoom` cells (preference) with no mark turned on
-// (`marked`: drawnMark() gives one); otherwise once a cell (the launch mark's
-// size) is SHAPE_PX wide on screen, or without a mark, from outline zoom (adr/0037)
+// Whether cells with polygons draw them at `zoom`, where polygonsOn() (`on`):
+// at every zoom for a layer of at most `polygons_every_zoom` cells
+// (preference); for more, once a cell (the launch mark's size) is SHAPE_PX
+// wide on screen, or without a mark, from outline zoom (adr/0037)
 export function drawsPolygons(layer: { mark?: Mark } | undefined, zoom: number, cells: number,
-                              marked: boolean): boolean {
-  if (!marked && cells <= prefs().polygons_every_zoom) return true;
+                              on: boolean): boolean {
+  if (!on) return false;
+  if (cells <= prefs().polygons_every_zoom) return true;
   if (!layer?.mark) return zoom >= POLYGON_ZOOM_THRESHOLD;
   return layer.mark.size * Math.pow(2, zoom) >= SHAPE_PX;
 }
@@ -82,7 +83,7 @@ const HEX: [number, number][] = Array.from({ length: 6 }, (_, k) => {
 
 // Whether the mark is drawn as its shape at this zoom rather than as a dot
 export function showsShape(mark: Mark | undefined, zoom: number): boolean {
-  if (!mark) return false;
+  if (!mark || mark.shape === 'dot') return false;
   return mark.shape === 'circle' || mark.size * Math.pow(2, zoom) >= 2 * DOT_PX;
 }
 
@@ -95,6 +96,7 @@ interface CellLayerOptions {
   id?: string;           // appended to the layer id
   trueSize?: boolean;    // a circle stands in for a polygon: its true size down to
                          // TRUE_MIN_PX, hard-edged like the polygon it replaces
+                         // while it is under 2 SHAPE_PX across
 }
 
 export function cellMarkLayer({ mark, zoom, data, opacity, onHover, id = '', trueSize = false }: CellLayerOptions) {
@@ -107,7 +109,8 @@ export function cellMarkLayer({ mark, zoom, data, opacity, onHover, id = '', tru
   if (m.shape === 'circle') {
     return new ScatterplotLayer({ id: 'cell-circles' + id, ...common,
       getRadius: m.size / 2, radiusUnits: 'common',
-      radiusMinPixels: trueSize ? TRUE_MIN_PX : DOT_PX, antialiasing: !trueSize });
+      radiusMinPixels: trueSize ? TRUE_MIN_PX : DOT_PX,
+      antialiasing: !trueSize || m.size * Math.pow(2, zoom) >= 2 * SHAPE_PX });
   }
   const vertices = m.shape === 'square' ? SQUARE : HEX;
   return new ColumnLayer({ id: (m.shape === 'square' ? 'cell-squares' : 'cell-hexagons') + id, ...common,

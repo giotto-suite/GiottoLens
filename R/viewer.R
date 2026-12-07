@@ -66,10 +66,10 @@
 #'   (across, in data units) and `angle` (degrees). Fields left out are worked
 #'   out: bins with `array_row` and `array_col` in their cell metadata are
 #'   squares fitted to the bin grid, other cells circles as wide as the median
-#'   distance to their nearest neighbour. Polygon cells are drawn as polygons
-#'   at every zoom; with this mark given, or more cells than preference
-#'   `polygons_every_zoom` (see [lens_preferences()]), a cell under 2 pixels
-#'   across is drawn as the mark instead.
+#'   distance to their nearest neighbour. `"dot"` draws dots. Cells with
+#'   polygons draw the mark where their polygons are not drawn (see
+#'   `LensViewer$set_mark()` and [lens_preferences()]: `draw_polygons`,
+#'   `polygons_every_zoom`).
 #' @return A [LensViewer]; call `$close()` to stop the server.
 #' @export
 launch_lens <- function(
@@ -1042,26 +1042,29 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(self)
         },
 
-        #' @description Set how cells are drawn once zoomed in: as dots, or as
-        #'   circles, squares or hexagons of a size and angle. Fields given
-        #'   replace the viewer's and the others stay; with no arguments the
-        #'   mark goes back to the one from launch (see `launch_lens(mark =)`).
-        #'   The setting is saved with the viewer's and survives a reload. Cells
-        #'   with polygons show their outlines over any mark once zoomed in
-        #'   close.
-        #' @param shape `"circle"`, `"square"` or `"hex"`
+        #' @description Set the mark cells are drawn as: dots, or circles,
+        #'   squares or hexagons of a size and angle. Cells without polygons
+        #'   always draw it; cells with polygons draw it where their polygons
+        #'   are not drawn: with `polygons = FALSE` at every zoom, else for small
+        #'   cells in large datasets (preference `polygons_every_zoom`). Fields
+        #'   given replace the viewer's and the others stay; with no arguments
+        #'   the mark goes back to the one from launch (see `launch_lens(mark =)`)
+        #'   and `polygons` to preference `draw_polygons`. The setting is saved
+        #'   with the viewer's and survives a reload.
+        #' @param shape `"circle"`, `"square"`, `"hex"` or `"dot"`
         #' @param size Width in data units (a hexagon across its flats)
         #' @param angle Rotation in degrees, for squares and hexagons
-        #' @param show `FALSE` draws dots, `TRUE` the mark
-        set_mark = function(shape = NULL, size = NULL, angle = NULL, show = NULL) {
+        #' @param polygons `FALSE` draws cells with polygons as the mark at every
+        #'   zoom; `TRUE` draws their polygons
+        set_mark = function(shape = NULL, size = NULL, angle = NULL, polygons = NULL) {
             if (is.null(private$cells))
                 stop("[set_mark] the viewer has no cells", call. = FALSE)
             m <- Filter(Negate(is.null), list(shape = shape, size = size, angle = angle))
             if (length(m)) .check_mark(m, "set_mark")
-            if (!is.null(show)) {
-                if (!(is.logical(show) && length(show) == 1L && !is.na(show)))
-                    stop("[set_mark] show is TRUE or FALSE", call. = FALSE)
-                m$show <- show
+            if (!is.null(polygons)) {
+                if (!(is.logical(polygons) && length(polygons) == 1L && !is.na(polygons)))
+                    stop("[set_mark] polygons is TRUE or FALSE", call. = FALSE)
+                m$polygons <- polygons
             }
             private$request("set_mark", if (length(m)) list(mark = m) else list(reset = TRUE))
             invisible(self)
@@ -1548,8 +1551,8 @@ LensViewer <- R6::R6Class("LensViewer",
                 cells = if (!is.null(private$cells)) list(
                     source = private$cells$source,
                     mark = .drawn_mark(private$cells, st$config$cellMark),
-                    zoomed_out = if (private$cells$source == "polygons")
-                        .zoomed_out_mark(private$cells, st$config$cellMark, n)),
+                    polygons = if (private$cells$source == "polygons")
+                        .polygons_drawn(st$config$cellMark, n)),
                 view = st$view, color_by = st$config$colorBy,
                 layers = if (!is.null(st)) vapply(st$config$layers, function(l) isTRUE(l$show), NA),
                 images = if (!is.null(st)) vapply(st$config$images, function(l) isTRUE(l$show), NA),
@@ -4414,12 +4417,12 @@ print.lens_description <- function(x, ...) {
     if (isTRUE(x$waiting > 0L))
         line("waiting", sprintf("%d window(s); viewer$allow(<code>) moves the viewer", x$waiting))
     line("cells", paste0(format(x$n_cells, big.mark = ","), if (!is.null(x$cells))
-        if (x$cells$source == "polygons") {
-            out <- x$cells$zoomed_out
-            if (identical(out, NA)) " from polygons, drawn as polygons at every zoom"
-            else sprintf(" from polygons, drawn as polygons, and as %s when zoomed out",
-                .mark_text(out))
-        } else sprintf(" from spatial locations, drawn as %s", .mark_text(x$cells$mark))))
+        if (x$cells$source == "polygons") switch(x$cells$polygons,
+            "always" = " from polygons, drawn as polygons at every zoom",
+            "zoomed in" = sprintf(" from polygons, drawn as polygons, and as %s when zoomed out",
+                .mark_text(x$cells$mark)),
+            "never" = sprintf(" from polygons, drawn as %s", .mark_text(x$cells$mark)))
+        else sprintf(" from spatial locations, drawn as %s", .mark_text(x$cells$mark))))
     if (!is.null(x$view)) {
         b <- signif(unlist(x$view$bounds), 6)
         line("view", sprintf("x %s to %s, y %s to %s (zoom %.2f)", b[1], b[2], b[3], b[4], x$view$zoom))

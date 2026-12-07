@@ -1,8 +1,12 @@
 # GiottoLens (development version)
 
 * Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. With more
-  cells than preference `polygons_every_zoom` (default 200,000), or with a mark turned on, a cell
-  under 2 pixels across draws as its mark instead; outlines fade in as cells grow.
+  cells than preference `polygons_every_zoom` (default 200,000), a cell under 2 pixels across
+  draws as its mark instead; outlines fade in as cells grow.
+
+* `set_mark()` takes `shape = "dot"` in place of `show = FALSE`, and `polygons = FALSE` (or
+  preference `draw_polygons`) to draw cells with polygons as their mark at every zoom; `show`
+  is gone.
 
 * A performance monitor over the spatial view (preference `perf_monitor`, `viewer$perf()`), with
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to

@@ -20,13 +20,15 @@ neighbours, hiding the fills and slowing deck.gl down.
 
 ## Decision
 
-Cells with polygons are drawn as polygons at every zoom while the layer has at most
-`polygons_every_zoom` cells (a preference, default 200,000) and no mark is turned on.
-Otherwise a cell under 2 px across (the launch mark's size on screen) is drawn as the mark:
-the launch mark at true size even when not turned on, hard-edged, down to 0.5 px radius, or
-dots when `set_mark(show = FALSE)`. Polygon tiles load only from half a zoom level before
-that, so what loads is bounded by the screen's area. Outlines fade in as a cell grows from 4
-to 8 px, through the outline layer's `widthScale`.
+`set_mark()` says how cells are drawn: as polygons or as the mark (a dot, or a circle,
+square or hexagon), with `polygons = FALSE` (or preference `draw_polygons`) for the mark at
+every zoom. Where polygons are chosen, a threshold swaps them for the mark as an
+optimization: polygons at every zoom while the layer has at most `polygons_every_zoom`
+cells (a preference, default 200,000); for more, a cell under 2 px across (the launch
+mark's size on screen) is drawn as the mark, a circle at true size hard-edged down to
+0.5 px radius by default. Polygon tiles load only from half a zoom level before that, so
+what loads is bounded by the screen's area. Outlines fade in as a cell grows from 4 to 8
+px, through the outline layer's `widthScale`.
 
 ## Consequences
 
@@ -49,9 +51,13 @@ to 8 px, through the outline layer's `widthScale`.
 - **Coarse polygon levels written at export, as a job:** lowers bytes per cell, not the
   count of cells loaded.
 - **Outline width 0.01 px by default (#100):** hid outlines when zoomed in as well.
+- **The mark turned on (`set_mark(show = TRUE)`) replacing polygons below a zoom (#100):**
+  one argument both chose shape against dots and when polygons give way; the threshold
+  decides when, and `polygons = FALSE` is the explicit choice of the mark everywhere.
 
 ## References
 
-#100, #102, #104; `render/marks.ts` (`drawsPolygons()`, `shapeMark()`, `outlineScale()`),
-`data/schedule.js`, `render/render.js`; R `.zoomed_out_mark()` in `R/marks.R`. Atera
+#100, #102, #104, #105; `render/marks.ts` (`drawnMark()`, `polygonsOn()`, `drawsPolygons()`,
+`outlineScale()`), `data/schedule.js`, `render/render.js`; R `.drawn_mark()`,
+`.polygons_on()`, `.polygons_drawn()` in `R/marks.R`. Atera
 benchmarks with `viewer$benchmark(cold = TRUE)`.

@@ -101,17 +101,29 @@ test_that(".check_mark rejects malformed marks", {
 })
 
 test_that(".drawn_mark puts the viewer's setting over the launch mark", {
-    bins <- list(mark = list(shape = "square", size = 2, angle = 10), marks = TRUE)
-    segmented <- list(mark = list(shape = "circle", size = 10, angle = 0), marks = FALSE)
+    bins <- list(mark = list(shape = "square", size = 2, angle = 10))
+    segmented <- list(mark = list(shape = "circle", size = 10, angle = 0))
     expect_identical(.drawn_mark(bins), bins$mark)
-    expect_null(.drawn_mark(segmented))
-    expect_identical(.drawn_mark(segmented, list(show = TRUE)), segmented$mark)
-    expect_identical(.drawn_mark(bins, list(shape = "circle", size = 3)),
+    expect_identical(.drawn_mark(segmented), segmented$mark)
+    expect_null(.drawn_mark(list(), list(shape = "circle")))
+    expect_identical(.drawn_mark(bins, list(shape = "circle", size = 3, polygons = FALSE)),
         list(shape = "circle", size = 3, angle = 10))
-    expect_null(.drawn_mark(bins, list(show = FALSE, size = 3)))
+    expect_identical(.drawn_mark(bins, list(shape = "dot"))$shape, "dot")
     expect_identical(.mark_text(bins$mark), "squares 2 across at 10 degrees")
     expect_identical(.mark_text(segmented$mark), "circles 10 across")
     expect_identical(.mark_text(NULL), "dots")
+    expect_identical(.mark_text(list(shape = "dot", size = 10, angle = 0)), "dots")
+})
+
+test_that(".polygons_drawn follows set_mark(polygons =), then the preferences", {
+    local_pref_file()
+    expect_identical(.polygons_drawn(NULL, 10), "always")
+    expect_identical(.polygons_drawn(list(polygons = FALSE), 10), "never")
+    lens_preferences(polygons_every_zoom = 5)
+    expect_identical(.polygons_drawn(NULL, 10), "zoomed in")
+    lens_preferences(draw_polygons = "off")
+    expect_identical(.polygons_drawn(NULL, 10), "never")
+    expect_identical(.polygons_drawn(list(polygons = TRUE), 10), "zoomed in")
 })
 
 # The mark inferred at launch; a given one is in test-launch.R
@@ -121,7 +133,8 @@ test_that("set_mark checks its arguments, and describe() reports the cells", {
     on.exit(v$close(), add = TRUE)
     expect_error(v$set_mark(shape = "star"), "\\[set_mark\\] mark shape")
     expect_error(v$set_mark(size = 0), "\\[set_mark\\] mark size")
-    expect_error(v$set_mark(show = NA), "\\[set_mark\\] show")
+    expect_error(v$set_mark(polygons = NA), "\\[set_mark\\] polygons")
+    expect_error(v$set_mark(shape = "star"), "\"dot\"")
     d <- v$describe()
     expect_identical(d$cells$source, "locations")
     expect_identical(d$cells$mark$shape, "square")
@@ -140,12 +153,15 @@ test_that("describe() says how cells with polygons are drawn when zoomed out", {
     v  <- launch_lens(NULL, fx$gpolygons, open = FALSE)
     on.exit(v$close(), add = TRUE)
     d <- v$describe()
-    expect_identical(d$cells$zoomed_out, NA)
+    expect_identical(d$cells$polygons, "always")
     expect_output(print(d), "from polygons, drawn as polygons at every zoom")
-    # More cells than the preference: the launch mark, not turned on
+    # More cells than the preference: the launch mark where polygons are not drawn
     lens_preferences(polygons_every_zoom = 0)
     d <- v$describe()
-    expect_identical(d$cells$zoomed_out$shape, "circle")
-    expect_null(d$cells$mark)
+    expect_identical(d$cells$polygons, "zoomed in")
+    expect_identical(d$cells$mark$shape, "circle")
     expect_output(print(d), "drawn as polygons, and as circles [0-9.]+ across when zoomed out")
+    # Polygons off: the mark only
+    lens_preferences(draw_polygons = "off")
+    expect_output(print(v$describe()), "from polygons, drawn as circles [0-9.]+ across")
 })

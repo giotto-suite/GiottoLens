@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { cellMarkLayer, drawnMark, shapeMark, drawsPolygons, outlineScale, showsShape, DOT_PX,
+import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, outlineScale, showsShape, DOT_PX,
   TRUE_MIN_PX,
   type Mark } from '../../render/marks.ts';
 import { applyPrefs, BUILTIN } from '../../core/prefs.ts';
@@ -39,55 +39,58 @@ describe('cell marks', () => {
 });
 
 describe('drawnMark', () => {
-  const bins = { mark: square, marks: true };
-  const segmented = { mark: { shape: 'circle' as const, size: 10, angle: 0 }, marks: false };
-  it('is the launch mark where it is drawn by default, and dots elsewhere', () => {
-    expect(drawnMark(bins, {})).toEqual(square);
-    expect(drawnMark(segmented, {})).toBeUndefined();
-    expect(drawnMark(undefined, { show: true })).toBeUndefined();
+  const segmented = { mark: { shape: 'circle' as const, size: 10, angle: 0 } };
+  it('is the launch mark, and dots without one', () => {
+    expect(drawnMark({ mark: square }, {})).toEqual(square);
+    expect(drawnMark(segmented, {})).toEqual(segmented.mark);
+    expect(drawnMark(undefined, { shape: 'circle' })).toBeUndefined();
   });
   it('takes the setting over the launch mark, field by field', () => {
-    expect(drawnMark(bins, { shape: 'circle', size: 3 })).toEqual({ shape: 'circle', size: 3, angle: 10 });
-    expect(drawnMark(bins, { show: false, size: 3 })).toBeUndefined();
-    expect(drawnMark(segmented, { show: true })).toEqual(segmented.mark);
+    expect(drawnMark({ mark: square }, { shape: 'circle', size: 3 })).toEqual({ shape: 'circle', size: 3, angle: 10 });
+    expect(drawnMark(segmented, { shape: 'dot', polygons: false })).toEqual({ ...segmented.mark, shape: 'dot' });
+  });
+  it('draws dots for the dot shape', () => {
+    expect(showsShape({ shape: 'dot', size: 10, angle: 0 }, 10)).toBe(false);
+    expect(layer({ shape: 'dot', size: 10, angle: 0 }, 10).id).toBe('cell-centroids');
   });
 });
 
 describe('cells with polygons', () => {
-  const segmented = { mark: { shape: 'circle' as const, size: 8, angle: 0 }, marks: false };
+  const segmented = { mark: { shape: 'circle' as const, size: 8, angle: 0 } };
   afterEach(() => applyPrefs({ defaults: BUILTIN, set: {} }));
 
+  it('draw them by preference draw_polygons, unless the viewer says otherwise', () => {
+    expect(polygonsOn({})).toBe(true);
+    expect(polygonsOn({ polygons: false })).toBe(false);
+    applyPrefs({ defaults: BUILTIN, set: { draw_polygons: 'off' } });
+    expect(polygonsOn({})).toBe(false);
+    expect(polygonsOn({ polygons: true })).toBe(true);
+  });
+  it('turned off, draw the mark at every zoom', () => {
+    expect(drawsPolygons(segmented, 10, 10, false)).toBe(false);
+  });
   it('draw their polygons at every zoom up to polygons_every_zoom cells', () => {
     applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 1000 } });
-    expect(drawsPolygons(segmented, -10, 1000, false)).toBe(true);
-    expect(drawsPolygons(segmented, -10, 1001, false)).toBe(false);
-  });
-  it('with a mark turned on, draw the mark below 2 px whatever the count', () => {
-    applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 1000 } });
-    expect(drawsPolygons(segmented, -2.1, 10, true)).toBe(false);
-    expect(drawsPolygons(segmented, -2, 10, true)).toBe(true);
+    expect(drawsPolygons(segmented, -10, 1000, true)).toBe(true);
+    expect(drawsPolygons(segmented, -10, 1001, true)).toBe(false);
   });
   it('above it, once a cell is 2 px across', () => {
     applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 0 } });
     // 8 units across: 2 px at zoom -2
-    expect(drawsPolygons(segmented, -2, 10, false)).toBe(true);
-    expect(drawsPolygons(segmented, -2.1, 10, false)).toBe(false);
+    expect(drawsPolygons(segmented, -2, 10, true)).toBe(true);
+    expect(drawsPolygons(segmented, -2.1, 10, true)).toBe(false);
     // without a mark, from outline zoom
-    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD, 10, false)).toBe(true);
-    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD - 0.1, 10, false)).toBe(false);
+    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD, 10, true)).toBe(true);
+    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD - 0.1, 10, true)).toBe(false);
   });
-  it('draw their launch mark in place of polygons, unless marks are turned off', () => {
-    expect(shapeMark(segmented, {})).toEqual(segmented.mark);
-    expect(shapeMark(segmented, { size: 12 })).toEqual({ ...segmented.mark, size: 12 });
-    expect(shapeMark(segmented, { show: false })).toBeUndefined();
-    expect(shapeMark(undefined, {})).toBeUndefined();
-  });
-  it('draw it at true size, hard-edged, down to TRUE_MIN_PX', () => {
-    const l: any = cellMarkLayer({ mark: segmented.mark, zoom: -5, trueSize: true,
+  it('draw their mark at true size, hard-edged while small, down to TRUE_MIN_PX', () => {
+    const at = (zoom: number): any => cellMarkLayer({ mark: segmented.mark, zoom, trueSize: true,
       data: { length: 0, attributes: {} }, opacity: 1, onHover: () => {} });
-    expect(l.props.getRadius).toBe(4);
-    expect(l.props.radiusMinPixels).toBe(TRUE_MIN_PX);
-    expect(l.props.antialiasing).toBe(false);
+    expect(at(-5).props.getRadius).toBe(4);
+    expect(at(-5).props.radiusMinPixels).toBe(TRUE_MIN_PX);
+    expect(at(-5).props.antialiasing).toBe(false);
+    // 8 units: 4 px at zoom -1, smoothed from there
+    expect(at(-1).props.antialiasing).toBe(true);
   });
 });
 

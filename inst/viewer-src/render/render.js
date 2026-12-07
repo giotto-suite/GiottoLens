@@ -13,7 +13,7 @@ import { requestRender } from './schedule.js';
 import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
-import { cellMarkLayer, drawnMark, shapeMark, drawsPolygons, outlineScale } from './marks.ts';
+import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, outlineScale } from './marks.ts';
 import { liveView } from '../selection/live.ts';
 import { SolidPolygonLayer, ScatterplotLayer, PathLayer, PolygonLayer, TextLayer } from 'deck.gl';
 import { imageLayer } from './image-layer.ts';
@@ -115,12 +115,12 @@ export function renderLayers(view) {
   if (s.layers.poly.show && s.layers.poly.alpha > 0 && state.cells) {
     const cellLayer = state.manifest.layers.cells;
     const geometry  = !!cellLayer.geometry;
-    // Cells with polygons draw them once a cell is SHAPE_PX wide on screen, and
-    // their mark at true size below that (render/marks.ts)
-    const mark      = geometry ? shapeMark(cellLayer, s.cellMark) : drawnMark(cellLayer, s.cellMark);
+    // Cells with polygons draw them (render/marks.ts drawsPolygons()), and
+    // their mark where they do not
+    const mark      = drawnMark(cellLayer, s.cellMark);
     const mode      = drawMode();
     const polygons  = geometry && drawsPolygons(cellLayer, viewState.zoom, state.cells.n,
-      !!drawnMark(cellLayer, s.cellMark));
+      polygonsOn(s.cellMark));
     const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;

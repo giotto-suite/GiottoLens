@@ -65,16 +65,16 @@ test_that("the cell mark is set from R, survives a reload, and resets", {
     expect_true(pump_until(function() identical(layer(), list("cell-circles", 1.5))))
 
     # Dots, then back to the launch mark
-    v$set_mark(show = FALSE)
+    v$set_mark(shape = "dot")
     expect_true(pump_until(function() identical(layer()[[1]], "cell-centroids")))
-    expect_identical(v$describe()$cells$mark, NULL)
+    expect_identical(v$describe()$cells$mark$shape, "dot")
     v$set_mark()
     expect_true(pump_until(function() identical(layer(), list("cell-squares", 1L))))
     expect_true(browser_wait(br, "Object.keys(window.__giottolens.store.getState().cellMark).length === 0"))
     expect_no_browser_errors(br)
 })
 
-test_that("a polygons-only viewer boots, and its segmented cells take a mark when it is turned on", {
+test_that("a polygons-only viewer boots, and its segmented cells draw their mark with polygons off", {
     fx <- lens_fixture()
     v  <- launch_lens(NULL, fx$gpolygons, open = FALSE)
     on.exit(v$close(), add = TRUE)
@@ -91,9 +91,18 @@ test_that("a polygons-only viewer boots, and its segmented cells take a mark whe
     v$set_view(x = 50, y = -50, zoom = -3)
     expect_true(browser_wait(br, sprintf("%s.some(id => id.startsWith('poly-fill-'))", ids)))
     expect_false(br$js(sprintf("%s.includes('cell-centroids')", ids)))
-    expect_identical(v$describe()$cells$mark, NULL)
-    v$set_mark(show = TRUE)
+    expect_identical(v$describe()$cells$polygons, "always")
+    # Polygons off: the mark at every zoom, and no polygon layers
+    v$set_mark(polygons = FALSE)
+    v$set_view(x = 50, y = -50, zoom = 3)
     expect_true(browser_wait(br, sprintf("%s.includes('cell-circles')", ids)))
-    expect_identical(v$describe()$cells$mark$shape, "circle")
+    expect_false(br$js(sprintf("%s.some(id => id.startsWith('poly-'))", ids)))
+    expect_identical(v$describe()$cells$polygons, "never")
+    # The mark's shape applies too
+    v$set_mark(shape = "square")
+    expect_true(browser_wait(br, sprintf("%s.includes('cell-squares')", ids)))
+    # Back to polygons
+    v$set_mark()
+    expect_true(browser_wait(br, sprintf("%s.some(id => id.startsWith('poly-fill-'))", ids)))
     expect_no_browser_errors(br)
 })
