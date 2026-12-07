@@ -78,7 +78,8 @@ never needs a string ID (adr/0002, adr/0010). Consequences:
 - A polygon tile row maps to its cell by addition, so colouring and selection highlighting
   of outlines need no lookup.
 - All cells are drawn as centroids from the start, whatever is loaded: all 170k Atera cells
-  appear in 0.12–0.16 s. Polygon tiles are only fetched for outlines, near outline zoom.
+  appear in 0.12–0.16 s. Polygon tiles are fetched where polygons are drawn: at every zoom
+  up to `polygons_every_zoom` cells, else where a cell is 2 px across or more (adr/0037).
 - Metadata pushed with `push_metadata()` is written in the same order, one typed array per
   column (categories as integer codes with their levels), so the browser joins nothing.
   Each column is its own parquet file, named by its content, with no key column: a row's
@@ -127,8 +128,10 @@ The launch mark is a default, not a fixed property: `viewer$set_mark()` changes 
 size or angle, or switches it to dots, as a setting kept with the rest of the configuration
 (`cellMark`) and so restored after a reload. It is set from R only; the viewer has no control
 for it, since the inferred mark is usually right. Segmented
-cells carry an inferred mark too, off by default; turning it on shows them at their size
-before their outlines load. For 660k VisiumHD-sized
+cells carry an inferred mark too, off by default. They draw it where their polygons are not
+drawn (adr/0037): above `polygons_every_zoom` cells, or with the mark turned on, a cell under
+2 px across is a hard-edged circle at its true size, which reads much as the simplified
+polygon would. For 660k VisiumHD-sized
 bins, the grid fit takes 0.3 s and the chunking 0.1 s; the neighbour spacing, used without a
 grid, 0.9 s.
 

@@ -133,3 +133,19 @@ test_that("set_mark checks its arguments, and describe() reports the cells", {
     expect_error(p$set_mark(size = 1), "no cells")
     expect_null(p$describe()$cells)
 })
+
+test_that("describe() says how cells with polygons are drawn when zoomed out", {
+    local_pref_file()
+    fx <- lens_fixture()
+    v  <- launch_lens(NULL, fx$gpolygons, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    d <- v$describe()
+    expect_identical(d$cells$zoomed_out, NA)
+    expect_output(print(d), "from polygons, drawn as polygons at every zoom")
+    # More cells than the preference: the launch mark, not turned on
+    lens_preferences(polygons_every_zoom = 0)
+    d <- v$describe()
+    expect_identical(d$cells$zoomed_out$shape, "circle")
+    expect_null(d$cells$mark)
+    expect_output(print(d), "drawn as polygons, and as circles [0-9.]+ across when zoomed out")
+})

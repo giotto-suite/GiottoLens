@@ -268,6 +268,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Cells are drawn by `cellMarkLayer()` (`render/marks.ts`): dots, circles sized in data units
   with a pixel minimum, or squares and hexagons (`ColumnLayer`, no pixel minimum, so dots
   until a mark is as wide as a dot). Selection is centroid membership whatever the mark.
+- Cells with polygons draw polygons at every zoom up to `polygons_every_zoom` cells with no
+  mark turned on; otherwise, below 2 px a cell, the mark from `shapeMark()` (`drawsPolygons()`,
+  adr/0037). R's `.zoomed_out_mark()` (`describe()`) follows the same rule; change both
+  together. Outlines fade by `outlineScale()` through `widthScale`: never make a per-cell
+  accessor depend on the zoom, which rebuilds every tile's buffers each frame.
 - A selection is one rule per source (`spatial`, `scatter`, `hist:<col>`, `meta`, `panel:*`,
   `r`), combined with AND (cross-filter, the default in both `store.ts` and R), or OR. Rules evaluate to `Uint8Array` masks
   over all cells, never only loaded tiles; masks are a cache keyed by rule object (rules are
@@ -527,8 +532,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   ZSTD, GZIP, LZ4_RAW, Hadoop LZ4. BROTLI is left out (size; R's arrow cannot write it).
 - `data/point-decode.ts` imports hyparquet internals (`hyparquet/src/thrift.js`,
   `encoding.js`); recheck it when bumping hyparquet.
-- Polygon tiles: `geom` only, WKB to flat arrays, loaded only near outline zoom (centroids come
-  from the cell table). One deck layer per tile. Every Range slice must be a 206; at most 6
+- Polygon tiles: `geom` only, WKB to flat arrays, loaded where polygons are drawn
+  (`drawsPolygons()`, half a zoom level early), with half a view around it, and kept out of
+  view up to 256 MB (`data/poly-cache.ts`). Simplified levels and their triangles are built in
+  workers (`data/poly-levels.ts`). One deck layer per tile. Every Range slice must be a 206; at most 6
   requests in flight per context.
 
 ### Images (adr/0008)

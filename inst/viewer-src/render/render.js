@@ -5,7 +5,7 @@ import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 import { txDrawTiles, visibleTiles } from '../data/tiles.js';
-import { lodEnabled, lodLevel } from '../data/simplify.ts';
+import { lodLevel } from '../data/simplify.ts';
 import { levelOf } from '../data/poly-levels.ts';
 import { pickLevels, levelErrorPx } from './poly-swap.ts';
 // @ts-ignore: plain JS module
@@ -119,7 +119,8 @@ export function renderLayers(view) {
     // their mark at true size below that (render/marks.ts)
     const mark      = geometry ? shapeMark(cellLayer, s.cellMark) : drawnMark(cellLayer, s.cellMark);
     const mode      = drawMode();
-    const polygons  = geometry && drawsPolygons(cellLayer, viewState.zoom, state.cells.n);
+    const polygons  = geometry && drawsPolygons(cellLayer, viewState.zoom, state.cells.n,
+      !!drawnMark(cellLayer, s.cellMark));
     const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;
@@ -133,7 +134,7 @@ export function renderLayers(view) {
     const selColor  = [...s.selectionColor, 255];
     const lineKey   = lineColor.join(',') + ';' + selColor.join(',');
     // outlines simplified by zoom (data/simplify.ts)
-    const tol       = _lodTol = mode === 'simplified' && lodEnabled() ? lodLevel(viewState.zoom, _lodTol) : 0;
+    const tol       = _lodTol = mode === 'simplified' ? lodLevel(viewState.zoom, _lodTol) : 0;
     noteLod(loaded.length ? tol : 0);
 
     // Levels are built in workers (data/poly-levels.ts); a tile keeps the level

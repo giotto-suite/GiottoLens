@@ -78,8 +78,10 @@ list with any of \code{shape} (\code{"circle"}, \code{"square"} or \code{"hex"})
 (across, in data units) and \code{angle} (degrees). Fields left out are worked
 out: bins with \code{array_row} and \code{array_col} in their cell metadata are
 squares fitted to the bin grid, other cells circles as wide as the median
-distance to their nearest neighbour. Polygon cells are drawn as dots
-until their outlines load, or as this mark when one is given.}
+distance to their nearest neighbour. Polygon cells are drawn as polygons
+at every zoom; with this mark given, or more cells than preference
+\code{polygons_every_zoom} (see \code{\link[=lens_preferences]{lens_preferences()}}), a cell under 2 pixels
+across is drawn as the mark instead.}
 
 \item{image_files}{Image files to show besides the object's images, such
 as an H&E to register: a character vector of paths, named by image

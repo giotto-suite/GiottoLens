@@ -5,7 +5,7 @@ import { state } from '../core/state.js';
 import { spatialView } from '../spatial/current.ts';
 import { store } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constants.js';
-import { drawsPolygons } from '../render/marks.ts';
+import { drawsPolygons, drawnMark } from '../render/marks.ts';
 import { widen, nearestFirst, trimPolygons } from './poly-cache.ts';
 import { tileCache } from '../perf/hooks.ts';
 import { visibleTiles, loadTile, abortTiles, invalidateTx, txStride } from './tiles.js';
@@ -26,7 +26,8 @@ export function updateTiles(viewState) {
   // Outline tiles from half a zoom level before polygons are drawn
   // (render/marks.ts drawsPolygons())
   const wantPoly  = layers.poly.show && cellLayer?.geometry &&
-    drawsPolygons(cellLayer, viewState.zoom + 0.5, state.cells?.n ?? 0);
+    drawsPolygons(cellLayer, viewState.zoom + 0.5, state.cells?.n ?? 0,
+      !!drawnMark(cellLayer, store.getState().cellMark));
   // with a margin around the view, nearest the center first (data/poly-cache.ts)
   const cached    = tileCache();
   const polyTiles = !wantPoly ? [] : cached

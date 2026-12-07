@@ -163,8 +163,9 @@ counts; × drops one, and the bar's rules button hides them.
 
 ## Viewer
 
-- **Cells:** outlines at every zoom, simplified when zoomed out, coloured by any pushed
-  metadata column; a mark set with `set_mark()` takes their place when zoomed out. Cells
+- **Cells:** polygons at every zoom, simplified when zoomed out, coloured by any pushed
+  metadata column; in large datasets (preference `polygons_every_zoom`), or with a mark set
+  with `set_mark()`, cells under 2 pixels across draw as the mark. Cells
   without polygons (spots, bins) grow from dots into circles or squares at their true size
   as you zoom in.
 - **Transcripts:** tiles loaded around the view, decoded in background workers; 1/16 and 1/4

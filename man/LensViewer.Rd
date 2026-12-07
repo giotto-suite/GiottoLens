@@ -1361,7 +1361,8 @@ memory and polygon tile requests.
 \subsection{\code{LensViewer$draw_mode()}}{
   Sets how the spatial view draws cells with polygons,
 for comparing the methods in one session (also the performance
-monitor's menu). Kept in the browser. The tiles held are dropped.
+monitor's menu). Kept until the page reloads. The tiles held are
+dropped.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$draw_mode(mode = c("simplified", "outlines"), cache = NULL)}

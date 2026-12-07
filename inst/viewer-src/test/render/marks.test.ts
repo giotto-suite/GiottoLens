@@ -59,17 +59,22 @@ describe('cells with polygons', () => {
 
   it('draw their polygons at every zoom up to polygons_every_zoom cells', () => {
     applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 1000 } });
-    expect(drawsPolygons(segmented, -10, 1000)).toBe(true);
-    expect(drawsPolygons(segmented, -10, 1001)).toBe(false);
+    expect(drawsPolygons(segmented, -10, 1000, false)).toBe(true);
+    expect(drawsPolygons(segmented, -10, 1001, false)).toBe(false);
+  });
+  it('with a mark turned on, draw the mark below 2 px whatever the count', () => {
+    applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 1000 } });
+    expect(drawsPolygons(segmented, -2.1, 10, true)).toBe(false);
+    expect(drawsPolygons(segmented, -2, 10, true)).toBe(true);
   });
   it('above it, once a cell is 2 px across', () => {
     applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 0 } });
     // 8 units across: 2 px at zoom -2
-    expect(drawsPolygons(segmented, -2, 10)).toBe(true);
-    expect(drawsPolygons(segmented, -2.1, 10)).toBe(false);
+    expect(drawsPolygons(segmented, -2, 10, false)).toBe(true);
+    expect(drawsPolygons(segmented, -2.1, 10, false)).toBe(false);
     // without a mark, from outline zoom
-    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD, 10)).toBe(true);
-    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD - 0.1, 10)).toBe(false);
+    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD, 10, false)).toBe(true);
+    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD - 0.1, 10, false)).toBe(false);
   });
   it('draw their launch mark in place of polygons, unless marks are turned off', () => {
     expect(shapeMark(segmented, {})).toEqual(segmented.mark);

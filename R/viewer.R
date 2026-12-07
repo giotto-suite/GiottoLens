@@ -66,8 +66,10 @@
 #'   (across, in data units) and `angle` (degrees). Fields left out are worked
 #'   out: bins with `array_row` and `array_col` in their cell metadata are
 #'   squares fitted to the bin grid, other cells circles as wide as the median
-#'   distance to their nearest neighbour. Polygon cells are drawn as dots
-#'   until their outlines load, or as this mark when one is given.
+#'   distance to their nearest neighbour. Polygon cells are drawn as polygons
+#'   at every zoom; with this mark given, or more cells than preference
+#'   `polygons_every_zoom` (see [lens_preferences()]), a cell under 2 pixels
+#'   across is drawn as the mark instead.
 #' @return A [LensViewer]; call `$close()` to stop the server.
 #' @export
 launch_lens <- function(
@@ -1481,7 +1483,8 @@ LensViewer <- R6::R6Class("LensViewer",
 
         #' @description Sets how the spatial view draws cells with polygons,
         #'   for comparing the methods in one session (also the performance
-        #'   monitor's menu). Kept in the browser. The tiles held are dropped.
+        #'   monitor's menu). Kept until the page reloads. The tiles held are
+        #'   dropped.
         #' @param mode `"simplified"`: outlines at every zoom, simplified by
         #'   zoom level. `"outlines"`: outlines at every zoom, in full.
         #' @param cache `TRUE`: tiles around the view load too and stay after
@@ -1544,7 +1547,9 @@ LensViewer <- R6::R6Class("LensViewer",
                 waiting = length(private$waiting), n_cells = n,
                 cells = if (!is.null(private$cells)) list(
                     source = private$cells$source,
-                    mark = .drawn_mark(private$cells, st$config$cellMark)),
+                    mark = .drawn_mark(private$cells, st$config$cellMark),
+                    zoomed_out = if (private$cells$source == "polygons")
+                        .zoomed_out_mark(private$cells, st$config$cellMark, n)),
                 view = st$view, color_by = st$config$colorBy,
                 layers = if (!is.null(st)) vapply(st$config$layers, function(l) isTRUE(l$show), NA),
                 images = if (!is.null(st)) vapply(st$config$images, function(l) isTRUE(l$show), NA),
@@ -4409,9 +4414,12 @@ print.lens_description <- function(x, ...) {
     if (isTRUE(x$waiting > 0L))
         line("waiting", sprintf("%d window(s); viewer$allow(<code>) moves the viewer", x$waiting))
     line("cells", paste0(format(x$n_cells, big.mark = ","), if (!is.null(x$cells))
-        sprintf(" from %s, drawn as %s",
-            if (x$cells$source == "polygons") "polygons" else "spatial locations",
-            .mark_text(x$cells$mark))))
+        if (x$cells$source == "polygons") {
+            out <- x$cells$zoomed_out
+            if (identical(out, NA)) " from polygons, drawn as polygons at every zoom"
+            else sprintf(" from polygons, drawn as polygons, and as %s when zoomed out",
+                .mark_text(out))
+        } else sprintf(" from spatial locations, drawn as %s", .mark_text(x$cells$mark))))
     if (!is.null(x$view)) {
         b <- signif(unlist(x$view$bounds), 6)
         line("view", sprintf("x %s to %s, y %s to %s (zoom %.2f)", b[1], b[2], b[3], b[4], x$view$zoom))

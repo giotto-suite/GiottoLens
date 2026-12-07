@@ -40,6 +40,18 @@
     m
 }
 
+# How cells with polygons are drawn when zoomed out, as `drawsPolygons()` and
+# `shapeMark()` in render/marks.ts work it out: NA while they draw polygons at
+# every zoom (at most `polygons_every_zoom` cells, no mark turned on), else
+# the mark drawn in their place (the launch mark even when not turned on) or
+# NULL for dots, when the setting turns marks off.
+.zoomed_out_mark <- function(cells, override = NULL, n) {
+    override <- as.list(override)
+    if (is.null(.drawn_mark(cells, override)) && n <= .lens_pref("polygons_every_zoom")) return(NA)
+    if (isFALSE(override$show)) return(NULL)
+    .drawn_mark(cells, utils::modifyList(override, list(show = TRUE)))
+}
+
 # "squares 2 across at 10 degrees", for describe()
 .mark_text <- function(m) {
     if (is.null(m)) return("dots")

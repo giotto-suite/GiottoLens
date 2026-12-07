@@ -38,11 +38,12 @@ export function shapeMark(layer: { mark?: Mark; marks?: boolean } | undefined,
 export const SHAPE_PX = 2;
 
 // Whether cells with polygons draw them at `zoom`: at every zoom for a layer
-// of at most `polygons_every_zoom` cells (preference); for more, a cell (the
-// launch mark's size) at least SHAPE_PX wide on screen, or without a mark,
-// outline zoom
-export function drawsPolygons(layer: { mark?: Mark } | undefined, zoom: number, cells: number): boolean {
-  if (cells <= prefs().polygons_every_zoom) return true;
+// of at most `polygons_every_zoom` cells (preference) with no mark turned on
+// (`marked`: drawnMark() gives one); otherwise once a cell (the launch mark's
+// size) is SHAPE_PX wide on screen, or without a mark, from outline zoom (adr/0037)
+export function drawsPolygons(layer: { mark?: Mark } | undefined, zoom: number, cells: number,
+                              marked: boolean): boolean {
+  if (!marked && cells <= prefs().polygons_every_zoom) return true;
   if (!layer?.mark) return zoom >= POLYGON_ZOOM_THRESHOLD;
   return layer.mark.size * Math.pow(2, zoom) >= SHAPE_PX;
 }
