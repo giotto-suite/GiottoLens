@@ -1,5 +1,7 @@
 # GiottoLens (development version)
 
+* The Interaction-changed genes analysis, workflow step and template are removed.
+
 * Cells with polygons are drawn as outlines at every zoom, without centroid dots, and a mark
   set with `set_mark()` takes their place when zoomed out. Outlines are simplified by zoom
   level, within one screen pixel, and drawn in full when zoomed in. The levels, and the
