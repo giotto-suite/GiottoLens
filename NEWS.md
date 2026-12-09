@@ -38,6 +38,10 @@
   name field and defaults to a name no other output of its kind has (`leiden_clus_2`). A
   template added to an empty workflow names it. Saved workflows are version 3; an earlier save
   loads as the first workflow.
+  Each workflow's outputs are worked out once until something changes, not again for every
+  order of the tabs: with 7 tabs a step list took 70 s and now takes 0.05 s (2.4 s after a
+  change). Two workflows that each read the other's newest output of a name no longer run each
+  other without end; the step reading it reports its input could not be made (adr/0038).
 
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several

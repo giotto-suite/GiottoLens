@@ -254,13 +254,17 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   messages carry `wf` (the tab), `workflow_tab` adds, renames, removes, activates and sets
   defaults. A workflow's `sources()` are the other workflows' `offers()` (the items their
   object steps write, with key and object key); a workflow whose plan is being made is left out
-  (no cycles). An item parameter takes another workflow's output by `wf:<id>:<name>`
+  (no cycles). Offers are kept by the workflows left out until the set's `epoch` (any
+  workflow's or the set's change, `invalidate()` from the viewer's saved selections) or a
+  workflow's `stamp()` (its results' keys) changes (adr/0038): anything new a plan reads must
+  move one of them. An item parameter takes another workflow's output by `wf:<id>:<name>`
   (`.wf_item_key()`); empty, by `.pick_item()`: made above, else the set's default for the
   kind, else the newest output, else preferred or last. The worker puts such items on the
   reading step's object (`.cw_take_items()`, from the source object the worker holds; the
   reading step's `keep` holds it in the cache); their key is in the reading step's key. A step
   reading one whose source step is not done, or whose object the worker no longer holds
-  (`holds()`), has that workflow run up to it first (`run_source`); a source object the worker
+  (`holds()`), has that workflow run up to it first (`run_source`; a step already being made
+  up the stack is not run again, adr/0038); a source object the worker
   dropped stops the step with `lens_missing_source`, which `forget_source` turns into that.
   `unique_name()` suffixes a step's default output name when another output of its kind has
   it. state.json's `workflow` is version 3 (`$snapshot()` of the set).

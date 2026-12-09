@@ -1821,6 +1821,17 @@
             out
         },
 
+        # What the workflow's results are, as a string that changes with them:
+        # the keys of its results, errors, held objects and undeclared writes
+        # (the set keeps other workflows' offers until it changes)
+        stamp = function() {
+            keys <- function(x, f) paste(names(x), vapply(x, f, ""), sep = "=", collapse = ",")
+            paste(keys(private$results, function(r) paste(r$key %||% "", r$at %||% "")),
+                keys(private$errors, function(r) r$key %||% ""),
+                keys(private$held, function(r) paste(unlist(r), collapse = " ")),
+                paste(names(private$undeclared), collapse = ","), sep = "|")
+        },
+
         # Whether step `id` is done at its current key
         done = function(id) {
             pl <- private$plan()

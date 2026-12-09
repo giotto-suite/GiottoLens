@@ -1811,3 +1811,44 @@ test_that("workflows take other workflows' outputs as inputs, made there first",
     for (id in set2$list()$id) set2$remove(id)
     expect_identical(nrow(set2$list()), 1L)
 })
+
+test_that("a workflow's offers are kept until something changes, not made along every order of the tabs", {
+    testthat::skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    ws <- v$workflows()
+    expect_true(pump_until(function() ws$get()$ready(), 60))
+    ws$add_template(NULL, "preprocess")
+    for (i in 1:5) ws$add_template(ws$add(paste("tab", i)), "preprocess")
+    ids <- ws$list()$id
+    # Count the plans made for the other workflows' offers
+    n <- 0L
+    for (id in ids) {
+        w <- ws$get(id)
+        unlockBinding("offers", w)
+        w$offers <- local({
+            f <- w$offers
+            function() { n <<- n + 1L; f() }
+        })
+        lockBinding("offers", w)
+    }
+    plan_all <- function() { n <<- 0L; for (id in ids) invisible(ws$get(id)$steps()); n }
+    ws$invalidate()
+    # Six tabs: at most one plan per workflow and set of others left out
+    # (6 * (2^5 - 1) = 186), not one per order of them (1,955)
+    expect_lte(plan_all(), 186L)
+    expect_identical(plan_all(), 0L)
+    # A change in one workflow makes them again (the viewer, told, plans at once)
+    n <- 0L
+    ws$get(ids[2])$set("pca", ncp = 12)
+    expect_gt(n, 0L)
+    expect_identical(plan_all(), 0L)
+    # So does a saved selection, which the steps read by its rules
+    suppressMessages(v$push_metadata(fx$meta))
+    invisible(plan_all())
+    n <- 0L
+    v$save_selection("band_a", lens_categories("band", "A"))
+    expect_gt(n, 0L)
+    expect_identical(plan_all(), 0L)
+})

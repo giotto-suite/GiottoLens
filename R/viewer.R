@@ -2427,7 +2427,10 @@ LensViewer <- R6::R6Class("LensViewer",
             if (self$connected())
                 private$broadcast(.encode_ws_message("selections", private$saved_msg(open)))
             # The workflow's steps that read them see the change
-            if (!is.null(private$lens_workflows)) private$workflow_changed()
+            if (!is.null(private$lens_workflows)) {
+                private$lens_workflows$invalidate()
+                private$workflow_changed()
+            }
         },
         # Replace the selection's rules with `rules` (by source) and `combine`:
         # the first message replaces, the rest add, so the page ends with

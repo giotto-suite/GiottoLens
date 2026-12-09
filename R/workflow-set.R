@@ -18,6 +18,13 @@
             private$on_change <- on_change
         },
 
+        # Something the workflows read from outside changed (the saved
+        # selections): the offers kept are made again
+        invalidate = function() {
+            private$epoch <- private$epoch + 1L
+            invisible(self)
+        },
+
         # Add a workflow labelled `label` (default "Workflow <n>"); returns its id
         add = function(label = NULL, id = NULL) {
             n <- length(private$wfs) + 1L
@@ -221,7 +228,11 @@
         current = NULL,          # the active workflow's id
         defs = list(),           # by item kind: the key an empty parameter takes
         planning = character(),  # workflows whose plan is being made: not sources
+        epoch = 0L,              # changes of any workflow, the set or the selections
+        memo = list(),           # offers by workflow and the workflows left out
+        memo_stamp = NULL,       # the epoch and workflows' stamps `memo` was made at
         waiters = list(),        # list(wf, then): run once workflow wf is not busy
+        sourcing = character(),  # "<wf>\r<step>" being run for another workflow, nested
 
         # A workflow's status for its tab: running, empty, error (a step
         # failed or is blocked), done (every step) or stale
@@ -258,13 +269,34 @@
 
         # The other workflows' outputs, each with `ext`: list(wf, label, step,
         # okey, at, done); a workflow whose plan is being made is left out
+        #
+        # A workflow's offers are kept by the workflows left out of them (those
+        # being planned) until anything changes: the workflows, the set or the
+        # selections (`epoch`), or any workflow's results (its `stamp()`, which
+        # a run changes before it tells anyone). Without that,
+        # planning one of n workflows plans the others along every order of
+        # them, (n-1)! times over, and again on every call (adr/0038).
         sources_for = function(id) {
+            # Checked by the outermost plan only: a plan changes nothing
+            if (!length(private$planning)) {
+                st <- c(private$epoch, vapply(private$wfs, function(x) x$wf$stamp(), ""))
+                if (!identical(st, private$memo_stamp)) {
+                    private$memo <- list()
+                    private$memo_stamp <- st
+                }
+            }
             private$planning <- c(private$planning, id)
             on.exit(private$planning <- setdiff(private$planning, id), add = TRUE)
             out <- list()
             for (x in private$wfs) {
                 if (identical(x$id, id) || x$id %in% private$planning) next
-                for (it in tryCatch(x$wf$offers(), error = function(e) list()))
+                k <- paste(c(x$id, sort(private$planning)), collapse = "\r")
+                offers <- private$memo[[k]]
+                if (is.null(offers)) {
+                    offers <- list(tryCatch(x$wf$offers(), error = function(e) list()))
+                    private$memo[[k]] <- offers
+                }
+                for (it in offers[[1L]])
                     out[[length(out) + 1L]] <- c(it[intersect(c("kind", "name", "type", "src"), names(it))],
                         list(ext = list(wf = x$id, label = x$label, step = it$step, okey = it$okey,
                             at = it$at, done = it$done)))
@@ -274,10 +306,21 @@
 
         # Run workflow `wf` down to `step`: at once (`then` NULL), or as jobs,
         # calling `then` once it is not busy
+        #
+        # A step already being made further up (`sourcing`) is not run again:
+        # two workflows can each read the other's newest output of a name (both
+        # normalize), and running one for the other would recurse until R's
+        # stack runs out. The step reading it is then left with its input not made.
         run_source = function(wf, step, then) {
             x <- private$wfs[[wf]]
             if (is.null(x)) { if (is.function(then)) then(); return(invisible()) }
-            if (is.null(then)) return(x$wf$run(step))
+            if (is.null(then)) {
+                k <- paste(wf, step, sep = "\r")
+                if (k %in% private$sourcing) return(invisible())
+                private$sourcing <- c(private$sourcing, k)
+                on.exit(private$sourcing <- setdiff(private$sourcing, k), add = TRUE)
+                return(x$wf$run(step))
+            }
             private$waiters[[length(private$waiters) + 1L]] <- list(wf = wf, then = then)
             x$wf$start(step)
             invisible()
@@ -286,6 +329,7 @@
         # A workflow changed: the others take its setup, waiters on it whose
         # workflow is not busy go on, and the set tells its owner
         changed = function(id) {
+            private$epoch <- private$epoch + 1L
             x <- private$wfs[[id]]
             info <- if (!is.null(x)) x$wf$worker_info()
             if (!is.null(info)) for (o in private$wfs) o$wf$set_info(info)
@@ -297,6 +341,9 @@
             }
             private$notify()
         },
-        notify = function() if (is.function(private$on_change)) private$on_change(self)
+        notify = function() {
+            private$epoch <- private$epoch + 1L
+            if (is.function(private$on_change)) private$on_change(self)
+        }
     )
 )
