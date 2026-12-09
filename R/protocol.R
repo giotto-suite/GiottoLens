@@ -1,7 +1,7 @@
 # ── Viewer → R messages ──────────────────────────────────────────────────────
 
 # Bump with PROTOCOL in inst/viewer-src/core/comms.js
-.lens_protocol <- 17L
+.lens_protocol <- 18L
 
 # Message types the viewer sends; anything else arriving on the socket is
 # dropped. `on()` callbacks can be registered for the first two. `hello` is
@@ -18,7 +18,7 @@
     "workflow_disconnect", "workflow_override", "workflow_detach", "workflow_attach", "workflow_copy",
     "workflow_paste", "workflow_view_add", "workflow_view_remove", "workflow_view_set",
     "workflow_view_connect", "workflow_view_disconnect", "workflow_groups",
-    "workflow_pick",
+    "workflow_pick", "workflow_tab",
     "preferences_set", "choose_image")
 .lens_callback_types <- c("cell_selection", "annotations_update")
 
@@ -35,7 +35,7 @@
     "workflow_disconnect", "workflow_override", "workflow_detach", "workflow_attach", "workflow_copy",
     "workflow_paste", "workflow_view_add", "workflow_view_remove", "workflow_view_set",
     "workflow_view_connect", "workflow_view_disconnect", "workflow_groups",
-    "workflow_pick",
+    "workflow_pick", "workflow_tab",
     "choose_image")
 
 # `ask` ops about the object a page shows, refused to a page that has not

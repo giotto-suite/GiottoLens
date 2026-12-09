@@ -128,13 +128,22 @@ interface Step {
 }
 // What the workflow reads from the object; `filled` false: what a step needs
 // that nothing above it makes and the object does not have
-interface Input { kind: string; name: string; filled: boolean; used_by: string[] }
+// A filled input: `from` the workflow it comes from ('' the object), `key` the
+// value that takes it, `uses` the parameters that take it, `choices` the
+// items of its kind not made in this workflow
+interface Input {
+  kind: string; name: string; filled: boolean; used_by: string[]; from?: string; key?: string;
+  uses?: { step: string; param: string }[]; choices?: { value: string; label: string }[];
+}
+// A workflow of the set: a tab
+export interface Tab { id: string; label: string; busy: boolean; steps: number; status?: string }
 // Detached steps, by group, in order (status `detached`)
 export interface LooseGroup { group: string; steps: Step[] }
 interface WorkflowState {
   ready: boolean; steps: Step[]; gaps: Item[][]; busy: boolean; disk?: boolean; inputs?: Input[];
   library: LibStep[]; templates: Template[]; ops: LibOp[]; nodes?: ValueNode[]; wires?: Wire[];
   loose?: LooseGroup[]; clip?: number; views?: View[];
+  tabs?: Tab[]; active?: string; defaults?: Record<string, string>;
 }
 // `move`: steps `ids` (from the spine or detached groups) by the step `id` grabbed
 export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string }
@@ -233,6 +242,11 @@ export function takeShowWanted(): boolean {
 export const workflowDragging = (): boolean => !!dragging;
 export const workflowHelpers = (): WorkflowHelpers | null => helpers;
 export const workflowModel = (): WorkflowState | null => wf;
+
+// A message for the workflow shown: R takes it to the active tab's workflow
+export function toR(type: string, data: Record<string, unknown> = {}): void {
+  sendToR(type, { ...data, wf: wf?.active });
+}
 
 const libStep = (id: string) => wf?.library.find(c => c.id === id);
 // A step of the workflow, on the spine or detached
@@ -405,12 +419,12 @@ function opGap(c: Step, sp: Param & { accepts: string[] }, at: number, empty: bo
     const d = dragging;
     endDrag();
     if (!d || opGapProblem(c.id, sp.accepts)) return;
-    if (d.kind === 'op') sendToR('workflow_op_add', { id: c.id, op: d.op, at: at + 1 });
+    if (d.kind === 'op') toR('workflow_op_add', { id: c.id, op: d.op, at: at + 1 });
     else if (d.kind === 'opmove') {
       const ops = sp.value as unknown as OpInst[];
       const from = ops.findIndex(s => s.id === d.op);
       if (from < 0 || at === from || at === from + 1) return;
-      sendToR('workflow_op_move', { id: c.id, operation: d.op, to: at < from ? at + 1 : at });
+      toR('workflow_op_move', { id: c.id, operation: d.op, to: at < from ? at + 1 : at });
     }
   });
   return g;
@@ -481,7 +495,7 @@ function wireControls(c: Step, block: HTMLElement): void {
     btn.disabled = !isConnected();
     btn.addEventListener('click', e => {
       e.stopPropagation();
-      sendToR('workflow_override', { id: c.id, param: p.id, on: !w.override });
+      toR('workflow_override', { id: c.id, param: p.id, on: !w.override });
     });
     if (w.override) {
       // Under the row, so its control keeps its room
@@ -516,7 +530,7 @@ function nodesStrip(): HTMLElement {
   add.title = 'add a value node, to wire into parameters in the workflow editor';
   add.append(icon('plus'), document.createTextNode('value'));
   add.disabled = !isConnected();
-  add.addEventListener('click', () => sendToR('workflow_node_add', { name: nextNodeName() }));
+  add.addEventListener('click', () => toR('workflow_node_add', { name: nextNodeName() }));
   box.append(add);
   return box;
 }
@@ -558,7 +572,7 @@ function opsBlock(c: Step, sp: Param & { accepts: string[] }, h: WorkflowHelpers
     rm.title = 'remove this operation';
     rm.append(icon('x'));
     rm.disabled = !isConnected();
-    rm.addEventListener('click', e => { e.stopPropagation(); sendToR('workflow_op_remove', { id: c.id, operation: st.id }); });
+    rm.addEventListener('click', e => { e.stopPropagation(); toR('workflow_op_remove', { id: c.id, operation: st.id }); });
     const mp = st.params.find(p => p.id === 'method');
     const mlab = (mp?.choices as { value: string; label: string }[] | undefined)
       ?.find(c => c.value === mp?.value)?.label ?? mp?.value ?? '';
@@ -576,7 +590,7 @@ function opsBlock(c: Step, sp: Param & { accepts: string[] }, h: WorkflowHelpers
     const send = (op: string, param: string, value: string) => {
       const p = st.params.find(q => q.id === param);
       if (p) p.value = value;
-      sendToR('workflow_op_set', { id: c.id, operation: op, param, value });
+      toR('workflow_op_set', { id: c.id, operation: op, param, value });
     };
     body.append(h.paramsBlock({ id: st.id, params: st.params }, send, `wf/${key}`, h.refresh));
     s.append(hd, body);
@@ -623,13 +637,13 @@ export function dropAt(at: number): void {
   const why = gapProblem(at);
   endDrag();
   if (!d || why) return;
-  if (d.kind === 'step') sendToR('workflow_add', { step: d.step, at: at + 1 });
-  else if (d.kind === 'template') sendToR('workflow_add', { template: d.id, at: at + 1 });
+  if (d.kind === 'step') toR('workflow_add', { step: d.step, at: at + 1 });
+  else if (d.kind === 'template') toR('workflow_add', { template: d.id, at: at + 1 });
   else if (d.kind === 'move') {
     const pos = d.ids.map(id => wf?.steps.findIndex(c => c.id === id) ?? -1).sort((a, b) => a - b);
     const run = pos[0] >= 0 && pos.every((p, i) => p === pos[0] + i);
     if (run && at >= pos[0] && at <= pos[pos.length - 1] + 1) return;
-    sendToR('workflow_attach', { ids: d.ids, at: at + 1 });
+    toR('workflow_attach', { ids: d.ids, at: at + 1 });
   }
 }
 
@@ -662,7 +676,7 @@ function runButton(c: Step): HTMLButtonElement {
   run.disabled = !isConnected() || wf?.busy || c.status === 'done' || c.status === 'blocked' ||
     c.status === 'detached';
   if (c.status === 'detached') run.title = 'detached: drop it in a gap of the workflow to run it';
-  run.addEventListener('click', e => { e.stopPropagation(); sendToR('workflow_run', { through: c.id }); });
+  run.addEventListener('click', e => { e.stopPropagation(); toR('workflow_run', { through: c.id }); });
   return run;
 }
 function removeButton(c: Step): HTMLButtonElement {
@@ -670,7 +684,7 @@ function removeButton(c: Step): HTMLButtonElement {
   rm.title = 'remove this step';
   rm.append(icon('x'));
   rm.disabled = !isConnected();
-  rm.addEventListener('click', e => { e.stopPropagation(); sendToR('workflow_remove', { id: c.id }); });
+  rm.addEventListener('click', e => { e.stopPropagation(); toR('workflow_remove', { id: c.id }); });
   return rm;
 }
 
@@ -758,7 +772,7 @@ function stepDetail(c: Step, h: WorkflowHelpers): HTMLElement[] {
   const send = (id: string, param: string, value: string) => {
     const p = c.params.find(q => q.id === param);
     if (p) p.value = value;
-    sendToR('workflow_set', { id, param, value });
+    toR('workflow_set', { id, param, value });
   };
   const block = h.paramsBlock({ id: c.id, params: c.params.filter(p => p.type !== 'operations') }, send,
     `wf/${c.id}`, h.refresh);
@@ -783,12 +797,12 @@ function needsFix(c: Step): HTMLElement | null {
     if (b > i) {
       row.append(fixButton('arrow-down-to-line', `move under ${wf.steps[b].label}`,
         `${wf.steps[b].label} below makes ${needLabel(n)}`,
-        () => sendToR('workflow_move', { id: c.id, to: b + 1 })));
+        () => toR('workflow_move', { id: c.id, to: b + 1 })));
       continue;
     }
     const from = providers(n);
     for (const p of from.slice(0, 2)) row.append(fixButton('plus', `add ${p.label} above`,
-      `${p.label} makes ${needLabel(n)}`, () => sendToR('workflow_add', { step: p.id, at: i + 1 })));
+      `${p.label} makes ${needLabel(n)}`, () => toR('workflow_add', { step: p.id, at: i + 1 })));
     if (!from.length) row.append(el('span', 'wf-fix-none', `${needLabel(n)}: not in this object`));
   }
   return row.childElementCount ? row : null;
@@ -824,11 +838,109 @@ export function inputsEl(): HTMLElement {
     const r = el('div', 'wf-input' + (x.filled ? '' : ' wf-input-missing'));
     r.dataset.kind = x.kind;
     r.title = x.filled ? `read by ${usedBy(x)}` : `not in this object: ${usedBy(x)} wait for it`;
-    r.append(el('span', 'wf-input-what', kindLabel(x.kind)), el('span', 'wf-input-name', x.filled ? x.name || 'any' : 'missing'),
-      el('span', 'wf-input-by', usedBy(x)));
+    r.append(el('span', 'wf-input-what', kindLabel(x.kind)));
+    if (x.filled && (x.choices?.length ?? 0) > 1 && x.uses?.length) r.append(sourceMenu(x));
+    else r.append(el('span', 'wf-input-name', x.filled ? (x.from ? `${x.from} \u203a ${x.name}` : x.name || 'any') : 'missing'));
+    if (x.filled && x.key) r.append(defaultButton(x));
+    r.append(el('span', 'wf-input-by', usedBy(x)));
     box.append(r);
   }
   return box;
+}
+// Where an input comes from: a menu of the items of its kind (the object's and
+// other workflows' outputs); a pick sets each parameter that takes it
+function sourceMenu(x: Input): HTMLElement {
+  const sel = el('select', 'an-sel wf-input-source') as HTMLSelectElement;
+  for (const c of x.choices ?? []) {
+    const o = el('option', '', c.label) as HTMLOptionElement;
+    o.value = c.value;
+    o.selected = c.value === x.key;
+    sel.append(o);
+  }
+  sel.title = 'where this input comes from';
+  sel.disabled = !isConnected();
+  sel.addEventListener('click', e => e.stopPropagation());
+  sel.addEventListener('change', () => {
+    for (const u of x.uses ?? []) toR('workflow_set', { id: u.step, param: u.param, value: sel.value });
+  });
+  return sel;
+}
+// The input's source as the default for its kind: what an empty parameter of
+// that kind takes when no step above makes one
+function defaultButton(x: Input): HTMLButtonElement {
+  const on = wf?.defaults?.[x.kind] === x.key;
+  const b = el('button', 'an-btn wf-input-default' + (on ? ' active' : '')) as HTMLButtonElement;
+  b.title = on ? `the default for ${kindLabel(x.kind)}: click to take the newest instead`
+    : `use as the default for ${kindLabel(x.kind)} in every workflow`;
+  b.append(icon('star'));
+  b.disabled = !isConnected();
+  b.addEventListener('click', e => {
+    e.stopPropagation();
+    toR('workflow_tab', { op: 'default', kind: x.kind, key: on ? '' : x.key });
+  });
+  return b;
+}
+
+// The workflows as chips on one line, scrolling sideways when they do not
+// fit: a dot for each one's status; a click shows one, a double-click renames
+// it, x removes it (asked first); "+ workflow" adds a blank one
+const TAB_STATUS: Record<string, string> = {
+  running: 'running', done: 'every step done', stale: 'steps wait for Run', error: 'a step failed or is blocked',
+  empty: 'no steps yet',
+};
+export function tabsBar(): HTMLElement {
+  const bar = el('div', 'wf-tabs');
+  const strip = el('div', 'wf-tabs-scroll');
+  const tabs = wf?.tabs ?? [];
+  for (const tb of tabs) {
+    const on = tb.id === wf?.active;
+    const status = tb.status ?? (tb.busy ? 'running' : 'stale');
+    const b = el('button', 'wf-tab' + (on ? ' wf-tab-on' : '')) as HTMLButtonElement;
+    b.dataset.wf = tb.id;
+    b.title = `${tb.label}: ${tb.steps} step${tb.steps === 1 ? '' : 's'}, ${TAB_STATUS[status] ?? status}` +
+      '\ndouble-click to rename';
+    b.append(el('span', `wf-tab-dot wf-tab-${status}`), el('span', 'wf-tab-label', tb.label));
+    b.addEventListener('click', () => { if (!on) toR('workflow_tab', { op: 'activate', id: tb.id }); });
+    b.addEventListener('dblclick', () => {
+      const inp = el('input', 'an-sel wf-tab-name') as HTMLInputElement;
+      inp.value = tb.label;
+      const done = (keep: boolean) => {
+        const v = inp.value.trim();
+        if (keep && v && v !== tb.label) toR('workflow_tab', { op: 'rename', id: tb.id, label: v });
+        else refresh();
+      };
+      inp.addEventListener('keydown', e => {
+        e.stopPropagation();
+        if (e.key === 'Enter') done(true);
+        if (e.key === 'Escape') done(false);
+      });
+      inp.addEventListener('blur', () => done(true));
+      b.replaceWith(inp);
+      inp.focus();
+      inp.select();
+    });
+    if (tabs.length > 1) {
+      const x = el('span', 'wf-tab-x');
+      x.append(icon('x'));
+      x.title = `remove ${tb.label} and its steps`;
+      x.addEventListener('click', e => {
+        e.stopPropagation();
+        if (window.confirm(`Remove the workflow "${tb.label}" and its steps?`))
+          toR('workflow_tab', { op: 'remove', id: tb.id });
+      });
+      b.append(x);
+    }
+    strip.append(b);
+  }
+  const add = el('button', 'wf-tab-add') as HTMLButtonElement;
+  add.append(icon('plus'), el('span', '', 'workflow'));
+  add.title = 'a new blank workflow; its inputs can come from the other workflows';
+  add.disabled = !isConnected() || !wf?.ready;
+  add.addEventListener('click', () => toR('workflow_tab', { op: 'add' }));
+  bar.append(strip, add);
+  // The shown tab in view
+  requestAnimationFrame(() => strip.querySelector('.wf-tab-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  return bar;
 }
 function inputsLine(): HTMLElement {
   const box = el('div', 'wf-inputs wf-inputs-line');
@@ -999,7 +1111,7 @@ export function runAllButton(text: boolean): HTMLButtonElement {
   if (text) all.append(document.createTextNode('run all'));
   all.disabled = !isConnected() || !wf?.ready || !!wf?.busy ||
     !wf?.steps.some(c => c.status === 'stale' || c.status === 'error');
-  all.addEventListener('click', () => sendToR('workflow_run', {}));
+  all.addEventListener('click', () => toR('workflow_run', {}));
   return all;
 }
 export function stopButton(): HTMLButtonElement {
@@ -1007,7 +1119,7 @@ export function stopButton(): HTMLButtonElement {
   stop.title = 'stop the running step and the steps waiting to run';
   stop.append(icon('square'));
   stop.disabled = !wf?.busy;
-  stop.addEventListener('click', () => sendToR('workflow_cancel', {}));
+  stop.addEventListener('click', () => toR('workflow_cancel', {}));
   return stop;
 }
 export function libButton(text: boolean): HTMLButtonElement {
@@ -1102,6 +1214,7 @@ export function workflowView(h: WorkflowHelpers): HTMLElement {
   const root = el('div', 'wf-root');
   anchor = root;
   openWorkflow();
+  if (wf?.ready) root.append(tabsBar());
   const bar = el('div', 'an-settings wf-bar');
   bar.append(el('span', 'an-region', wf?.busy ? 'running\u2026' : 'changes wait for Run'),
     runAllButton(true), stopButton(), libButton(true));
@@ -1204,7 +1317,7 @@ function templateItems(): HTMLElement[] {
     .map(p => {
       const names = p.steps.map(id => libStep(id)?.label ?? id).join(' \u2192 ');
       const it = libItem(p.label, p.brief, { kind: 'template', id: p.id },
-        () => sendToR('workflow_add', { template: p.id, at: n + 1 }), [chip(`${p.steps.length} steps`, '', names)]);
+        () => toR('workflow_add', { template: p.id, at: n + 1 }), [chip(`${p.steps.length} steps`, '', names)]);
       it.dataset.template = p.id;
       it.addEventListener('mouseenter', () => showAbout(it, p, names));
       it.addEventListener('mouseleave', hideAbout);
@@ -1349,7 +1462,7 @@ function librarySections(keepEmpty = false): Section[] {
   if (match('value', 'node', 'variable')) {
     const it = libItem('Value', 'A named value several steps take through wires, such as the PCs ' +
       'for UMAP and the network. Drop it in the workflow editor and wire it to their parameters.',
-      { kind: 'node' }, () => sendToR('workflow_node_add', { name: nextNodeName() }), [],
+      { kind: 'node' }, () => toR('workflow_node_add', { name: nextNodeName() }), [],
       'add a value node');
     it.dataset.node = 'value';
     values.push(it);
@@ -1360,7 +1473,7 @@ function librarySections(keepEmpty = false): Section[] {
       'or some left out. Wire a result into its left port and its output into Cell types, which ' +
       'writes the output names as a column.',
       { kind: 'node', type: 'groups' },
-      () => sendToR('workflow_node_add', { name: nextNodeName('groups'), type: 'groups' }), [],
+      () => toR('workflow_node_add', { name: nextNodeName('groups'), type: 'groups' }), [],
       'add a groups node');
     it.dataset.node = 'groups';
     values.push(it);
@@ -1390,7 +1503,7 @@ function librarySections(keepEmpty = false): Section[] {
       const none = Array.isArray(c.methods) && !c.methods.length;
       const brief = c.methods?.length ? `${c.brief} Methods: ${c.methods.join(', ')}.` : c.brief;
       const it = libItem(c.label, brief, { kind: 'step', step: c.id },
-        none ? null : () => sendToR('workflow_add', { step: c.id, at: n + 1 }), chips,
+        none ? null : () => toR('workflow_add', { step: c.id, at: n + 1 }), chips,
         'add at the end of the wf', none);
       it.dataset.step = c.id;
       it.title = none ? 'no method of this step works on this object\'s expression'
@@ -1407,7 +1520,7 @@ function librarySections(keepEmpty = false): Section[] {
     const none = Array.isArray(s.methods) && !s.methods.length;
     const brief = s.methods?.length ? `${s.brief} Methods: ${s.methods.join(', ')}.` : s.brief;
     const it = libItem(s.label, brief, { kind: 'op', op: s.id },
-      host && !none ? () => sendToR('workflow_op_add', { id: host.id, op: s.id }) : null,
+      host && !none ? () => toR('workflow_op_add', { id: host.id, op: s.id }) : null,
       [chip('operation', 'wf-chip-op', `Giotto::${s.ctor}: goes inside a Process expression step`)],
       host ? `add to the operations of ${host.label} (${host.id})` : 'add a Process expression step first',
       none);
