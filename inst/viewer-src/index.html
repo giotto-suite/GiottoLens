@@ -314,6 +314,36 @@
     .wf-gap { height: 6px; border-radius: 3px; }
     .wf-gap-last { height: 10px; }
     .wf-empty { height: auto; padding: 18px 8px; text-align: center; color: var(--fg-3); border: 1px dashed var(--bg-3); }
+    .wf-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0 0 6px; }
+    .wf-tabs-scroll { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto;
+      scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
+    .wf-tabs-scroll::-webkit-scrollbar { display: none; }
+    .wf-tab { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 20px; padding: 0 8px;
+      color: var(--fg-1); background: var(--bg-2); border: 1px solid var(--bg-3); border-radius: 10px;
+      font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
+    .wf-tab:hover { color: var(--fg-0); border-color: var(--fg-4); }
+    .wf-tab.wf-tab-on { color: var(--fg-0); background: var(--accent-bg); border-color: var(--accent); }
+    .wf-tab-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--fg-4); }
+    .wf-tab-done { background: var(--ok-dot); }
+    .wf-tab-running { background: var(--tag-amber-fg); animation: wf-tab-pulse 1.2s ease-in-out infinite; }
+    .wf-tab-error { background: var(--err-icon); }
+    .wf-tab-empty { background: none; border: 1px solid var(--fg-4); }
+    @keyframes wf-tab-pulse { 50% { opacity: 0.35; } }
+    .wf-tab-x { display: inline-flex; margin-right: -3px; color: var(--fg-2); opacity: 0; }
+    .wf-tab-x svg { width: 11px; height: 11px; }
+    .wf-tab:hover .wf-tab-x, .wf-tab-on .wf-tab-x { opacity: 0.7; }
+    .wf-tab-x:hover { opacity: 1; color: var(--err-icon); }
+    .wf-tab-add { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; height: 20px; padding: 0 8px;
+      color: var(--accent-fg); background: none; border: 1px dashed var(--accent); border-radius: 10px;
+      font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
+    .wf-tab-add svg { width: 12px; height: 12px; }
+    .wf-tab-add:hover:not(:disabled) { color: var(--fg-0); background: var(--accent-bg); border-style: solid; }
+    .wf-tab-add:disabled { opacity: 0.4; cursor: default; }
+    .wf-tab-name { width: 130px; height: 20px; font-size: 11px; padding: 0 8px; border-radius: 10px; }
+    .wf-space-bar .wf-tabs { margin: 0 6px; max-width: 45%; }
+    .wf-input-source { max-width: 180px; font-size: 11px; }
+    .wf-input-default { padding: 0 2px; opacity: 0.5; }
+    .wf-input-default.active { opacity: 1; color: var(--accent); }
     .wf-dragging .wf-gap { height: 16px; margin: 2px 0; border: 1px dashed var(--fg-4); }
     .wf-dragging .wf-gap.wf-invalid { opacity: 0.25; border-style: dotted; }
     .wf-dragging .wf-gap.wf-over { background: var(--accent-bg); border-color: var(--accent); }

@@ -57,7 +57,7 @@ import type { PanelCtx, PanelHandle } from './dock.ts';
 import {
   workflowModel, workflowHelpers, workflowDragging, dragKind, draggedNodeType, stepEl, spine, inputsEl, runAllButton,
   stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
-  anyStep, draggedView, viewFits,
+  anyStep, draggedView, viewFits, toR, tabsBar,
 } from './workflow.ts';
 import type { ValueNode, Wire, LooseGroup, View } from './workflow.ts';
 import { CHANNELS, KINDS, KIND_ICON, KIND_LABEL, autoColumns, chartRows, choices, fitKinds, viewSpec } from './views.ts';
@@ -277,7 +277,7 @@ function renderBar(): void {
   tools.append(tool('pan', 'hand', 'pan: drag the background to move around (Shift-drag selects)'),
     tool('select', 'square-dashed-mouse-pointer', 'select: drag a box over steps and values to select them'));
   bar.replaceChildren(
-    el('span', 'wf-space-title', 'workflow editor'), runAllButton(true), stopButton(), libSearch(),
+    el('span', 'wf-space-title', 'workflow editor'), tabsBar(), runAllButton(true), stopButton(), libSearch(),
     tools, selLabel, el('span', 'wf-space-fill'),
     btn('minus', 'zoom out', () => zoomBy(1 / 1.25)), zoomLabel, btn('plus', 'zoom in', () => zoomBy(1.25)),
     btn('scan', 'fit the workflow in view', fit, 'wf-space-fit'),
@@ -473,11 +473,11 @@ function bindDrop(h: HTMLElement): void {
       e.preventDefault();
       const p = snapPort(markResults(kind), e.clientX, e.clientY, '.wf-step');
       unmark();
-      if (p) sendToR('workflow_view_add', { id: p.dataset.step, result: p.dataset.result, view: kind });
+      if (p) toR('workflow_view_add', { id: p.dataset.step, result: p.dataset.result, view: kind });
       else {
         pendingView = { step: null, result: null, at: toWorld(e.clientX, e.clientY - 10),
           known: new Set((workflowModel()?.views ?? []).map(v => v.id)) };
-        sendToR('workflow_view_add', { view: kind });
+        toR('workflow_view_add', { view: kind });
       }
       return;
     }
@@ -487,7 +487,7 @@ function bindDrop(h: HTMLElement): void {
       const name = nextNodeName(type ?? 'value');
       cam.nodes = { ...cam.nodes, [name]: toWorld(e.clientX, e.clientY) };
       save(true);
-      sendToR('workflow_node_add', type ? { name, type } : { name });
+      toR('workflow_node_add', type ? { name, type } : { name });
       return;
     }
     if (target) {
@@ -525,9 +525,9 @@ function dropApart(cx: number, cy: number): void {
   cam.groups = { ...cam.groups, [group]: at };
   fresh.add(group);
   save(true);
-  if (d.kind === 'step') sendToR('workflow_add', { step: d.step, group });
-  else if (d.kind === 'template') sendToR('workflow_add', { template: d.id, group });
-  else if (d.kind === 'move') sendToR('workflow_detach', { ids: d.ids, group });
+  if (d.kind === 'step') toR('workflow_add', { step: d.step, group });
+  else if (d.kind === 'template') toR('workflow_add', { template: d.id, group });
+  else if (d.kind === 'move') toR('workflow_detach', { ids: d.ids, group });
 }
 
 // A name for a new group: group_1, group_2, ...
@@ -773,14 +773,14 @@ function onClipboard(e: ClipboardEvent): void {
 
 function removeSelected(): void {
   const ids = selSteps();
-  if (ids.length) sendToR('workflow_remove', { ids });
+  if (ids.length) toR('workflow_remove', { ids });
   for (const name of selNodes()) {
     if (cam.nodes) delete cam.nodes[name];
-    sendToR('workflow_node_remove', { name });
+    toR('workflow_node_remove', { name });
   }
   for (const view of selViews()) {
     if (cam.views) delete cam.views[view];
-    sendToR('workflow_view_remove', { view });
+    toR('workflow_view_remove', { view });
   }
   save(true);
   setSelection([]);
@@ -809,7 +809,7 @@ function copySelected(): void {
     steps: steps.length ? rel([Math.min(...steps.map(p => p[0])), Math.min(...steps.map(p => p[1]))]) : [0, 0],
     nodes: Object.fromEntries(Object.entries(pos).map(([n, p]) => [n, rel(p)])),
   };
-  sendToR('workflow_copy', { ids, nodes });
+  toR('workflow_copy', { ids, nodes });
 }
 
 // What was copied, at the pointer (or the middle of the space): the steps as a
@@ -836,7 +836,7 @@ function pasteAt(): void {
   }
   save(true);
   pendingPaste = { group, nodes: Object.values(rename) };
-  sendToR('workflow_paste', { group, rename });
+  toR('workflow_paste', { group, rename });
 }
 
 
@@ -872,7 +872,7 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
     e.stopPropagation();
     editName(name, n.name, v => nameProblem(v, n.name), to => {
       if (cam.nodes?.[n.name]) { cam.nodes[to] = cam.nodes[n.name]; delete cam.nodes[n.name]; save(true); }
-      sendToR('workflow_node_rename', { name: n.name, to });
+      toR('workflow_node_rename', { name: n.name, to });
     }, () => {});
   });
   const rm = el('button', 'an-btn wf-remove') as HTMLButtonElement;
@@ -882,7 +882,7 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
   rm.addEventListener('click', e => {
     e.stopPropagation();
     if (cam.nodes) { delete cam.nodes[n.name]; save(true); }
-    sendToR('workflow_node_remove', { name: n.name });
+    toR('workflow_node_remove', { name: n.name });
   });
   const grouping = n.type === 'groups';
   const open = grouping && !!cam.groupsOpen?.includes(n.name);
@@ -928,7 +928,7 @@ function valueNodeEl(n: ValueNode, i: number): HTMLElement {
   input.disabled = !n.type || !isConnected();
   const commit = () => {
     const v = input.value.trim();
-    if (v && v !== (n.value ?? '')) sendToR('workflow_node_set', { name: n.name, value: v });
+    if (v && v !== (n.value ?? '')) toR('workflow_node_set', { name: n.name, value: v });
   };
   input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); });
   input.addEventListener('change', commit);
@@ -1143,15 +1143,15 @@ function wireDrag(node: string, from: { step: string; param: string } | null, e:
     if (from && !moved) {
       // A click on the port of an overridden wire uses it again
       const w = workflowModel()?.wires?.find(x => x.step === from!.step && x.param === from!.param);
-      if (w?.override) sendToR('workflow_override', { id: from.step, param: from.param, on: false });
+      if (w?.override) toR('workflow_override', { id: from.step, param: from.param, on: false });
       return;
     }
     if (p && takes(p)) {
       const to = { step: p.dataset.step!, param: p.dataset.param! };
       if (from && from.step === to.step && from.param === to.param) return;
-      sendToR('workflow_connect', { node, id: to.step, param: to.param });
-      if (from) sendToR('workflow_disconnect', { id: from.step, param: from.param });
-    } else if (from && moved) sendToR('workflow_disconnect', { id: from.step, param: from.param });
+      toR('workflow_connect', { node, id: to.step, param: to.param });
+      if (from) toR('workflow_disconnect', { id: from.step, param: from.param });
+    } else if (from && moved) toR('workflow_disconnect', { id: from.step, param: from.param });
   };
   const cancel = () => {
     window.removeEventListener('pointermove', move);
@@ -1190,7 +1190,7 @@ function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>)
   rm.addEventListener('click', e => {
     e.stopPropagation();
     if (cam.views) { delete cam.views[v.id]; save(true); }
-    sendToR('workflow_view_remove', { view: v.id });
+    toR('workflow_view_remove', { view: v.id });
   });
   // Drawn as: the kinds its table fits (all of them before it has run)
   const kindSel = el('select', 'an-sel wf-view-kind') as HTMLSelectElement;
@@ -1203,7 +1203,7 @@ function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>)
   }
   kindSel.value = kind;
   kindSel.disabled = !isConnected();
-  kindSel.addEventListener('change', () => sendToR('workflow_view_set', { view: v.id, kind: kindSel.value }));
+  kindSel.addEventListener('change', () => toR('workflow_view_set', { view: v.id, kind: kindSel.value }));
   // Folded: its header only
   const closed = !!cam.viewsClosed?.includes(v.id);
   const fold = el('button', 'an-btn wf-view-fold') as HTMLButtonElement;
@@ -1235,7 +1235,7 @@ function viewNodeEl(v: View, h: NonNullable<ReturnType<typeof workflowHelpers>>)
   }
   const pick = (feat: string) => {
     picked.set(v.id, feat);
-    sendToR('workflow_pick', { id: v.step, feat });
+    toR('workflow_pick', { id: v.step, feat });
     renderWorkflow();
   };
   if (kind === 'table') box.append(h.tableBlock(`wfv/${v.id}`, t as never, pick));
@@ -1259,7 +1259,7 @@ function channelRow(v: View, kind: Kind, t: ViewTable, cols: Record<string, stri
     sel.value = cols[ch.id] ?? '';
     sel.disabled = !isConnected();
     sel.addEventListener('change', () =>
-      sendToR('workflow_view_set', { view: v.id, columns: { [ch.id]: sel.value } }));
+      toR('workflow_view_set', { view: v.id, columns: { [ch.id]: sel.value } }));
     const lab = el('label', 'wf-view-chan');
     lab.append(el('span', '', ch.label), sel);
     row.append(lab);
@@ -1433,12 +1433,12 @@ function resultDrag(step: string, result: string, e: PointerEvent): void {
   dragWire(anchor(resPort(step, result)), ends, '.wf-view, .wf-vnode', e,
     p => p.classList.contains('wf-port-groups')
       ? gSend(p.dataset.node!, 'from', { id: step, result })
-      : sendToR('workflow_view_connect', { view: p.closest<HTMLElement>('.wf-view')!.dataset.view, id: step, result }),
+      : toR('workflow_view_connect', { view: p.closest<HTMLElement>('.wf-view')!.dataset.view, id: step, result }),
     (over, x, y) => {
       if (over !== host && over !== world) return;
       pendingView = { step, result, at: toWorld(x, y - 10),
         known: new Set((workflowModel()?.views ?? []).map(v => v.id)) };
-      sendToR('workflow_view_add', { id: step, result });
+      toR('workflow_view_add', { id: step, result });
     });
 }
 
@@ -1461,6 +1461,6 @@ function viewDrag(id: string, e: PointerEvent): void {
   const ends = mark(resPorts(), p => viewFits(p.dataset.step!, p.dataset.result!, v.view as Kind));
   const lifted = v.step ? svg?.querySelector<SVGPathElement>(`path[data-view="${CSS.escape(id)}"]`) ?? null : null;
   dragWire(anchor(world!.querySelector(`.wf-view[data-view="${CSS.escape(id)}"] .wf-port-in`)), ends, '.wf-step', e,
-    p => sendToR('workflow_view_connect', { view: id, id: p.dataset.step, result: p.dataset.result }),
-    () => { if (v.step) sendToR('workflow_view_disconnect', { view: id }); }, lifted);
+    p => toR('workflow_view_connect', { view: id, id: p.dataset.step, result: p.dataset.result }),
+    () => { if (v.step) toR('workflow_view_disconnect', { view: id }); }, lifted);
 }
