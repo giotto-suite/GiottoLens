@@ -1,5 +1,10 @@
 # GiottoLens (development version)
 
+* A project takes several datasets: "Add dataset…" is on every project's page, and each import
+  saves a snapshot of its own, by default `imported`, then `imported_2`, `imported_3`... An import
+  ends with `saveGiotto()`, and its reader runs with preference `threads` workers. A failed or
+  cancelled import is not undone; `GiottoDisk::sourcePrune()` removes what it wrote. See adr/0037.
+
 * Cells with polygons are drawn as outlines at every zoom, without centroid dots, and a mark
   set with `set_mark()` takes their place when zoomed out. Outlines are simplified by zoom
   level, within one screen pixel, and drawn in full when zoomed in. The levels, and the
@@ -88,7 +93,7 @@
   Xenium output folder, fills a form from Giotto's reader (file paths with their status, the
   run's details, images, aligned images, feature types, QV threshold, what to load, the
   snapshot name), and imports it into the project with `createGiottoXeniumObject(backend = )`
-  as a job, then opens the snapshot. A project takes one dataset for now. The form shows the
+  as a job, then opens the snapshot. The form shows the
   R code of the import. `viewer$detect_dataset()` and `viewer$import_dataset()` do the same
   from R. Preference `import_dir` sets where the new-project dialog starts and where
   `import_dataset()` puts a project when none is given. See adr/0035.
@@ -111,14 +116,8 @@
 * Bins with `array_row` / `array_col` on a hexagonal grid (Visium spots: columns of even rows
   even) are drawn as hexagons the spot spacing across, turned with the grid, where they were
   circles; bins on a square grid stay squares.
-* An import records what it adds to its project (`.lens_import.json`: the files the folder
-  held before, then the files it added and its snapshots). The project page's "Remove this
-  import…" (`viewer$remove_import()`) deletes only those files and puts `giottodir.json` back,
-  so the project takes an import again; the viewer's sessions and saves (`lens/`) and other
-  files stay. It is refused when the project has snapshots or files made after the import. An
-  import that did not end (R stopped during it) is removed the same way when importing into
-  the project again. A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as
-  empty for a new project.
+* A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as empty for a new
+  project.
 * Bin points (Visium HD `load_transcripts`, Stereo-seq `load_binpoints` from R) are not shown
   in the viewer: a snapshot with them opens without points, with a message, where it stopped
   with "points must be a giottoPoints, not giottoBinPoints". The Visium HD import form says

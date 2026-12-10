@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-25
 - **Supersedes:** 0035 (in part: "A project first, then its dataset")
-- **Superseded by:** —
+- **Superseded by:** 0037 (in part: "Add dataset…" only for a project without snapshots)
 
 ## Context
 

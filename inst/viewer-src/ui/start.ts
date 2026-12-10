@@ -1,8 +1,8 @@
 // The start page (adr/0019): open a GiottoDisk project, from the recent ones,
 // a path or a folder dialog, and open one of its snapshots (the Objects tab),
 // saves (adr/0026) or work viewers left (Recovered); or create a new project
-// from a dataset (adr/0036, ui/create.ts), or add a dataset to an empty
-// project (adr/0035, ui/import.ts). R does all of it (askR()); the page only
+// from a dataset (adr/0036, ui/create.ts), or add a dataset to a project
+// (adr/0035, adr/0037, ui/import.ts). R does all of it (askR()); the page only
 // lists and asks. A dialog: opened from the toolbar's project button, and on
 // its own when no object is loaded, when it cannot be closed.
 import { askR, onConnect } from '../core/comms.js';
@@ -42,8 +42,6 @@ interface Projects { current: string | null; recent: Recent[]; browse: boolean }
 interface ProjectSnapshots {
   path: string; current: string | null; snapshots: Snapshot[]; saves?: Save[];
   browse?: boolean;             // R can open a folder dialog
-  // The import recorded in the project (.lens_import.json), if any
-  import?: { removable: boolean; reason?: string | null; files: number; state: string } | null;
 }
 
 // A save the viewer made on its own (a hand-over, adr/0018) and nobody kept
@@ -363,36 +361,13 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   }
   drawTab();
   body.replaceChildren(head, tabs, pane);
-  // One dataset per project: a project without snapshots gets one
-  if (!res.snapshots.length && res.browse) {
+  if (res.browse) {
     const add = el('div', 'start-open');
     add.append(button('Add dataset\u2026', () => showImport(root, body, res.path,
       () => showProject(root, body, path, back),
       (p, name) => open(root, (body.lastElementChild as HTMLElement | null) ?? body, 'open', name,
         { path: p })), 'start-btn primary'));
     body.append(add);
-  } else if (res.snapshots.length) {
-    body.append(el('div', 'start-hint', 'One dataset per project for now; adding more comes later.'));
-  }
-  // The dataset an import made: removed with the files it added only
-  const imp = res.import;
-  if (imp && imp.removable && imp.files > 0) {
-    const rm = el('div', 'start-open');
-    rm.append(button('Remove this import\u2026', async () => {
-      const ok = window.confirm(`Remove the dataset imported into ${res.path}?\n\n` +
-        `This deletes the ${imp.files} file(s) the import added. ` +
-        'Saves, viewer sessions and other files in the folder stay.');
-      if (!ok) return;
-      say(root, 'removing the import\u2026');
-      try {
-        await askR('import_remove', { path: res.path });
-        say(root, '');
-        again();
-      } catch (e: any) { say(root, e.message, true); }
-    }, 'start-btn'));
-    body.append(rm);
-  } else if (imp && !imp.removable && imp.reason) {
-    body.append(el('div', 'start-hint', `The import cannot be removed here: ${imp.reason}.`));
   }
 }
 
