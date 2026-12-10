@@ -25,9 +25,12 @@ removes what no snapshot refers to.
 
 ## Decision
 
-**An import is the reader run as R code would run it.** The job calls `setArtifactDumpDir()`,
-`sourceCreate()`, the platform's reader with `backend = src`, then `saveGiotto(g, name = )`.
-The R code the form shows is the same.
+**An import is the reader run as R code would run it.** A project is made only when there is
+none to import into: the job opens a project with `gDirSource()`, and calls `sourceCreate()`
+only for a new or empty folder (the start page's new project form, or `import_dataset()` given
+one). It then points the artifact dump at the project's vault (`setArtifactDumpDir(src)`),
+runs the platform's reader with `backend = src`, and calls `saveGiotto(g, name = )`. The R
+code the form shows is the same.
 
 **No undo, and no rollback.** GiottoLens writes into a project only through GiottoDisk. The
 start page has no "Remove this import…". What a failed or cancelled import wrote stays in the
@@ -50,6 +53,9 @@ ends.
 
 ## Consequences
 
+- The reader writes its stores straight into the vault. With the dump set to the project
+  folder, as before, they were written loose at the project's top level until the save moved
+  them, where `sourcePrune()` would not find them after a failed import.
 - An existing project can take an import from the page. The page can make R write into any
   project it can open, not only an empty one; the token still guards this (SECURITY.md).
 - A failed import leaves files in the project until it is pruned. A project made for it stays,

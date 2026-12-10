@@ -465,8 +465,8 @@ test_that("the R code passes the arguments given and saves a snapshot", {
     code <- .import_code(spec, "/d", list(qv_threshold = 30, load_images = NULL), "/p", "imported",
         "first")
     expect_identical(strsplit(code, "\n")[[1L]], c(
-        "GiottoDisk::setArtifactDumpDir(\"/p\")",
         "src <- GiottoDisk::sourceCreate(\"/p\")",
+        "GiottoDisk::setArtifactDumpDir(src)",
         "g <- Giotto::createGiottoXeniumObject(",
         "    xenium_dir = \"/d\",",
         "    qv_threshold = 30,",
@@ -745,7 +745,7 @@ test_that("Visium: imported spots are polygons, or hexagons on the spot grid wit
         path <- tempfile("visium_proj")
         on.exit(unlink(path, recursive = TRUE), add = TRUE)
         suppressWarnings(suppressMessages(.jw_import(spec$fun, list(visium_dir = d,
-            load_polygons = pol), path, "imported", NULL, 1L, "RDS", platform = "visium",
+            load_polygons = pol), path, "imported", NULL, 1L, "RDS", new = TRUE, platform = "visium",
             reader = spec$reader, reader_args = c(spec$dir_arg, spec$reader_args))))
         x <- suppressMessages(GiottoClass::loadGiotto(path, name = "imported", verbose = FALSE))
         k <- .default_keys(x)
@@ -848,7 +848,7 @@ test_that("the import job imports Atera, CosMx, Visium HD and Stereo-seq folders
         proj <- tempfile(paste0(pl, "_proj"))
         on.exit(unlink(proj, recursive = TRUE), add = TRUE)
         r <- suppressWarnings(suppressMessages(.jw_import(spec$fun,
-            c(stats::setNames(list(form$dir), spec$dir_arg), args), proj, "imported", NULL, 1L, "RDS",
+            c(stats::setNames(list(form$dir), spec$dir_arg), args), proj, "imported", NULL, 1L, "RDS", new = TRUE,
             platform = pl, reader = spec$reader, reader_args = c(spec$dir_arg, spec$reader_args))))
         expect_identical(r$path, normalizePath(proj))
         info <- GiottoDisk::snapshotInfo(proj)
@@ -887,6 +887,11 @@ test_that("a project takes several imports, each under a snapshot name of its ow
     form <- suppressWarnings(.import_detect("atera", d, NULL, "t", into = path))
     expect_identical(form$snapshot, "imported_2")
     expect_match(form$code, "saveGiotto(g, name = \"imported_2\"", fixed = TRUE)
+    # an existing project is opened, not made; the reader writes into its vault
+    expect_match(form$code, "src <- GiottoDisk::gDirSource(", fixed = TRUE)
+    expect_no_match(form$code, "sourceCreate", fixed = TRUE)
+    expect_error(.jw_import(spec$fun, list(atera_dir = d), tempfile("none"), "x", NULL, 1L, "RDS"),
+        "not a GiottoDisk project")
     # with workers: tilework's plan is set for the reader and put back after
     run("imported_2", threads = 2L)
     expect_s3_class(future::plan(), "sequential")
@@ -894,6 +899,10 @@ test_that("a project takes several imports, each under a snapshot name of its ow
     expect_setequal(info$name, c("imported", "imported_2"))
     expect_identical(unique(info$creator), "GiottoLens")
     expect_true(all(info$keep))
+    # nothing loose in the project folder: only GiottoDisk's own entries
+    top <- .folder_entries(path)
+    expect_identical(top[!grepl("^(giottodir[.].*json|registry|artifacts|giottosave|_pending|_tmp)$",
+        top)], character())
     g <- suppressMessages(GiottoClass::loadGiotto(path, name = "imported_2"))
     expect_gt(ncol(g), 0L)
 })
@@ -906,7 +915,7 @@ test_that("bin points are left out of the viewer's layers, with a message", {
     on.exit(unlink(path, recursive = TRUE), add = TRUE)
     spec <- .import_spec("stereoseq", "t")
     suppressWarnings(suppressMessages(.jw_import(spec$fun, list(stereoseq_dir = d,
-        load_binpoints = TRUE), path, "imported", NULL, 1L, "RDS", platform = "stereoseq",
+        load_binpoints = TRUE), path, "imported", NULL, 1L, "RDS", new = TRUE, platform = "stereoseq",
         reader = spec$reader, reader_args = c(spec$dir_arg, spec$reader_args))))
     x <- suppressMessages(GiottoClass::loadGiotto(path, name = "imported", verbose = FALSE))
     expect_s4_class(x@feat_info$rna, "giottoBinPoints")

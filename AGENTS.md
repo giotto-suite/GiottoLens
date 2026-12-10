@@ -349,8 +349,9 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `form` and `args`; the page draws any form.
 - Import is the one page action that creates a project: new or empty folder, parent there,
   not cloud-synced (`.import_project_check()`); it also imports into any GiottoDisk project,
-  as many times as asked (adr/0037). It runs the reader with `backend = src`, then
-  `saveGiotto()`, as a job with `own = TRUE`: a daemon of its own, no object, stopped when it
+  as many times as asked (adr/0037). It opens a project (`gDirSource()`; `sourceCreate()`
+  only for a new or empty folder), sets the artifact dump to its vault
+  (`setArtifactDumpDir(src)`), runs the reader with `backend = src`, then `saveGiotto()`, as a job with `own = TRUE`: a daemon of its own, no object, stopped when it
   ends, not cancelled by `load()`, with preference `threads` workers in future's plan for the
   reader's tiles. One import at a time (`private$import_job`). An import writes into a
   project only through GiottoDisk and is never undone: a failed or cancelled one leaves what

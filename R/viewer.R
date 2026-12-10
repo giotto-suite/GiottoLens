@@ -592,7 +592,8 @@ LensViewer <- R6::R6Class("LensViewer",
         },
 
         #' @description Import a platform's output folder into a GiottoDisk
-        #'   project: `GiottoDisk::sourceCreate()`, the platform's
+        #'   project: the project opened (`GiottoDisk::gDirSource()`), or made
+        #'   (`GiottoDisk::sourceCreate()`) for a new or empty folder, the platform's
         #'   `createGiotto*Object(backend = src)` (Visium, Visium HD and Stereo-seq:
         #'   `import*(backend = src)$create_gobject()`) and
         #'   [GiottoClass::saveGiotto()], run as a job in a background R process
@@ -2945,7 +2946,8 @@ LensViewer <- R6::R6Class("LensViewer",
                 import_code = {
                     run <- private$import_request(dat)
                     list(data = list(code = .import_code(run$spec, run$dir, run$args, run$project,
-                        run$snapshot, run$description)))
+                        run$snapshot, run$description,
+                        new = !file.exists(file.path(run$project, "giottodir.json")))))
                 },
                 import_run = {
                     run <- private$import_request(dat)
@@ -3578,10 +3580,12 @@ LensViewer <- R6::R6Class("LensViewer",
                 stop("[", site, "] an import is running; wait for it or cancel it", call. = FALSE)
             args <- .import_args_check(spec, args, site, dir)
             project <- .import_project_check(project, site)
+            # a new or empty folder is made a project; a project is opened
+            new <- !file.exists(file.path(project, "giottodir.json"))
             .import_snapshot_check(snapshot, site, project)
             if (!is.null(description) && (!is.character(description) || length(description) != 1L))
                 stop("[", site, "] `description` must be one string", call. = FALSE)
-            code <- .import_code(spec, dir, args, project, snapshot, description)
+            code <- .import_code(spec, dir, args, project, snapshot, description, new)
             full <- c(stats::setNames(list(dir), spec$dir_arg), args)
             steps <- tryCatch(spec$steps(form %||% .import_detect(spec$platform, dir, NULL, site),
                 args), error = function(e) list())
@@ -3591,7 +3595,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "RDS",
                 steps = steps, platform = spec$platform, reader = spec$reader,
                 extra = .import_extra(spec, dir),
-                reader_args = c(spec$dir_arg, spec$reader_args)),
+                reader_args = c(spec$dir_arg, spec$reader_args), new = new),
                 ref = ref, progress = TRUE, own = TRUE, on_end = function(r) {
                     private$import_job <- NULL
                     if (r$state == "done") {

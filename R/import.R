@@ -127,7 +127,8 @@
         out$problem <- conditionMessage(args)
         args <- list()
     }
-    out$code <- .import_code(spec, dir, args, into %||% project, out$snapshot, NULL)
+    out$code <- .import_code(spec, dir, args, into %||% project, out$snapshot, NULL,
+        new = is.null(into))
     out
 }
 
@@ -1402,8 +1403,9 @@
     args
 }
 
-# The R code of an import; "<project folder>" while none is given
-.import_code <- function(spec, dir, args, project, snapshot, description) {
+# The R code of an import; "<project folder>" while none is given. `new`: the
+# project is made (sourceCreate()), else opened (gDirSource()).
+.import_code <- function(spec, dir, args, project, snapshot, description, new = TRUE) {
     r <- function(v) paste(deparse(v, width.cutoff = 500L), collapse = "")
     if (!nzchar(project)) project <- "<project folder>"
     arg <- function(a) if (length(a)) sprintf("%s = %s", names(a), vapply(a, r, "")) else character()
@@ -1420,8 +1422,8 @@
             else "g <- x$create_gobject()")
     }
     paste(c(
-        sprintf("GiottoDisk::setArtifactDumpDir(%s)", r(project)),
-        sprintf("src <- GiottoDisk::sourceCreate(%s)", r(project)),
+        sprintf("src <- GiottoDisk::%s(%s)", if (new) "sourceCreate" else "gDirSource", r(project)),
+        "GiottoDisk::setArtifactDumpDir(src)",
         create,
         sprintf("g <- GiottoClass::saveGiotto(g, name = %s%s%s)", r(snapshot),
             if (!is.null(description)) paste0(", description = ", r(description)) else "",
@@ -1447,8 +1449,9 @@
 
 # ── Daemon side (a job in a daemon of its own, jobs.R) ───────────────────────
 
-# Import into the project at `project` as R code would: the reader with
-# `backend = src`, then saveGiotto(). What a failed or cancelled import wrote
+# Import into the project at `project` as R code would: the project made
+# (`new`, sourceCreate()) or opened (gDirSource()), the vault as the artifact
+# dump, the reader with `backend = src`, then saveGiotto(). What a failed or cancelled import wrote
 # stays; no snapshot refers to it, so sourcePrune() removes it. A checklist of
 # `steps` (list of list(id, label), the reader's), between "Create the
 # project" and "Save the snapshot". GiottoDisk's `giottodisk_step` conditions
@@ -1457,7 +1460,9 @@
 # progress text. `method`: saveGiotto()'s, "RDS" or "qs2".
 .jw_import <- function(fun, args, project, snapshot, description, threads, method,
                        steps = list(), platform = NULL, reader = NULL, reader_args = character(),
-                       extra = NULL) {
+                       extra = NULL, new = FALSE) {
+    if (!new && !file.exists(file.path(project, "giottodir.json")))
+        stop("[import] not a GiottoDisk project: ", project, call. = FALSE)
     options(giotto.cores = threads, giotto.no_python_warn = TRUE, progressr.enable = TRUE)
     # tilework spreads the reader's tiles over future's plan, sequential unless set
     if (threads > 1L) {
@@ -1467,7 +1472,8 @@
         future::plan(strategy, workers = threads)
         on.exit(future::plan("sequential"), add = TRUE)
     }
-    tr <- .lens_step_tracker(c(list(list(id = "project", label = "Create the project")), steps,
+    tr <- .lens_step_tracker(c(list(list(id = "project",
+        label = if (new) "Create the project" else "Open the project")), steps,
         list(list(id = "snapshot", label = "Save the snapshot"))))
     n <- 0L
     note <- function(text) {
@@ -1486,8 +1492,8 @@
     }
     withCallingHandlers({
         tr$set("project", state = "running")
-        GiottoDisk::setArtifactDumpDir(project, verbose = FALSE)
-        src <- GiottoDisk::sourceCreate(project)
+        src <- if (new) GiottoDisk::sourceCreate(project) else GiottoDisk::gDirSource(project)
+        GiottoDisk::setArtifactDumpDir(src, verbose = FALSE)
         tr$set("project", state = "done")
         create <- if (is.null(reader)) function()
             do.call(getExportedValue("Giotto", fun), c(args, list(backend = src, verbose = TRUE)))

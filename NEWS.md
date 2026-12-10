@@ -2,7 +2,9 @@
 
 * A project takes several datasets: "Add dataset…" is on every project's page, and each import
   saves a snapshot of its own, by default `imported`, then `imported_2`, `imported_3`... An import
-  ends with `saveGiotto()`, and its reader runs with preference `threads` workers. A failed or
+  opens the project it goes into (`gDirSource()`) and makes one (`sourceCreate()`) only for a new
+  folder; the reader writes into the project's vault, runs with preference `threads` workers,
+  and the import ends with `saveGiotto()`. A failed or
   cancelled import is not undone; `GiottoDisk::sourcePrune()` removes what it wrote. See adr/0037.
 
 * Cells with polygons are drawn as outlines at every zoom, without centroid dots, and a mark

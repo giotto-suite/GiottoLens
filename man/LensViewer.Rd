@@ -302,7 +302,8 @@ import), and \code{problem} when the import would stop as detected
 \if{latex}{\out{\hypertarget{method-LensViewer-import_dataset}{}}}
 \subsection{\code{LensViewer$import_dataset()}}{
   Import a platform's output folder into a GiottoDisk
-project: \code{GiottoDisk::sourceCreate()}, the platform's
+project: the project opened (\code{GiottoDisk::gDirSource()}), or made
+(\code{GiottoDisk::sourceCreate()}) for a new or empty folder, the platform's
 \code{createGiotto*Object(backend = src)} (Visium, Visium HD and Stereo-seq:
 \code{import*(backend = src)$create_gobject()}) and
 \code{\link[GiottoClass:saveGiotto]{GiottoClass::saveGiotto()}}, run as a job in a background R process
