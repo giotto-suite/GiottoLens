@@ -675,17 +675,23 @@
     add <- function(kind, name, ...) items[[length(items) + 1L]] <<-
         c(list(kind = kind, name = name), list(...))
     q <- function(x) tryCatch(as.data.frame(x), error = function(e) NULL)
-    ex <- q(GiottoClass::list_expression(g, spat_unit = su, feat_type = ft))
+    ex <- q(GiottoClass::objManifest(g, slots = "expression", spat_unit = su, feat_type = ft,
+        output = "data.table"))
     for (n in unique(ex$name)) add("expression", n)
-    dr <- q(GiottoClass::list_dim_reductions(g, spat_unit = su, feat_type = ft))
-    for (i in seq_len(NROW(dr))) add(dr$dim_type[[i]], dr$name[[i]])
-    nn <- q(GiottoClass::list_nearest_networks(g, spat_unit = su, feat_type = ft))
+    dr <- q(GiottoClass::objManifest(g, slots = "dimension_reduction", spat_unit = su,
+        feat_type = ft, output = "data.table"))
+    for (i in seq_len(NROW(dr))) add(dr$reduction_method[[i]], dr$name[[i]])
+    nn <- q(GiottoClass::objManifest(g, slots = "nn_network", spat_unit = su, feat_type = ft,
+        output = "data.table"))
     for (i in seq_len(NROW(nn))) add("nn_network", nn$name[[i]], type = nn$nn_type[[i]])
-    for (n in tryCatch(GiottoClass::list_spatial_networks_names(g, spat_unit = su),
+    for (n in tryCatch(GiottoClass::objManifest(g, slots = "spatial_network", spat_unit = su,
+        output = "data.table")$name,
         error = function(e) NULL)) add("spatial_network", n)
-    for (n in tryCatch(GiottoClass::list_spatial_enrichments_names(g, spat_unit = su,
-        feat_type = ft), error = function(e) NULL)) add("spat_enrich", n)
-    sl <- q(GiottoClass::list_spatial_locations(g, spat_unit = su))
+    for (n in tryCatch(GiottoClass::objManifest(g, slots = "spatial_enrichment", spat_unit = su,
+        feat_type = ft, output = "data.table")$name, error = function(e) NULL))
+        add("spat_enrich", n)
+    sl <- q(GiottoClass::objManifest(g, slots = "spatial_locs", spat_unit = su,
+        output = "data.table"))
     for (n in unique(sl$name)) add("spatial_locs", n)
     if (!meta) return(items)
     m <- q(GiottoClass::pDataDT(g, spat_unit = su, feat_type = ft))

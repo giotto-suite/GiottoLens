@@ -357,7 +357,8 @@ serve_lens <- function(...) {
         stop(sprintf("[launch_lens] spat_unit '%s' has no spatial locations", spat_unit),
             call. = FALSE)
     grid <- NULL
-    if (length(GiottoClass::list_cell_metadata(x, spat_unit = spat_unit))) {
+    if (nrow(GiottoClass::objManifest(x, slots = "cell_metadata", spat_unit = spat_unit,
+        output = "data.table"))) {
         meta <- GiottoClass::pDataDT(x, spat_unit = spat_unit)
         if (all(c("array_row", "array_col") %in% names(meta))) {
             i <- match(xy$cell_ID, as.character(meta$cell_ID))

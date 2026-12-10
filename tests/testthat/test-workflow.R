@@ -81,9 +81,10 @@ test_that("a Process step runs its steps as Giotto param objects", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
     code <- gsub("\\s+", " ", ch$code())
-    expect_match(code, paste0("g <- Giotto::processExpression(g, param = list(Giotto::normParam(",
+    expect_match(code, paste0("g <- GiottoClass::processData(g, param = list(Giotto::normParam(",
         "\"library\", scalefactor = 6000), Giotto::normParam(\"log\", base = 2, offset = 1)), ",
-        "expression_values = \"raw\", name = \"normalized\")"), fixed = TRUE)
+        "key = GiottoClass::gkey(slot = \"expression\", name = \"raw\"), ",
+        "name = \"normalized\")"), fixed = TRUE)
     suppressMessages(ch$run("process"))
     # As normalizeGiotto()'s standard method makes them
     fx <- lens_analysis_fixture()
@@ -186,7 +187,8 @@ test_that("a change reruns the steps that read what it changed", {
     u <- GiottoClass::getDimReduction(g, reduction_method = "umap", name = "umap",
         output = "matrix")
     expect_equal(unname(u[, 1L]), ch$result("umap")$meta$umap_1)
-    expect_setequal(GiottoClass::list_nearest_networks(g)$name, c("sNN.pca", "kNN.pca"))
+    expect_setequal(GiottoClass::objManifest(g, slots = "nn_network",
+        output = "data.table")$name, c("sNN.pca", "kNN.pca"))
     cm <- GiottoClass::pDataDT(g)
     expect_identical(as.character(cm$leiden_clus), as.character(leiden$meta$leiden_clus))
 

@@ -29,8 +29,8 @@ Imports:
 Suggests:
     chromote,
     curl,
-    Giotto,
-    GiottoClass (>= 0.8.0),
+    Giotto (>= 4.3.10),
+    GiottoClass (>= 0.8.7),
     GiottoDisk (>= 0.0.0.8),
     png,
     progressr,
