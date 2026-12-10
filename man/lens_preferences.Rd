@@ -56,6 +56,12 @@ The spatial view and scatter plots are dark in every theme (see
 \item \code{selection_color}: the color selected cells draw in, \code{"#rrggbb"} (see
 \link{LensViewer} \verb{$set_selection_color()}).
 \item \code{fill_opacity}: polygon fill opacity of a colored cell.
+\item \code{draw_polygons}: \code{"off"} draws cells with polygons as their mark at every
+zoom, never their polygons (a viewer's own: \link{LensViewer} \verb{$set_mark(polygons =)}).
+\item \code{polygons_every_zoom}: cells with polygons draw them at every zoom when
+there are at most this many; with more, a cell under 2 pixels across
+draws as its mark (see \link{LensViewer} \verb{$set_mark()}), and polygon tiles
+load only where cells are wider.
 \item \code{expr_values}: the expression values the picker opens on, when the
 object has them.
 \item \code{de_values}: the expression values \code{compare_selections()} reads, when
@@ -70,6 +76,8 @@ cache).
 and the one a project from \link{LensViewer} \verb{$import_dataset()} goes in when
 it is given none (empty: the folder of the project open; with no project
 open, the import asks for a folder).
+\item \code{perf_monitor}: \code{"on"} shows the performance monitor over the spatial
+view (see \link{LensViewer} \verb{$perf()} and \verb{$benchmark()}); \code{"off"} hides it.
 }
 }
 \examples{

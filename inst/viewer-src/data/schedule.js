@@ -4,7 +4,10 @@
 import { state } from '../core/state.js';
 import { spatialView } from '../spatial/current.ts';
 import { store } from '../core/store.ts';
-import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constants.js';
+import { TRANSCRIPT_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constants.js';
+import { drawsPolygons, polygonsOn } from '../render/marks.ts';
+import { widen, nearestFirst, trimPolygons } from './poly-cache.ts';
+import { tileCache } from '../perf/hooks.ts';
 import { visibleTiles, loadTile, abortTiles, invalidateTx, txStride } from './tiles.js';
 import { requestRender } from '../render/schedule.js';
 import { updateScalebar, viewportSize } from '../ui/dom.js';
@@ -20,21 +23,28 @@ export function updateTiles(viewState) {
   const txLayer   = state.manifest.layers.transcripts;
   const cellLayer = state.manifest.layers.cells;
   const wantTx    = layers.tx.show && txLayer && viewState.zoom >= TRANSCRIPT_ZOOM_THRESHOLD;
-  // Centroids come from the cell table at every zoom; tiles are only for
-  // outlines, fetched half a zoom level before they are drawn, and only when
-  // the cells have polygons (adr/0010)
-  const wantPoly  = layers.poly.show && cellLayer?.geometry && viewState.zoom >= POLYGON_ZOOM_THRESHOLD - 0.5;
-  const polyTiles = wantPoly ? visibleTiles(viewState, cellLayer.tiles, size) : [];
+  // Outline tiles from half a zoom level before polygons are drawn
+  // (render/marks.ts drawsPolygons())
+  const wantPoly  = layers.poly.show && cellLayer?.geometry &&
+    drawsPolygons(cellLayer, viewState.zoom + 0.5, state.cells?.n ?? 0,
+      polygonsOn(store.getState().cellMark));
+  // with a margin around the view, nearest the center first (data/poly-cache.ts)
+  const cached    = tileCache();
+  const polyTiles = !wantPoly ? [] : cached
+    ? nearestFirst(visibleTiles(viewState, cellLayer.tiles, widen(size)), viewState.target)
+    : visibleTiles(viewState, cellLayer.tiles, size);
   const txTiles   = wantTx ? visibleTiles(viewState, txLayer.tiles, size) : [];
   const inScope   = new Set([
     ...polyTiles.map(t => `polygons:${t.index}`),
     ...txTiles.map(t => `transcripts:${t.index}`),
   ]);
 
+  // polygon tiles out of scope stay cached up to a size (data/poly-cache.ts)
   for (const key of state.cache.keys()) {
-    if (inScope.has(key)) continue;
+    if (inScope.has(key) || (cached && key.startsWith('polygons:'))) continue;
     state.cache.delete(key);
   }
+  if (cached) trimPolygons(state.cache, inScope);
 
   abortTiles(inScope);
 

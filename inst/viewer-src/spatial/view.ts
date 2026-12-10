@@ -20,6 +20,7 @@ import { hideCellTooltip } from '../ui/tooltip.js';
 import { attachRegistration, onMainView } from '../ui/registration.ts';
 import { spatialView, setSpatialView, type SpatialView } from './current.ts';
 import type { PanelCtx, PanelHandle } from '../panels/dock.ts';
+import { noteDeckMetrics } from '../perf/hooks.ts';
 
 const TEMPLATE = `
   <canvas class="deck-canvas"></canvas>
@@ -87,6 +88,15 @@ function moveView(view: SpatialView, viewState: any): void {
   scheduleTiles(viewState);
 }
 
+/** Moves the spatial view as deck.gl's controller does (perf/monitor.ts) */
+export function driveView(viewState: any): void {
+  const view = spatialView();
+  if (view) moveView(view, viewState);
+}
+
+/** The view fitted to the manifest extent at the pane's size */
+export const fittedView = (): any => fitted();
+
 // The view fitted to the manifest extent at the pane's size
 function fitted(): any {
   const ext = state.manifest.extent;
@@ -123,6 +133,7 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
     views: new OrthographicView({ id: 'ortho', controller: true, flipY: false }),
     viewState: { target: [0, 0, 0], zoom: 0 }, controller: { doubleClickZoom: false },
     onViewStateChange: ({ viewState }: any) => moveView(view, viewState), layers: [],
+    _onMetrics: (m: any) => noteDeckMetrics(m),
   } as any);
   setSpatialView(view);
   dragPan(canvas, () => view.viewState, (vs: any) => moveView(view, vs), { signal: off.signal });

@@ -325,6 +325,3 @@ de_viewer <- function() {
     list(v = v, d = d, priv = lens_priv(v),
         done = function() { v$close(); unlink(td, recursive = TRUE) })
 }
-
-# Recent projects go to a file of the test run, not the user's data directory
-options(GiottoLens.recent_projects = tempfile("recent_", fileext = ".json"))

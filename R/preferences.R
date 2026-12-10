@@ -29,6 +29,9 @@
     outline_color = list(type = "color", default = "#000000"),
     selection_color = list(type = "color", default = "#ffdc32"),
     outline_width = list(type = "number", default = 1, min = 0, max = 10),
+    draw_polygons = list(type = "choice", default = "on", choices = c("on", "off")),
+    polygons_every_zoom = list(type = "number", default = 200000L, min = 0, max = 1e9,
+        integer = TRUE),
     outline_opacity = list(type = "number", default = 0.8, min = 0, max = 1),
     fill_opacity = list(type = "number", default = 0.9, min = 0, max = 1),
     expr_values = list(type = "text", default = "normalized"),
@@ -37,7 +40,8 @@
     threads = list(type = "number", default = 4L, min = 1, max = 256, integer = TRUE),
     history = list(type = "number", default = 10L, min = 1, max = 1000, integer = TRUE),
     network_dir = list(type = "text", default = ""),
-    import_dir = list(type = "text", default = "")
+    import_dir = list(type = "text", default = ""),
+    perf_monitor = list(type = "choice", default = "off", choices = c("off", "on"))
 )
 
 # The preferences file: option GiottoLens.preferences_file, else
@@ -162,6 +166,12 @@
 #' * `selection_color`: the color selected cells draw in, `"#rrggbb"` (see
 #'   [LensViewer] `$set_selection_color()`).
 #' * `fill_opacity`: polygon fill opacity of a colored cell.
+#' * `draw_polygons`: `"off"` draws cells with polygons as their mark at every
+#'   zoom, never their polygons (a viewer's own: [LensViewer] `$set_mark(polygons =)`).
+#' * `polygons_every_zoom`: cells with polygons draw them at every zoom when
+#'   there are at most this many; with more, a cell under 2 pixels across
+#'   draws as its mark (see [LensViewer] `$set_mark()`), and polygon tiles
+#'   load only where cells are wider.
 #' * `expr_values`: the expression values the picker opens on, when the
 #'   object has them.
 #' * `de_values`: the expression values `compare_selections()` reads, when
@@ -176,6 +186,8 @@
 #'   and the one a project from [LensViewer] `$import_dataset()` goes in when
 #'   it is given none (empty: the folder of the project open; with no project
 #'   open, the import asks for a folder).
+#' * `perf_monitor`: `"on"` shows the performance monitor over the spatial
+#'   view (see [LensViewer] `$perf()` and `$benchmark()`); `"off"` hides it.
 #'
 #' @param ... `name = value` pairs to set; `name = NULL` takes the built-in
 #'   default again.

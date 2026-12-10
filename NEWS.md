@@ -3,6 +3,19 @@
 * The Spatial genes step writes its code as `Giotto::spatialAutoCor(g, param = ...)`, the
   wrapper that adds the results to the feature metadata. The verb `analyzeData()` on a
   giotto object returns the table only and no longer takes `return_gobject`.
+
+* Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. With more
+  cells than preference `polygons_every_zoom` (default 200,000), a cell under 2 pixels across
+  draws as its mark instead; outlines fade in as cells grow.
+
+* `set_mark()` takes `shape = "dot"` in place of `show = FALSE`, and `polygons = FALSE` (or
+  preference `draw_polygons`) to draw cells with polygons as their mark at every zoom; `show`
+  is gone.
+
+* A performance monitor over the spatial view (preference `perf_monitor`, `viewer$perf()`), with
+  `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
+  compare drawing methods.
+
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several
   at a time, merged or left out ("assign all" gives each its own). It writes the output names

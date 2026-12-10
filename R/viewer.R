@@ -66,8 +66,10 @@
 #'   (across, in data units) and `angle` (degrees). Fields left out are worked
 #'   out: bins with `array_row` and `array_col` in their cell metadata are
 #'   squares fitted to the bin grid, other cells circles as wide as the median
-#'   distance to their nearest neighbour. Polygon cells are drawn as dots
-#'   until their outlines load, or as this mark when one is given.
+#'   distance to their nearest neighbour. `"dot"` draws dots. Cells with
+#'   polygons draw the mark where their polygons are not drawn (see
+#'   `LensViewer$set_mark()` and [lens_preferences()]: `draw_polygons`,
+#'   `polygons_every_zoom`).
 #' @return A [LensViewer]; call `$close()` to stop the server.
 #' @export
 launch_lens <- function(
@@ -355,7 +357,8 @@ serve_lens <- function(...) {
         stop(sprintf("[launch_lens] spat_unit '%s' has no spatial locations", spat_unit),
             call. = FALSE)
     grid <- NULL
-    if (length(GiottoClass::list_cell_metadata(x, spat_unit = spat_unit))) {
+    if (nrow(GiottoClass::objManifest(x, slots = "cell_metadata", spat_unit = spat_unit,
+        output = "data.table"))) {
         meta <- GiottoClass::pDataDT(x, spat_unit = spat_unit)
         if (all(c("array_row", "array_col") %in% names(meta))) {
             i <- match(xy$cell_ID, as.character(meta$cell_ID))
@@ -1040,26 +1043,29 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(self)
         },
 
-        #' @description Set how cells are drawn once zoomed in: as dots, or as
-        #'   circles, squares or hexagons of a size and angle. Fields given
-        #'   replace the viewer's and the others stay; with no arguments the
-        #'   mark goes back to the one from launch (see `launch_lens(mark =)`).
-        #'   The setting is saved with the viewer's and survives a reload. Cells
-        #'   with polygons show their outlines over any mark once zoomed in
-        #'   close.
-        #' @param shape `"circle"`, `"square"` or `"hex"`
+        #' @description Set the mark cells are drawn as: dots, or circles,
+        #'   squares or hexagons of a size and angle. Cells without polygons
+        #'   always draw it; cells with polygons draw it where their polygons
+        #'   are not drawn: with `polygons = FALSE` at every zoom, else for small
+        #'   cells in large datasets (preference `polygons_every_zoom`). Fields
+        #'   given replace the viewer's and the others stay; with no arguments
+        #'   the mark goes back to the one from launch (see `launch_lens(mark =)`)
+        #'   and `polygons` to preference `draw_polygons`. The setting is saved
+        #'   with the viewer's and survives a reload.
+        #' @param shape `"circle"`, `"square"`, `"hex"` or `"dot"`
         #' @param size Width in data units (a hexagon across its flats)
         #' @param angle Rotation in degrees, for squares and hexagons
-        #' @param show `FALSE` draws dots, `TRUE` the mark
-        set_mark = function(shape = NULL, size = NULL, angle = NULL, show = NULL) {
+        #' @param polygons `FALSE` draws cells with polygons as the mark at every
+        #'   zoom; `TRUE` draws their polygons
+        set_mark = function(shape = NULL, size = NULL, angle = NULL, polygons = NULL) {
             if (is.null(private$cells))
                 stop("[set_mark] the viewer has no cells", call. = FALSE)
             m <- Filter(Negate(is.null), list(shape = shape, size = size, angle = angle))
             if (length(m)) .check_mark(m, "set_mark")
-            if (!is.null(show)) {
-                if (!(is.logical(show) && length(show) == 1L && !is.na(show)))
-                    stop("[set_mark] show is TRUE or FALSE", call. = FALSE)
-                m$show <- show
+            if (!is.null(polygons)) {
+                if (!(is.logical(polygons) && length(polygons) == 1L && !is.na(polygons)))
+                    stop("[set_mark] polygons is TRUE or FALSE", call. = FALSE)
+                m$polygons <- polygons
             }
             private$request("set_mark", if (length(m)) list(mark = m) else list(reset = TRUE))
             invisible(self)
@@ -1193,9 +1199,9 @@ LensViewer <- R6::R6Class("LensViewer",
 
         #' @description Set the color, width and opacity of cell outlines;
         #'   `NULL` arguments leave a setting as is. Selected cells draw in the
-        #'   selection color, 1 px wider. Outlines show once zoomed in far
-        #'   enough to draw polygons. The "outlines" section of the cells panel
-        #'   sets the same values.
+        #'   selection color, 1 px wider. Outlines fade in as cells grow from 4
+        #'   to 8 pixels across on screen. The "outlines" section of the cells
+        #'   panel sets the same values.
         #' @param color Colour, as a name or hex string (`"#3d7dff"`)
         #' @param width Width in screen pixels, in \[0.01, 20\]
         #' @param alpha Opacity, in \[0, 1\]
@@ -1466,6 +1472,67 @@ LensViewer <- R6::R6Class("LensViewer",
             )
         },
 
+        #' @description Shows or hides the performance monitor over the spatial
+        #'   view for this page (preference `perf_monitor` shows it in every
+        #'   viewer): frame rate, frame and layer build times, deck.gl's CPU and
+        #'   GPU time per frame and buffer rebuild time, cells drawn with
+        #'   outlines and as dots, outline vertices, level and error on screen,
+        #'   the polygon tiles in view, loaded and loading, the tile cache,
+        #'   memory and polygon tile requests.
+        #' @param show `TRUE` to show it, `FALSE` to hide it
+        perf = function(show = TRUE) {
+            private$request("perf", list(show = isTRUE(show)))
+            invisible(self)
+        },
+
+        #' @description Sets how the spatial view draws cells with polygons,
+        #'   for comparing the methods in one session (also the performance
+        #'   monitor's menu). Kept until the page reloads. The tiles held are
+        #'   dropped.
+        #' @param mode `"simplified"`: outlines at every zoom, simplified by
+        #'   zoom level. `"outlines"`: outlines at every zoom, in full.
+        #' @param cache `TRUE`: tiles around the view load too and stay after
+        #'   they leave it. `FALSE`: only the tiles in view load, and they are
+        #'   dropped when they leave it. `NULL` keeps the current setting.
+        #' @return The method and cache setting now in use, invisibly
+        draw_mode = function(mode = c("simplified", "outlines"), cache = NULL) {
+            mode <- match.arg(mode)
+            invisible(private$request("draw_mode", Filter(Negate(is.null),
+                list(mode = mode, cache = if (!is.null(cache)) isTRUE(cache)))))
+        },
+
+        #' @description Runs the benchmark: the spatial view follows a fixed
+        #'   camera path from the fitted view (zooms in 6 levels at the center,
+        #'   pans, zooms out, zooms in 4 levels elsewhere, pans across, zooms out
+        #'   past the fitted view, then zooms in 5 levels and straight back out;
+        #'   zooms at 7 to 8 levels a second, 12.1 s at `speed = 1`, with a stop
+        #'   after each move) and the viewer records every frame.
+        #' @param cold `TRUE` drops the loaded tiles first; `FALSE` keeps them
+        #' @param speed Pace of the path; `2` runs it in half the time
+        #' @param mode,cache As in `draw_mode()`, set before the run; `NULL`
+        #'   keeps the current ones
+        #' @param timeout Seconds to wait for the result
+        #' @return A list: `summary`, a one-row data.frame (frame rate, frame
+        #'   and layer build times in ms, deck.gl's buffer rebuild time, tiles
+        #'   that changed outline level, main-thread long tasks, long frames, cells, vertices and
+        #'   levels drawn, tile coverage while moving, settle times, requests,
+        #'   cache and memory, with the drawing method in `mode` and
+        #'   `tile_cache`); `frames`, a data.frame with one row per frame;
+        #'   and `holds`, the ms from each stop until all tiles in view loaded
+        #'   (`NA`: not before the next move).
+        benchmark = function(cold = TRUE, speed = 1, mode = NULL, cache = NULL, timeout = 180) {
+            if (!is.null(mode)) mode <- match.arg(mode, c("simplified", "outlines"))
+            r <- private$request("benchmark", Filter(Negate(is.null), list(cold = isTRUE(cold),
+                speed = speed, mode = mode, cache = if (!is.null(cache)) isTRUE(cache))),
+                timeout = timeout)
+            num <- function(v) vapply(v, function(x) if (is.null(x)) NA_real_ else as.numeric(x), 0)
+            one <- function(x) if (is.null(x)) NA else x
+            list(
+                summary = as.data.frame(lapply(r$summary, one), stringsAsFactors = FALSE),
+                frames  = as.data.frame(lapply(r$frames, num)),
+                holds   = num(r$holds))
+        },
+
         #' @description A plain-text summary of the viewer for a person or an
         #'   agent that cannot see the screen: where the cells come from and how
         #'   they are drawn, the view in data coordinates, layers, colouring, the
@@ -1484,7 +1551,9 @@ LensViewer <- R6::R6Class("LensViewer",
                 waiting = length(private$waiting), n_cells = n,
                 cells = if (!is.null(private$cells)) list(
                     source = private$cells$source,
-                    mark = .drawn_mark(private$cells, st$config$cellMark)),
+                    mark = .drawn_mark(private$cells, st$config$cellMark),
+                    polygons = if (private$cells$source == "polygons")
+                        .polygons_drawn(st$config$cellMark, n)),
                 view = st$view, color_by = st$config$colorBy,
                 layers = if (!is.null(st)) vapply(st$config$layers, function(l) isTRUE(l$show), NA),
                 images = if (!is.null(st)) vapply(st$config$images, function(l) isTRUE(l$show), NA),
@@ -4349,9 +4418,12 @@ print.lens_description <- function(x, ...) {
     if (isTRUE(x$waiting > 0L))
         line("waiting", sprintf("%d window(s); viewer$allow(<code>) moves the viewer", x$waiting))
     line("cells", paste0(format(x$n_cells, big.mark = ","), if (!is.null(x$cells))
-        sprintf(" from %s, drawn as %s",
-            if (x$cells$source == "polygons") "polygons" else "spatial locations",
-            .mark_text(x$cells$mark))))
+        if (x$cells$source == "polygons") switch(x$cells$polygons,
+            "always" = " from polygons, drawn as polygons at every zoom",
+            "zoomed in" = sprintf(" from polygons, drawn as polygons, and as %s when zoomed out",
+                .mark_text(x$cells$mark)),
+            "never" = sprintf(" from polygons, drawn as %s", .mark_text(x$cells$mark)))
+        else sprintf(" from spatial locations, drawn as %s", .mark_text(x$cells$mark))))
     if (!is.null(x$view)) {
         b <- signif(unlist(x$view$bounds), 6)
         line("view", sprintf("x %s to %s, y %s to %s (zoom %.2f)", b[1], b[2], b[3], b[4], x$view$zoom))

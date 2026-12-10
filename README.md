@@ -93,7 +93,7 @@ viewer$set_color_scale("nr_feats", style = "divergent", midpoint = 100,      # d
                        limits = c(0, 500))                                   # or sequential
 viewer$set_color_scale("nr_feats", colors = c("black", "red", "yellow"))  # custom colors
 viewer$set_layer("tx", show = TRUE)
-viewer$set_mark(shape = "circle", size = 55)      # how cells are drawn zoomed in; set_mark() resets
+viewer$set_mark(shape = "circle", size = 55)      # the cells' mark; polygons = FALSE for it at every zoom; set_mark() resets
 viewer$set_image("18s", show = TRUE, color = "red", contrast = c(0, 3000))
 viewer$add_image("he.ome.tif", type = "he")       # a TIFF added after launch, to register
 viewer$register_image("he", reference = "dapi")   # landmark tool; result in viewer$registration
@@ -163,9 +163,11 @@ counts; × drops one, and the bar's rules button hides them.
 
 ## Viewer
 
-- **Cells:** centroids of every cell at all zooms (from one table loaded at start), outlines
-  when zoomed in, coloured by any pushed metadata column. Cells without polygons (spots,
-  bins) grow from dots into circles or squares at their true size as you zoom in.
+- **Cells:** polygons at every zoom, simplified when zoomed out, coloured by any pushed
+  metadata column; in large datasets (preference `polygons_every_zoom`) cells under 2 pixels
+  across draw as their mark, and `set_mark(polygons = FALSE)` draws the mark at every zoom. Cells
+  without polygons (spots, bins) grow from dots into circles or squares at their true size
+  as you zoom in.
 - **Transcripts:** tiles loaded around the view, decoded in background workers; 1/16 and 1/4
   sampling when zoomed out; gene search and highlighting.
 - **Selection:** lasso, brush (`[` `]` resize), invert, the table's metadata filter, scatter lasso,

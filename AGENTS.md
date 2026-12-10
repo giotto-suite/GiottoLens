@@ -259,15 +259,20 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   R holds the IDs (`private$cell_ids`) and translates.
 - Manifest `layers.cells`: `cells` (the table), `tiles`, `geometry` (whether tiles hold
   polygons; outlines are fetched only then), `mark` (`shape`, `size` in data units, `angle`
-  in degrees: the launch mark, inferred or from `launch_lens(mark =)`) and `marks` (whether
-  it is drawn by default: spatial locations yes, polygons only with a launch mark). The
-  polygon store stays mounted as `data/polygons/`.
-- The drawn mark is the launch mark with the config's `cellMark` on top (`drawnMark()` in
-  `render/marks.ts`, `.drawn_mark()` in R; keep them the same). `cellMark` is set by
-  `set_mark()` (R only: there is no browser control) and saved with the config.
+  in degrees: the launch mark, inferred or from `launch_lens(mark =)`). The polygon store
+  stays mounted as `data/polygons/`.
+- The drawn mark is the launch mark with the config's `cellMark` shape, size and angle on
+  top (`drawnMark()` in `render/marks.ts`, `.drawn_mark()` in R; keep them the same); shape
+  `dot` draws dots. `cellMark` is set by `set_mark()` (R only: there is no browser control)
+  and saved with the config.
 - Cells are drawn by `cellMarkLayer()` (`render/marks.ts`): dots, circles sized in data units
   with a pixel minimum, or squares and hexagons (`ColumnLayer`, no pixel minimum, so dots
   until a mark is as wide as a dot). Selection is centroid membership whatever the mark.
+- Cells with polygons draw them where `polygonsOn()` (`cellMark.polygons`, else preference
+  `draw_polygons`): at every zoom up to `polygons_every_zoom` cells, else from 2 px a cell
+  (`drawsPolygons()`, adr/0037); the mark elsewhere. R's `.polygons_on()` and
+  `.polygons_drawn()` (`describe()`) follow the same rules; change both together. Outlines fade by `outlineScale()` through `widthScale`: never make a per-cell
+  accessor depend on the zoom, which rebuilds every tile's buffers each frame.
 - A selection is one rule per source (`spatial`, `scatter`, `hist:<col>`, `meta`, `panel:*`,
   `r`), combined with AND (cross-filter, the default in both `store.ts` and R), or OR. Rules evaluate to `Uint8Array` masks
   over all cells, never only loaded tiles; masks are a cache keyed by rule object (rules are
@@ -527,8 +532,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   ZSTD, GZIP, LZ4_RAW, Hadoop LZ4. BROTLI is left out (size; R's arrow cannot write it).
 - `data/point-decode.ts` imports hyparquet internals (`hyparquet/src/thrift.js`,
   `encoding.js`); recheck it when bumping hyparquet.
-- Polygon tiles: `geom` only, WKB to flat arrays, loaded only near outline zoom (centroids come
-  from the cell table). One deck layer per tile. Every Range slice must be a 206; at most 6
+- Polygon tiles: `geom` only, WKB to flat arrays, loaded where polygons are drawn
+  (`drawsPolygons()`, half a zoom level early), with half a view around it, and kept out of
+  view up to 256 MB (`data/poly-cache.ts`). Simplified levels and their triangles are built in
+  workers (`data/poly-levels.ts`). One deck layer per tile. Every Range slice must be a 206; at most 6
   requests in flight per context.
 
 ### Images (adr/0008)
