@@ -37,22 +37,15 @@ export const lastDeckMetrics = (): Record<string, number> | null => deckMetrics;
 // 'simplified', outlines at every zoom, simplified by zoom level; 'outlines',
 // outlines at every zoom in full.
 // `tileCache` off: only the tiles in view load, and they are dropped when
-// they leave it. Kept in localStorage 'giottolens.perf_mode'.
+// they leave it. Kept for the page only: a reload draws the usual way again.
 export type DrawMode = 'simplified' | 'outlines';
 export const DRAW_MODES: DrawMode[] = ['simplified', 'outlines'];
-const MODE_KEY = 'giottolens.perf_mode';
 let mode: DrawMode = 'simplified';
 let cacheOn = true;
-try {
-  const v = JSON.parse(globalThis.localStorage?.getItem(MODE_KEY) ?? 'null');
-  if (v && DRAW_MODES.includes(v.mode)) mode = v.mode;
-  if (v && typeof v.cache === 'boolean') cacheOn = v.cache;
-} catch { /* storage off */ }
 
 export const drawMode = (): DrawMode => mode;
 export const tileCache = (): boolean => cacheOn;
 export function setDrawMode(m: DrawMode, cache: boolean = cacheOn): void {
   mode = m;
   cacheOn = cache;
-  try { globalThis.localStorage?.setItem(MODE_KEY, JSON.stringify({ mode, cache })); } catch { /* storage off */ }
 }
