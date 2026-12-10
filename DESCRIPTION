@@ -29,7 +29,7 @@ Imports:
 Suggests:
     chromote,
     curl,
-    Giotto (>= 4.3.10),
+    Giotto (>= 4.3.11),
     GiottoClass (>= 0.8.7),
     GiottoDisk (>= 0.0.0.8),
     png,
