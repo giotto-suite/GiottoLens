@@ -164,7 +164,8 @@
     w <- get(".lens_a", envir = globalenv())
     su <- GiottoClass::activeSpatUnit(g)
     if (is.null(params)) {
-        if (name %in% GiottoClass::list_spatial_networks_names(g, spat_unit = su)) return(g)
+        if (name %in% GiottoClass::objManifest(g, slots = "spatial_network", spat_unit = su,
+            output = "data.table")$name) return(g)
         net <- w$named[[name]]
         if (is.null(net)) stop("no spatial network '", name, "'; run the analysis that ",
             "makes it first", call. = FALSE)
@@ -271,7 +272,8 @@
     w <- get0(".lens_a", envir = globalenv(), inherits = FALSE)
     obj <- if (!is.null(w)) .aw_object(key)
     if (is.null(obj)) stop("the analysis step this gene is read from is no longer held; run it again")
-    if (!values %in% as.data.frame(GiottoClass::list_expression(obj))$name) obj <- w$base
+    if (!values %in% GiottoClass::objManifest(obj, slots = "expression",
+        output = "data.table")$name) obj <- w$base
     if (!feat %in% GiottoClass::featIDs(obj)) stop("'", feat, "' is not a feature of the object")
     d <- as.data.frame(suppressMessages(GiottoClass::spatValues(obj, feats = feat,
         expression_values = values)))
@@ -423,10 +425,12 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
             private$n_feats <- tryCatch(length(GiottoClass::featIDs(x, feat_type = feat_type)),
                 error = function(e) NULL)
             private$x_names <- list(spat_unit = spat_unit, feat_type = feat_type)
-            private$obj_values <- tryCatch(as.character(GiottoClass::list_expression_names(x,
-                spat_unit = spat_unit, feat_type = feat_type)), error = function(e) "raw")
+            private$obj_values <- tryCatch(as.character(GiottoClass::objManifest(x,
+                slots = "expression", spat_unit = spat_unit, feat_type = feat_type,
+                output = "data.table")$name), error = function(e) "raw")
             private$obj_networks <- tryCatch(as.character(
-                GiottoClass::list_spatial_networks_names(x, spat_unit = spat_unit)),
+                GiottoClass::objManifest(x, slots = "spatial_network", spat_unit = spat_unit,
+                    output = "data.table")$name),
                 error = function(e) character())
             for (id in unique(c("preprocess", analyses))) private$include(id)
             private$markers_in <- .parse_markers(cell_markers)

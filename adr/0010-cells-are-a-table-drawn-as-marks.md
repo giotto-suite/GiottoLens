@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-02
 - **Supersedes:** 0002 (numbering by polygon tile), once accepted
-- **Superseded by:** —
+- **Superseded by:** 0037, for how cells with polygons are drawn
 
 ## Context
 

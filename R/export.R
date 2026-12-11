@@ -38,15 +38,13 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
         cells <- .build_cells(gpolygons@spatVector)
         layers$cells <- .layer_manifest(gpolygons@spatVector, "polygons", cells$tiles)
         layers$cells$geometry <- TRUE
-        # Segmented cells are dots until their outlines load, unless a mark is
-        # given at launch or turned on in the viewer; this is its default then
+        # Drawn where the cells' polygons are not (adr/0037)
         layers$cells$mark  <- .cell_mark(cells$table$x, cells$table$y, mark = mark)
-        layers$cells$marks <- !is.null(mark)
     } else if (!is.null(locations)) {
         cells <- .build_cells_xy(locations$xy)
         m <- .cell_mark(locations$xy$x, locations$xy$y, locations$grid, mark)
         layers$cells <- list(
-            type = "cells", geometry = FALSE, mark = m, marks = TRUE,
+            type = "cells", geometry = FALSE, mark = m,
             extent = .xy_extent(locations$xy, m$size / 2),
             tiles = .chunk_manifest(cells$tiles)
         )
@@ -72,8 +70,7 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
     list(
         cell_ids = cells$table$cell_ID,
         source   = if (!is.null(gpolygons)) "polygons" else if (!is.null(locations)) "locations",
-        mark     = layers$cells$mark,
-        marks    = layers$cells$marks
+        mark     = layers$cells$mark
     )
 }
 

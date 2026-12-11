@@ -1,11 +1,10 @@
 # ── Cell marks (adr/0010) ────────────────────────────────────────────────────
 #
-# A mark is how the viewer draws a cell when there is no polygon to draw: a
+# A mark is how the viewer draws a cell where no polygon is drawn: a dot, or a
 # circle, square or hexagon `size` data units across, turned by `angle`
-# degrees. Zoomed out the viewer draws dots; marks take over once they are a
-# few pixels wide.
+# degrees (adr/0037).
 
-.mark_shapes <- c("circle", "square", "hex")
+.mark_shapes <- c("circle", "square", "hex", "dot")
 
 # A mark given to launch_lens() or set_mark(): a list with any of shape, size
 # and angle. `site` names the caller in errors.
@@ -18,7 +17,7 @@
     num1 <- function(v) is.numeric(v) && length(v) == 1L && is.finite(v)
     if (!is.null(mark$shape) &&
         !(is.character(mark$shape) && length(mark$shape) == 1L && mark$shape %in% .mark_shapes))
-        bad("mark shape is \"circle\", \"square\" or \"hex\"")
+        bad("mark shape is \"circle\", \"square\", \"hex\" or \"dot\"")
     if (!is.null(mark$size) && !(num1(mark$size) && mark$size > 0))
         bad("mark size is a positive number in data units")
     if (!is.null(mark$angle) && !num1(mark$angle))
@@ -27,12 +26,12 @@
 }
 
 # The mark the viewer draws, as `drawnMark()` in render/marks.ts works it out:
-# the launch mark (`cells$mark`, drawn by default when `cells$marks`) with the
-# viewer's setting (`cellMark` in its config, from set_mark()) on top. NULL
-# when cells are drawn as dots.
+# the launch mark (`cells$mark`) with the viewer's shape, size and angle
+# (`cellMark` in its config, from set_mark()) on top; NULL, for dots, without
+# a launch mark.
 .drawn_mark <- function(cells, override = NULL) {
     override <- as.list(override)
-    if (is.null(cells$mark) || !isTRUE(override$show %||% cells$marks)) return(NULL)
+    if (is.null(cells$mark)) return(NULL)
     m <- utils::modifyList(cells$mark, override[intersect(names(override), c("shape", "size", "angle"))])
     # JSON gives whole numbers back as integers
     m$size  <- as.numeric(m$size)
@@ -40,9 +39,25 @@
     m
 }
 
+# Whether cells with polygons draw them, as `polygonsOn()` in render/marks.ts:
+# the viewer's setting (set_mark(polygons =)), else preference draw_polygons
+.polygons_on <- function(override = NULL) {
+    on <- as.list(override)$polygons
+    if (is.null(on)) .lens_pref("draw_polygons") == "on" else isTRUE(on)
+}
+
+# Where `n` cells with polygons draw them, as `drawsPolygons()` works it out:
+# "always" (at most `polygons_every_zoom` cells), "zoomed in" (where a cell
+# is 2 px across or more; the mark below) or "never" (polygons off: the mark)
+.polygons_drawn <- function(override = NULL, n) {
+    if (!.polygons_on(override)) "never"
+    else if (n <= .lens_pref("polygons_every_zoom")) "always"
+    else "zoomed in"
+}
+
 # "squares 2 across at 10 degrees", for describe()
 .mark_text <- function(m) {
-    if (is.null(m)) return("dots")
+    if (is.null(m) || m$shape == "dot") return("dots")
     shape <- c(circle = "circles", square = "squares", hex = "hexagons")[[m$shape]]
     turn  <- if (m$shape != "circle" && m$angle != 0) sprintf(" at %s degrees", signif(m$angle, 3))
     sprintf("%s %s across%s", shape, signif(m$size, 4), turn %||% "")

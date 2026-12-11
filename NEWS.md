@@ -3,31 +3,21 @@
 * The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed
   objects. Its methods are looked up on the giotto object.
 
-* Cells with polygons are drawn as outlines at every zoom, without centroid dots, and a mark
-  set with `set_mark()` takes their place when zoomed out. Outlines are simplified by zoom
-  level, within one screen pixel, and drawn in full when zoomed in. The levels, and the
-  triangles of their fill, are built in background workers; a polygon tile keeps the level it
-  shows until the one wanted is built, and one tile a frame changes level, nearest the center
-  of the view first. A level stays until the zoom is a quarter of a zoom level past its range;
-  while the view zooms faster than 2 levels a second, tiles keep the level they show as long as
-  it is within 2 pixels of the outlines in full. Outline tiles load for half a view around the
-  spatial view as well, nearest its center first, and stay loaded after they leave it, up to
-  256 MB; cells whose outlines are not drawn yet are drawn as dots, or their mark. The default
-  outline width is 0.01 pixels, and outlines narrower than 0.1 pixels are not drawn, except
-  around selected cells.
+* The Spatial genes step writes its code as `Giotto::spatialAutoCor(g, param = ...)`, the
+  wrapper that adds the results to the feature metadata. The verb `analyzeData()` on a
+  giotto object returns the table only and no longer takes `return_gobject`.
 
-* With more cells than preference `polygons_every_zoom` (default 200,000), cells under 2 pixels
-  across draw as circles of the cells' size, and outline tiles load only where cells are wider.
+* Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. With more
+  cells than preference `polygons_every_zoom` (default 200,000), a cell under 2 pixels across
+  draws as its mark instead; outlines fade in as cells grow.
 
-* A performance monitor over the spatial view, shown by preference `perf_monitor`
-  (Preferences > Developer) or `viewer$perf()`: frame rate, frame and layer build times,
-  deck.gl's CPU and GPU time and buffer rebuild time per frame, cells drawn with outlines and
-  as dots, outline vertices, level and error on screen, polygon tiles in view, loaded and
-  loading, levels being built, tile cache, memory, requests and the main thread's long tasks.
-  `viewer$benchmark()`, or the monitor's run buttons, moves the view along a fixed camera path
-  and records every frame; it returns a summary and the frames, which the monitor also saves as
-  CSV. `viewer$draw_mode()`, or the monitor's menu, switches between simplified and full
-  outlines and turns the tile cache on or off, for comparing them in one session.
+* `set_mark()` takes `shape = "dot"` in place of `show = FALSE`, and `polygons = FALSE` (or
+  preference `draw_polygons`) to draw cells with polygons as their mark at every zoom; `show`
+  is gone.
+
+* A performance monitor over the spatial view (preference `perf_monitor`, `viewer$perf()`), with
+  `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
+  compare drawing methods.
 
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several
