@@ -966,7 +966,7 @@
     .scale-handle.scale-h-auto { background: var(--fg-2); }
     .scale-handle.scale-h-drag, .scale-handle:hover { background: var(--accent-fg); }
     .scale-bar-labels { position: relative; height: 13px; margin: 2px 5px 0; font-size: 10px; color: var(--fg-2); font-family: monospace; }
-    .scale-bar-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+    .scale-bar-labels span { position: absolute; white-space: nowrap; }   /* transform: syncScale() */
     .scale-style { padding: 2px 4px; background: var(--bg-2); border: 1px solid var(--bg-3); border-radius: 3px;
       color: var(--fg-0); font-size: 10px; }
     .scale-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
