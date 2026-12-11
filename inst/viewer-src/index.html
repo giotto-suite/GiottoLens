@@ -1027,8 +1027,15 @@
     .img-name { flex: 1; color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .img-color { width: 18px; height: 14px; padding: 0; border: none; background: none; cursor: pointer; flex-shrink: 0; }
     .img-tag { font-size: 9px; color: var(--fg-2); border: 1px solid var(--bg-3); border-radius: 3px; padding: 0 3px; }
-    .img-contrast { display: flex; align-items: center; gap: 6px; padding-left: 22px; font-size: 10px; color: var(--fg-2); }
-    .img-contrast span { min-width: 64px; text-align: right; font-family: monospace; }
+    /* The pixels' histogram over the contrast track, across the thumbs' travel (THUMB 16 px) */
+    .range2-hist { display: block; width: calc(100% - 16px); height: 22px; margin: 0 8px -2px; }
+    .range2-hist { overflow: visible; }
+    .range2-hist path { fill: var(--fg-2); opacity: 0.45; }
+    .range2-curve { fill: none; stroke: var(--fg-0); stroke-width: 1.25px; stroke-linejoin: round; }
+    .img-contrast { padding-left: 22px; font-size: 10px; color: var(--fg-2); }
+    .img-range { display: flex; flex-direction: column; }
+    .img-range .range2 { flex: none; }
+    .range2-labels { display: flex; justify-content: space-between; font-family: monospace; line-height: 1.2; }
     .item-off .img-contrast { opacity: 0.35; }
     .reg-pane { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; z-index: 3;
       background: var(--canvas-void); border-right: 2px solid var(--bg-3); }
@@ -1059,8 +1066,8 @@
     .reg-n { width: 18px; text-align: right; color: var(--fg-2); font-family: monospace; }
     .reg-dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid; flex-shrink: 0; }
     .reg-res { flex: 1; font-family: monospace; color: var(--fg-2); }
-    /* Every slider as the images' (.range2, below): a 3 px track and a 10 px
-       round thumb. .range2's own rules are more specific and keep its stacked
+    /* Every slider: a 3 px track and a 10 px round thumb. The images' contrast
+       pair (.range2, below) has its own, larger thumbs and keeps its stacked
        pair as it is. */
     input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
     input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--bg-3); }
@@ -1074,22 +1081,28 @@
     input[type=range]:disabled::-moz-range-thumb { background: var(--fg-4); }
     /* Two thumbs on one track: two range inputs stacked, only their thumbs
        take the pointer, so each drags its own end */
-    .range2 { position: relative; flex: 1; height: 14px; }
-    .range2-track, .range2-fill { position: absolute; top: 6px; height: 3px; border-radius: 2px; }
+    .range2 { position: relative; flex: 1; height: 24px; }
+    .range2-track, .range2-fill { position: absolute; top: 10px; height: 4px; border-radius: 2px; }
     .range2-track { left: 0; right: 0; background: var(--bg-3); }
     .range2 input[type=range] {
-      position: absolute; left: 0; top: 0; width: 100%; height: 14px; margin: 0;
+      position: absolute; left: 0; top: 0; width: 100%; height: 24px; margin: 0;
       background: none; pointer-events: none; -webkit-appearance: none; appearance: none;
     }
-    .range2 input[type=range]::-webkit-slider-runnable-track { background: none; height: 14px; }
+    .range2 input[type=range]::-webkit-slider-runnable-track { background: none; height: 24px; }
     .range2 input[type=range]::-moz-range-track { background: none; }
+    /* 16 px thumbs (THUMB in panels/images.ts) with a ring, easy to grab */
     .range2 input[type=range]::-webkit-slider-thumb {
-      -webkit-appearance: none; pointer-events: auto; cursor: pointer;
-      width: 10px; height: 10px; margin-top: 2px; border-radius: 50%; background: var(--fg-1); border: none;
+      -webkit-appearance: none; pointer-events: auto; cursor: grab; box-sizing: border-box;
+      width: 16px; height: 16px; margin-top: 4px; border-radius: 50%; background: var(--fg-1);
+      border: 2px solid var(--bg-1); box-shadow: 0 0 0 1px var(--fg-3);
     }
     .range2 input[type=range]::-moz-range-thumb {
-      pointer-events: auto; cursor: pointer; width: 10px; height: 10px; border-radius: 50%; background: var(--fg-1); border: none;
+      pointer-events: auto; cursor: grab; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%;
+      background: var(--fg-1); border: 2px solid var(--bg-1); box-shadow: 0 0 0 1px var(--fg-3);
     }
+    .range2 input[type=range]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--fg-2); }
+    .range2 input[type=range]:hover::-moz-range-thumb { box-shadow: 0 0 0 2px var(--fg-2); }
+    .range2 input[type=range]:active::-webkit-slider-thumb { cursor: grabbing; }
     .range2 input[type=range]:focus-visible::-webkit-slider-thumb { outline: 1px solid var(--fg-2); }
     .alpha-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 11px; color: var(--fg-3); }
     .alpha-row label { width: 72px; flex-shrink: 0; }
