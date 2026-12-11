@@ -1,5 +1,11 @@
 # GiottoLens (development version)
 
+* The spatial view has zoom out and zoom in buttons (- and +, side by side) in its bottom
+  right corner, and the - and + keys do the same: each step halves or doubles the scale
+  about the centre of the view, within the view's zoom limits. From R,
+  `viewer$set_view(zoom =)`. The screenshot button beside them now has a box of its own
+  and is no longer faded.
+
 * The Interaction-changed genes analysis, workflow step and template are removed.
 
 * The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed

@@ -78,8 +78,8 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               live.ts (panel brush drags: bucket index, live counts, adr/0013)
   render/     render.js, schedule.js (requestRender), colors.ts, marks.ts (cell dots and marks),
               landmarks.ts (registration pairs)
-  spatial/    view.ts (the spatial view panel: its DOM, Deck and camera), current.ts
-              (spatialView(): the open view, or null)
+  spatial/    view.ts (the spatial view panel: its DOM, Deck and camera, the zoom buttons), current.ts
+              (spatialView(): the open view, or null), zoom.ts (a zoom step within the view's limits)
   ui/         input.js (a view's tools), annotations.js (names, sync to R), rename.ts (a name edited
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
