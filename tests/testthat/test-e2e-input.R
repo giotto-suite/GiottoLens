@@ -1,4 +1,4 @@
-# Browser: pan and zoom input (Space, middle button, releases outside the page, zoom to an annotation and set_view after a hand zoom)
+# Browser: pan and zoom input (Space, middle button, releases outside the page, zoom to an annotation and set_view after a hand zoom), and the toolbar's leftovers (open groups, the brush outline)
 
 test_that("holding Space pans with any tool, and the tool comes back on release", {
     fx <- lens_fixture()
@@ -175,5 +175,60 @@ test_that("zoom to an annotation and set_view both work after the view was zoome
     b <- v$view_bounds()
     expect_true(b[["xmin"]] <= 0 && b[["xmax"]] >= 50 && b[["ymin"]] <= -50 && b[["ymax"]] >= 0)
     expect_equal(min(b[["xmax"]] - b[["xmin"]], b[["ymax"]] - b[["ymin"]]), 50 * 2^0.2, tolerance = 0.01)
+    expect_no_browser_errors(br)
+})
+
+test_that("a tool group closes when a tool is picked or the tool changes, and the brush outline leaves with the pointer", {
+    fx <- lens_fixture()
+    v  <- launch_lens(fx$gpoints, fx$gpolygons, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE)
+    expect_true(browser_wait(br, "/ready|loaded/.test(document.getElementById('status').textContent)"))
+    open_group <- function(g) br$js(sprintf(
+        "document.querySelector('.tool-group[data-group=\"%s\"] .tool-group-btn').click()", g))
+    is_open <- function(g) br$js(sprintf(
+        "document.querySelector('.tool-group[data-group=\"%s\"]').classList.contains('open')", g))
+
+    # Picking a tool from a group closes it, and so does clear measurements
+    open_group("measure")
+    expect_true(is_open("measure"))
+    set_tool(br, "ruler")
+    expect_false(is_open("measure"))
+    open_group("measure")
+    br$js("document.querySelector('[data-el=clearMeasure]').click()")
+    expect_false(is_open("measure"))
+    # Picking the tool already in use closes it too (no mode change)
+    open_group("measure")
+    set_tool(br, "ruler")
+    expect_false(is_open("measure"))
+    # A group left open closes when the tool changes another way: pan, or R
+    open_group("select")
+    set_tool(br, "pan")
+    expect_false(is_open("select"))
+    open_group("select")
+    br$js("window.__giottolens.actions.setMode('lasso')")
+    expect_false(is_open("select"))
+
+    # The brush outline follows the pointer over the view and goes when it leaves
+    set_tool(br, "brush")
+    c0 <- unlist(canvas_rect(br, centre = TRUE))
+    right <- br$js("window.__giottolens.spatial.canvas.getBoundingClientRect().right")
+    move <- function(x, y, buttons = 0L) br$session$Input$dispatchMouseEvent(type = "mouseMoved",
+        x = x, y = y, button = if (buttons) "left" else "none", buttons = buttons)
+    brush_pos <- function() br$js("window.__giottolens.state.brushPos != null")
+    move(c0[[1]], c0[[2]])
+    expect_true(browser_wait(br, "window.__giottolens.state.brushPos != null"))
+    move(right + 30, c0[[2]])
+    expect_true(browser_wait(br, "window.__giottolens.state.brushPos == null"))
+    # A stroke dragged out keeps it until the release
+    move(c0[[1]], c0[[2]])
+    br$session$Input$dispatchMouseEvent(type = "mousePressed", x = c0[[1]], y = c0[[2]],
+        button = "left", buttons = 1L, clickCount = 1L)
+    move(right + 30, c0[[2]], 1L)
+    expect_true(brush_pos())
+    br$session$Input$dispatchMouseEvent(type = "mouseReleased", x = right + 30, y = c0[[2]],
+        button = "left", buttons = 0L, clickCount = 1L)
+    expect_true(browser_wait(br, "window.__giottolens.state.brushPos == null"))
     expect_no_browser_errors(br)
 })
