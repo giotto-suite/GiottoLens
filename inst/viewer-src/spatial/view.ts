@@ -21,6 +21,7 @@ import { attachRegistration, onMainView } from '../ui/registration.ts';
 import { spatialView, setSpatialView, type SpatialView } from './current.ts';
 import type { PanelCtx, PanelHandle } from '../panels/dock.ts';
 import { noteDeckMetrics } from '../perf/hooks.ts';
+import { zoomedBy } from './zoom.ts';
 
 const TEMPLATE = `
   <canvas class="deck-canvas"></canvas>
@@ -58,7 +59,13 @@ const TEMPLATE = `
     </div>
   </div>
   <div class="scalebar"><div class="scalebar-bar" data-el="scalebarBar"></div><span class="scalebar-label" data-el="scalebarLabel"></span></div>
-  <button class="tool-btn screenshot" data-el="screenshot" title="save screenshot"><i data-lucide="camera"></i></button>
+  <div class="zoom-ctl">
+    <button class="tool-btn" data-el="zoomOut" title="zoom out (−; viewer$set_view(zoom =))" aria-label="zoom out"><i data-lucide="minus"></i></button>
+    <button class="tool-btn" data-el="zoomIn" title="zoom in (+; viewer$set_view(zoom =))" aria-label="zoom in"><i data-lucide="plus"></i></button>
+  </div>
+  <div class="shot-ctl">
+    <button class="tool-btn screenshot" data-el="screenshot" title="save screenshot" aria-label="save screenshot"><i data-lucide="camera"></i></button>
+  </div>
   <div class="ruler-label" data-el="ruler"></div>
   <div class="cell-tooltip" data-el="tooltip"></div>
   <div class="tx-lasso-panel" data-el="txPanel">
@@ -92,6 +99,39 @@ function moveView(view: SpatialView, viewState: any): void {
 export function driveView(viewState: any): void {
   const view = spatialView();
   if (view) moveView(view, viewState);
+}
+
+// The zoom buttons and keys: one doubling a step, eased over ZOOM_MS unless
+// the system asks for reduced motion. A step while one runs starts from the
+// step's end, so quick clicks add up.
+const ZOOM_MS = 180;
+let zoomAnim: { to: number; frame: number } | null = null;
+function zoomStep(view: SpatialView, steps: number): void {
+  if (!view.viewState) return;
+  const fromZoom = view.viewState.zoom;
+  if (zoomAnim) cancelAnimationFrame(zoomAnim.frame);
+  // The limits are the fitted view's: after a wheel zoom deck.gl's controller
+  // hands back a view state with maxZoomX/maxZoomY in place of maxZoom
+  const lim = view.initialViewState ?? {};
+  const to = zoomedBy({ zoom: zoomAnim?.to ?? fromZoom, minZoom: view.viewState.minZoom ?? lim.minZoom,
+    maxZoom: view.viewState.maxZoom ?? lim.maxZoom }, steps).zoom;
+  if (to === fromZoom) { zoomAnim = null; return; }
+  // deck.gl draws at zoomX/zoomY when the view state has them, as the
+  // controller's does after a wheel zoom or a drag: set all three
+  const at = (zoom: number) => moveView(view, { ...view.viewState, zoom, zoomX: zoom, zoomY: zoom });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    zoomAnim = null;
+    at(to);
+    return;
+  }
+  const t0 = performance.now();
+  const tick = (now: number) => {
+    const t = Math.min(1, (now - t0) / ZOOM_MS);
+    const ease = 1 - (1 - t) ** 3;
+    at(fromZoom + (to - fromZoom) * ease);
+    if (t < 1 && zoomAnim) zoomAnim.frame = requestAnimationFrame(tick); else zoomAnim = null;
+  };
+  zoomAnim = { to, frame: requestAnimationFrame(tick) };
 }
 
 /** The view fitted to the manifest extent at the pane's size */
@@ -139,6 +179,16 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
   dragPan(canvas, () => view.viewState, (vs: any) => moveView(view, vs), { signal: off.signal });
 
   el.fit.addEventListener('click', () => { if (view.viewState) setViewState({ ...fitted() }); });
+  el.zoomIn.addEventListener('click', () => zoomStep(view, 1), { signal: off.signal });
+  el.zoomOut.addEventListener('click', () => zoomStep(view, -1), { signal: off.signal });
+  // + and - (= and _ on the same keys) zoom too, but not while typing, and not
+  // with Cmd/Ctrl: that is the browser's own zoom
+  document.addEventListener('keydown', e => {
+    const t = e.target as HTMLElement | null;
+    if (e.metaKey || e.ctrlKey || e.altKey || t?.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (e.key === '+' || e.key === '=') zoomStep(view, 1);
+    else if (e.key === '-' || e.key === '_') zoomStep(view, -1);
+  }, { signal: off.signal });
   el.screenshot.addEventListener('click', () => {
     view.deck.redraw('screenshot');
     const a = document.createElement('a');
@@ -169,6 +219,7 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
       // A camera not saved yet goes with its view: a restore removes the view
       // the page started with, and its fitted camera would land on the restored one
       clearTimeout(viewTimer);
+      if (zoomAnim) { cancelAnimationFrame(zoomAnim.frame); zoomAnim = null; }
       off.abort();
       ro.disconnect();
       detachReg();

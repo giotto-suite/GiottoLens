@@ -177,3 +177,58 @@ test_that("zoom to an annotation and set_view both work after the view was zoome
     expect_equal(min(b[["xmax"]] - b[["xmin"]], b[["ymax"]] - b[["ymin"]]), 50 * 2^0.2, tolerance = 0.01)
     expect_no_browser_errors(br)
 })
+
+test_that("the + and - buttons and keys zoom by doublings, within the view's limits", {
+    fx <- lens_fixture()
+    v  <- launch_lens(fx$gpoints, fx$gpolygons, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    br <- lens_browser(v$url, width = 900, height = 700)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected()))
+    expect_true(browser_wait(br, "!!document.querySelector('.zoom-ctl [data-el=zoomIn]')"))
+    # The zoom deck.gl draws at, not only the view state's: after a wheel zoom or a
+    # drag deck.gl draws at zoomX/zoomY, and the scale bar must follow the picture
+    drawn <- "window.__giottolens.spatial.deck.getViewports()[0].zoomX"
+    zoom <- function() br$js(drawn)
+    at <- function(z) browser_wait(br, sprintf(
+        "Math.abs(%s - %f) < 1e-6 && Math.abs(window.__giottolens.spatial.viewState.zoom - %f) < 1e-6",
+        drawn, z, z), 5)
+    key <- function(k, code) for (type in c("keyDown", "keyUp"))
+        br$session$Input$dispatchKeyEvent(type = type, key = k, code = code, text = if (type == "keyDown") k else "")
+    click <- function(el) br$js(sprintf("document.querySelector('[data-el=%s]').click()", el))
+    r <- canvas_rect(br, centre = TRUE)
+    wheel <- function(dy) {
+        z <- zoom()
+        br$session$Input$dispatchMouseEvent(type = "mouseWheel", x = r[[1]], y = r[[2]], deltaX = 0, deltaY = dy)
+        browser_wait(br, sprintf("Math.abs(%s - %f) > 0.1", drawn, z), 5)
+    }
+    z0 <- zoom()
+    target <- br$js("window.__giottolens.spatial.viewState.target.slice(0, 2)")
+
+    # Two quick clicks add up; the centre stays
+    br$js("document.querySelector('[data-el=zoomIn]').click(); document.querySelector('[data-el=zoomIn]').click()")
+    expect_true(at(z0 + 2))
+    expect_equal(br$js("window.__giottolens.spatial.viewState.target.slice(0, 2)"), target)
+    # The - key, and not while typing in a field
+    key("-", "Minus")
+    expect_true(at(z0 + 1))
+    br$js("(() => { const i = document.createElement('input'); i.id = 'zoom-test-input'; document.body.append(i); i.focus(); })()")
+    key("-", "Minus")
+    pump_for(0.5)
+    expect_equal(zoom(), z0 + 1)
+    br$js("document.getElementById('zoom-test-input').remove()")
+
+    # After a wheel zoom (a view state with zoomX/zoomY): each + and - moves the
+    # picture, not only the scale bar
+    expect_true(wheel(-300))
+    zw <- zoom()
+    for (k in 1:3) { click("zoomIn"); expect_true(at(zw + k)) }
+    click("zoomOut"); expect_true(at(zw + 2))
+
+    # Out stops at the fitted view's minZoom (2 below it), also after a wheel zoom,
+    # whose view state has no minZoom
+    expect_true(wheel(600))
+    for (i in 1:12) { click("zoomOut"); pump_for(0.25) }
+    expect_true(at(z0 - 2))
+    expect_no_browser_errors(br)
+})

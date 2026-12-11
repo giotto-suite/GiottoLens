@@ -1427,12 +1427,19 @@
       color: var(--fg-1); font-size: 11px; font-family: monospace;
       margin-top: 3px; text-shadow: 1px 1px 2px var(--canvas-shade);
     }
-    .spatial-pane .screenshot {
-      position: absolute; bottom: 20px; right: 12px;
-      pointer-events: all; z-index: 5;
-      opacity: 0.25; transition: opacity 0.2s;
+    /* The bottom right corner (spatial/view.ts): the zoom buttons in the corner,
+       the camera in a box of its own to their left, both on the toolbar's line */
+    .spatial-pane :is(.zoom-ctl, .shot-ctl) {
+      position: absolute; bottom: 20px; z-index: 10;
+      display: flex; gap: 2px; padding: 3px;
+      background: color-mix(in srgb, var(--bg-1) 88%, transparent); border: 1px solid var(--bg-3); border-radius: 6px;
+      pointer-events: all; user-select: none;
     }
-    .spatial-pane .screenshot:hover { opacity: 1; }
+    .spatial-pane .zoom-ctl { right: 12px; }
+    .spatial-pane .shot-ctl { right: 88px; }   /* the zoom box's 68 px, then 8 px apart */
+    .spatial-pane :is(.zoom-ctl, .shot-ctl) .tool-btn { width: 28px; height: 28px; padding: 0; }
+    .spatial-pane :is(.zoom-ctl, .shot-ctl) .tool-btn svg { width: 16px; height: 16px; }
+    .spatial-pane :is(.zoom-ctl, .shot-ctl) .tool-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
     /* No object loaded (launch_lens() without one): the start page in place
        of the panels */
