@@ -341,8 +341,8 @@
 # ── Spatial patterns ───────────────────────────────────────────────────────
 
 # Genes whose expression is spatially autocorrelated over a spatial network:
-# Moran's I, Geary's C or binSpect, by Giotto's spatAutoCorParam (on disk none:
-# Giotto has no method for disk-backed expression yet). Their scores go into
+# Moran's I, Geary's C or binSpect, by Giotto's spatAutoCorParam, whose
+# methods are looked up on the giotto object. Their scores go into
 # the feature metadata (`<method>.z`, `.p`, `.padj`), where Co-expression
 # modules picks its genes.
 .steplib_spatial_genes <- function() .step("spatial_genes", "Spatial genes", kind = "analyze",
@@ -363,7 +363,8 @@
                 list(show_if = list(null = "covariate")))),
             .advanced(utils::modifyList(.num("n_groups", "covariate groups", 10, c(2, 50),
                 min = 2, integer = TRUE), list(show_if = list(null = "covariate")))))
-        .methods(verb = c("analyzeData", "GiottoClass"), ctor = "spatAutoCorParam", list(
+        .methods(verb = c("analyzeData", "GiottoClass"), on = "giotto",
+            ctor = "spatAutoCorParam", list(
             .method("moran", "Moran's I", "moranParam", ctor = "spatAutoCorParam",
                 spec = autocor, fields = covariate),
             .method("geary", "Geary's C", "gearyParam", ctor = "spatAutoCorParam",

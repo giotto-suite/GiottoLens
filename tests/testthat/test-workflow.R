@@ -1717,3 +1717,10 @@ test_that("co-expression modules of the spatial genes, and interaction-changed g
         expect_match(d$message[d$id == "icf"], "gene x cell type pairs tested")
     } else expect_match(d$message[d$id == "icf"], "needs the edgeicg package")
 })
+
+test_that("Spatial genes offers its methods on disk-backed expression", {
+    skip_if_not_installed("Giotto")
+    m <- .steplib_spatial_genes()$methods
+    ok <- .cw_dispatch(.method_checks(m), "parquetExprStore", disk = TRUE)
+    expect_identical(.methods_offered(m, ok), c("moran", "geary", "binspect"))
+})

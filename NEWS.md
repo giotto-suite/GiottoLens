@@ -1,5 +1,8 @@
 # GiottoLens (development version)
 
+* The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed
+  objects. Its methods are looked up on the giotto object.
+
 * A project takes several datasets: "Add dataset…" is on every project's page, and each import
   saves a snapshot of its own, by default `imported`, then `imported_2`, `imported_3`... An import
   opens the project it goes into (`gDirSource()`) and makes one (`sourceCreate()`) only for a new
