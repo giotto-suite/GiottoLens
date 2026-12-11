@@ -27,6 +27,16 @@ and hands it to its first parent; another parent gets a lane of its own. Lanes n
 sideways. A project whose snapshots name no parents (saved before GiottoDisk recorded them)
 is drawn as the list it was.
 
+**One tree per lineage.** A lineage is the snapshots of one object, which share its uid
+(`object` in the sidecar, `GiottoClass::objUID()`); a reader, a join or a multi makes a new
+object with a new uid. Lineages are listed one after another, the one changed last first, each
+under a header that folds it, so a line never runs past another object's rows: in date order
+across the project, an object left alone for a month would keep a lane open beside everything
+since. A project with more than three opens with all but the lineage changed last and the one
+shown folded. A parent in another lineage (a join's other objects) is a link under the row,
+"from <name>", that unfolds its lineage and shows that row. Snapshots saved before the uid
+was recorded form one lineage of their own, listed last. With one lineage there is no header.
+
 **Lines go on through snapshots not shown.** A deleted snapshot keeps its sidecar, so R
 walks through it to the live snapshots it was made from (`.live_parents()`); the page does
 the same through the automatic snapshots it hides (`shownTree()`). Deleted snapshots are not
@@ -49,7 +59,8 @@ the R equivalents.
 
 ## Consequences
 
-- Lines cross no other row's text: the graph cell is as wide as the widest row's lanes.
+- Lines cross no other row's text: the graph cell is as wide as the widest lineage's lanes.
+- A join's parents are links, not lines: what it was made from is one click away, not drawn.
 - A deleted snapshot's line joins its children to its parents with nothing to mark the gap.
 - A prune can remove work of another session that has not saved yet; the page warns only
   from the time of the newest artifact. A bulk cleanup of automatic snapshots waits for the
@@ -61,6 +72,10 @@ the R equivalents.
 
 - **A separate request for sizes, after the list:** not needed at 45 ms on the largest
   project here.
+- **One tree over the whole project, in date order:** long empty lanes for objects not
+  touched in a while, and a graph as wide as the objects in progress at once.
+- **A filter to one lineage:** hides that other objects exist and what a join came from;
+  folding gives the same view and keeps both.
 - **Deleted snapshots drawn as hollow nodes:** they cannot be opened, and a project with many
   replaced saves would list mostly them.
 - **Prune refused while any viewer of the project runs:** the page cannot tell a viewer on
@@ -71,4 +86,5 @@ the R equivalents.
 
 adr/0018, adr/0019, adr/0033, adr/0038; `.project_snapshots()`, `.live_parents()`,
 `.project_disk()` in `R/projects.R`; the `delete_snapshot` and `prune` asks in `R/viewer.R`;
-`inst/viewer-src/ui/tree.ts`; `snapshotRow()`, `diskBar()` in `inst/viewer-src/ui/start.ts`.
+`layoutTree()`, `lineages()` in `inst/viewer-src/ui/tree.ts`; `snapshotRow()`,
+`lineageHead()`, `diskBar()` in `inst/viewer-src/ui/start.ts`.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { agoText, bytesText, layoutTree, shownTree, type TreeNode } from '../../ui/tree.ts';
+import { agoText, bytesText, layoutTree, lineages, otherParents, shownTree, type TreeNode } from '../../ui/tree.ts';
 
 const n = (tag: string, ...parents: string[]): TreeNode => ({ tag, parents });
 // Each row as "lane: segments", a segment "x1y1-x2y2" with t/m/b for top, mid, bottom
@@ -80,5 +80,34 @@ describe('tree text', () => {
     expect(agoText('2026-12-11T11:00:00Z', now)).toBe('60 minutes ago');
     expect(agoText('2026-12-11T06:00:00Z', now)).toBe('6 hours ago');
     expect(agoText('2026-12-08T12:00:00Z', now)).toBe('3 days ago');
+  });
+});
+
+describe('lineages', () => {
+  const s = (tag: string, object: string | null, created: string, ...parents: string[]) =>
+    ({ tag, name: tag, object, created, parents });
+  // newest first, as R sends them
+  const snaps = [
+    s('niches', 'J', '2026-12-11T16:00:00Z', 'joined'),
+    s('joined', 'J', '2026-12-11T15:00:00Z', 'annotated', 'b_qc'),
+    s('b_qc', 'B', '2026-12-11T14:00:00Z', 'b'),
+    s('annotated', 'A', '2026-12-11T13:00:00Z', 'a'),
+    s('legacy', null, '2026-12-11T12:30:00Z'),
+    s('b', 'B', '2026-12-11T12:00:00Z'),
+    s('a', 'A', '2026-12-11T11:00:00Z'),
+  ];
+
+  it('groups by object, changed last first, those without a uid last', () => {
+    const g = lineages(snaps);
+    expect(g.map(l => l.key)).toEqual(['J', 'B', 'A', '']);
+    expect(g.map(l => l.name)).toEqual(['joined', 'b', 'a', 'legacy']);
+    expect(g[1].rows.map(r => r.tag)).toEqual(['b_qc', 'b']);
+    expect(g[0].last).toBe('2026-12-11T16:00:00Z');
+  });
+
+  it('links a join to its parents in other lineages, not its own', () => {
+    const g = lineages(snaps);
+    expect(otherParents(snaps[1], g[0].rows)).toEqual(['annotated', 'b_qc']);
+    expect(otherParents(snaps[0], g[0].rows)).toEqual([]);
   });
 });

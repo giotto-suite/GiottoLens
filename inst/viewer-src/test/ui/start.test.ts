@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deleteSnapshotText, deleteText, firstTab, isAuto, listed, listedSaves, mayClose, pruneText, when,
+import { deleteSnapshotText, deleteText, firstFolded, firstTab, isAuto, listed, listedSaves, mayClose, pruneText, when,
   type Save, type Snapshot } from '../../ui/start.ts';
 
 const snap = (name: string, creator: string | null, keep: boolean | null): Snapshot => ({
@@ -87,5 +87,18 @@ describe('start page snapshot tree', () => {
     expect(pruneText(disk('2026-12-11T11:50:00Z'), now)).toMatch(/3 artifacts .*1\.2 MB.*10 minutes ago/);
     expect(pruneText(disk('2026-12-01T00:00:00Z'), now)).not.toMatch(/ago/);
     expect(pruneText(disk(null), now)).not.toMatch(/ago/);
+  });
+});
+
+describe('start page lineages', () => {
+  const group = (key: string, ...tags: string[]) =>
+    ({ key, name: key, last: null, rows: tags.map(t => ({ ...snap(t, 'user', true), tag: t })) });
+
+  it('opens every lineage when there are a few, else the last changed and the one shown', () => {
+    const three = [group('a', 'a1'), group('b', 'b1'), group('c', 'c1')];
+    expect([...firstFolded(three, null)]).toEqual([]);
+    const five = [...three, group('d', 'd1'), group('e', 'e1')];
+    expect([...firstFolded(five, null)]).toEqual(['b', 'c', 'd', 'e']);
+    expect([...firstFolded(five, 'd1')]).toEqual(['b', 'c', 'e']);
   });
 });

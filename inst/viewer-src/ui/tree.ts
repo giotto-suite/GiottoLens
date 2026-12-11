@@ -91,6 +91,36 @@ export function shownTree<T extends TreeNode>(all: T[], shown: (s: T) => boolean
   return all.filter(shown).map(s => ({ ...s, parents: through(s) }));
 }
 
+// A lineage: the snapshots of one object (adr/0039), which share its uid.
+// `key`: the uid, '' for snapshots saved before it was recorded; `name`: its
+// first snapshot's; `last`: when it last changed. Rows newest first.
+export interface Lineage<T> { key: string; name: string; last: string | null; rows: T[] }
+
+interface LineageNode extends TreeNode { name: string; created: string | null; object?: string | null }
+
+// `snaps` (newest first) by lineage, the one changed last first, and those
+// with no uid last. Each keeps its rows' order.
+export function lineages<T extends LineageNode>(snaps: T[]): Lineage<T>[] {
+  const by = new Map<string, T[]>();
+  for (const s of snaps) {
+    const k = s.object ?? '';
+    if (!by.has(k)) by.set(k, []);
+    by.get(k)!.push(s);
+  }
+  const out = [...by].map(([key, rows]) => ({
+    key, rows, name: rows[rows.length - 1].name, last: rows[0].created,
+  }));
+  return out.sort((a, b) => (a.key === '' ? 1 : 0) - (b.key === '' ? 1 : 0) ||
+    (b.last ?? '').localeCompare(a.last ?? ''));
+}
+
+// The parents of `s` outside its lineage (a join's other objects): drawn as
+// links to their rows, not lines across other lineages
+export function otherParents<T extends TreeNode>(s: T, rows: T[]): string[] {
+  const own = new Set(rows.map(r => r.tag));
+  return s.parents.filter(p => !own.has(p));
+}
+
 export function bytesText(n: number | null | undefined): string {
   if (n == null || !isFinite(n)) return '';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];

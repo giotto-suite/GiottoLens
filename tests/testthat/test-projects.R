@@ -253,6 +253,9 @@ test_that("the tree's parents go on through deleted snapshots; sizes and disk us
     expect_identical(by$c$parents, list(tag("fixture")))
     expect_identical(by$d$parents, list(tag("fixture")))
     expect_identical(by$fixture$parents, list())
+    # One object saved four times: one lineage
+    expect_length(unique(vapply(s, `[[`, "", "object")), 1L)
+    expect_identical(by$c$object, GiottoClass::objUID(g3))
     expect_true(all(vapply(s, function(x) x$bytes >= x$own_bytes && x$own_bytes > 0, TRUE)))
 
     d <- .project_disk(src)

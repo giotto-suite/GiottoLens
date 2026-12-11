@@ -1,7 +1,7 @@
 # GiottoLens (development version)
 
 * The start page draws a project's objects as a tree, each joined to the objects it was made
-  from, with the disk space each uses. Objects can be deleted from it, except the one shown,
+  from, one foldable tree per object, with the disk space each uses. Objects can be deleted from it, except the one shown,
   and the project pruned of what no object holds. See adr/0039.
 
 * The Interaction-changed genes analysis, workflow step and template are removed.

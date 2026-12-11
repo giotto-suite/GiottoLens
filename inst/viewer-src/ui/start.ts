@@ -9,7 +9,8 @@
 import { askR, onConnect } from '../core/comms.js';
 import { showImport } from './import.ts';
 import { showCreate } from './create.ts';
-import { layoutTree, shownTree, bytesText, agoText, type TreeRow } from './tree.ts';
+import { layoutTree, lineages, otherParents, shownTree, bytesText, agoText, type Lineage,
+  type TreeRow } from './tree.ts';
 
 export interface Snapshot {
   name: string;
@@ -20,6 +21,7 @@ export interface Snapshot {
   description: string | null;
   spat_units: string[];
   feat_types: string[];
+  object?: string | null;       // the uid of the object saved: its lineage
   parents: string[];            // tags of the live snapshots it was made from
   bytes: number | null;         // what it reaches
   own_bytes: number | null;     // what deleting it and pruning would free
@@ -194,10 +196,14 @@ export function deleteSnapshotText(s: Snapshot, on: Save[]): string {
     ` using it${frees}. Objects made from it stay.${saves}`;
 }
 
+// `from`: parents in other lineages (a join's other objects), as links to
+// their rows
 function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: string | null,
-  graph: { row: TreeRow; width: number } | null, saves: Save[], done: () => void): HTMLElement {
+  graph: { row: TreeRow; width: number } | null, saves: Save[], done: () => void,
+  from: { name: string; go: () => void }[] = []): HTMLElement {
   const shown = s.tag === current;
   const row = el('div', 'start-row' + (shown ? ' current' : '') + (graph ? ' tree' : ''));
+  row.dataset.tag = s.tag;
   if (graph) row.append(graphCell(graph.row, graph.width, shown, isAuto(s)));
   const main = el('div', 'start-main');
   const title = el('div', 'start-name', s.name);
@@ -213,6 +219,14 @@ function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: stri
     main.append(sub);
   }
   if (s.description) main.append(el('div', 'start-desc', s.description));
+  if (from.length) {
+    const links = el('div', 'start-from', 'from ');
+    from.forEach((f, i) => {
+      if (i) links.append(', ');
+      links.append(button(`${f.name} \u2197`, f.go, 'start-link'));
+    });
+    main.append(links);
+  }
   row.append(main);
 
   const unit = picker(s.spat_units, 'spatial unit');
@@ -320,6 +334,33 @@ function saveRow(root: HTMLElement, path: string, s: Save, done: () => void,
   act.append(button(left ? 'Discard' : 'Delete', () => remove(row, path, [s], done), 'start-btn danger'));
   row.append(act);
   return row;
+}
+
+// A lineage's header, when the project has more than one: its name, size and
+// last change; a click folds it
+function lineageHead(g: Lineage<Snapshot>, folded: boolean, current: string | null,
+  toggle: () => void): HTMLElement {
+  const head = el('button', 'start-lineage' + (folded ? ' folded' : ''));
+  head.type = 'button';
+  head.setAttribute('aria-expanded', String(!folded));
+  head.append(el('span', 'start-caret', folded ? '\u25b8' : '\u25be'),
+    el('span', 'start-name', g.key ? g.name : 'Objects saved without a lineage'));
+  if (g.rows.some(r => r.tag === current)) head.append(el('span', 'start-badge', 'shown'));
+  const n = g.rows.length;
+  head.append(el('span', 'start-sub', ` ${n} object${n === 1 ? '' : 's'}` +
+    (g.last ? ` \u00b7 changed ${when(g.last)}` : '')));
+  head.addEventListener('click', toggle);
+  return head;
+}
+
+// The lineages folded on the Objects tab, for the project `path` they were
+// folded in. With more than LINEAGES_OPEN, a project opens with all but the
+// lineage changed last and the one shown folded.
+const LINEAGES_OPEN = 3;
+let folded: { path: string; keys: Set<string> } | null = null;
+export function firstFolded(groups: Lineage<Snapshot>[], current: string | null): Set<string> {
+  if (groups.length <= LINEAGES_OPEN) return new Set();
+  return new Set(groups.slice(1).filter(g => !g.rows.some(r => r.tag === current)).map(g => g.key));
 }
 
 let showAuto = false;
@@ -433,12 +474,39 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     if (tab === 'objects') {
       const list = el('div', 'start-list');
       const rows = shownTree(res.snapshots, s => objects().includes(s));
-      const tree = layoutTree(rows);
+      // A tree per lineage, so a line never runs past another object's rows;
+      // the graph cells as wide as the widest, so names line up
+      const groups = lineages(rows);
+      const trees = groups.map(g => layoutTree(g.rows));
+      const width = Math.max(1, ...trees.map(t => t.width));
       // A tree with no lines (snapshots saved before parents were recorded)
       // is a list
-      const lined = tree.rows.some(r => r.segs.length);
-      list.replaceChildren(...rows.map((s, i) => snapshotRow(root, res.path, s, res.current,
-        lined ? { row: tree.rows[i], width: tree.width } : null, all, again)));
+      const lined = trees.some(t => t.rows.some(r => r.segs.length));
+      const headed = groups.length > 1;
+      if (folded?.path !== res.path) folded = { path: res.path, keys: firstFolded(groups, res.current) };
+      const keys = folded.keys;
+      const names = new Map(rows.map(s => [s.tag, s.name]));
+      const lineageOf = new Map(groups.flatMap(g => g.rows.map(r => [r.tag, g.key] as const)));
+      // To a row in another lineage: unfolds it, then shows the row
+      const jump = (tag: string) => {
+        keys.delete(lineageOf.get(tag) ?? '');
+        drawTab();
+        const r = pane.querySelector(`.start-row[data-tag="${CSS.escape(tag)}"]`);
+        r?.scrollIntoView?.({ block: 'center' });
+        r?.classList.add('flash');
+        setTimeout(() => r?.classList.remove('flash'), 1500);
+      };
+      groups.forEach((g, i) => {
+        if (headed) list.append(lineageHead(g, keys.has(g.key), res.current, () => {
+          if (!keys.delete(g.key)) keys.add(g.key);
+          drawTab();
+        }));
+        if (headed && keys.has(g.key)) return;
+        g.rows.forEach((s, j) => list.append(snapshotRow(root, res.path, s, res.current,
+          lined ? { row: trees[i].rows[j], width } : null, all, again,
+          otherParents(s, g.rows).filter(p => names.has(p))
+            .map(p => ({ name: names.get(p)!, go: () => jump(p) })))));
+      });
       if (!rows.length) list.append(el('div', 'start-sub', res.snapshots.length
         ? 'Only automatic objects: show them below.' : 'No objects in this project.'));
       pane.replaceChildren(list);

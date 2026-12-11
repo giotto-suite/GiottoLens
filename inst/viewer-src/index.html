@@ -1531,6 +1531,18 @@
     .start-graph .lane-2 { stroke: var(--lane-2); fill: var(--lane-2); }
     .start-graph .lane-3 { stroke: var(--lane-3); fill: var(--lane-3); }
     .start-graph .lane-4 { stroke: var(--lane-4); fill: var(--lane-4); }
+    /* A lineage's header (ui/start.ts lineageHead()): a row of its own, folds the rows under it */
+    .start-lineage { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 6px 10px;
+      border: none; border-top: 1px solid var(--bg-2); background: var(--bg-1); color: inherit;
+      font: inherit; text-align: left; cursor: pointer; }
+    .start-lineage:first-child { border-top: none; border-radius: 6px 6px 0 0; }
+    .start-lineage:hover { background: var(--hover-tint); }
+    .start-lineage .start-name { font-weight: 600; }
+    .start-caret { width: 10px; color: var(--fg-3); }
+    .start-from { font-size: 11px; color: var(--fg-3); }
+    .start-from .start-link { font-size: 11px; padding: 0; }
+    .start-row.flash { animation: start-flash 1.5s ease-out; }
+    @keyframes start-flash { from { background: var(--accent-bg); } }
     .start-disk { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .start-pane > .start-confirm, .start-disk + .start-confirm { margin: 0; }
     .start-bulk { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

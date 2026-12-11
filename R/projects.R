@@ -17,6 +17,8 @@
 # The live snapshots of `src`, newest first, as the start page lists them
 # and draws their tree (adr/0039), with the spatial units and feature types
 # each one's manifest.json records (none for a snapshot saved without one).
+# `object`: the uid of the object it saved, which every state of that object
+# shares (its lineage); null for a snapshot saved before it was recorded.
 # `parents`: the live snapshots each was made from (.live_parents()).
 # `bytes`: what it reaches, its folder included; `own_bytes`: what deleting
 # it and pruning would free.
@@ -39,6 +41,7 @@
             description = val(info$description[[i]]),
             spat_units  = as.list(keys$spat_units),
             feat_types  = as.list(keys$feat_types),
+            object      = val(info$object[[i]]),
             parents     = as.list(.live_parents(all, info$tag[[i]])),
             bytes       = info$object_bytes[[i]] + info$own_bytes[[i]] + info$shared_bytes[[i]],
             own_bytes   = info$object_bytes[[i]] + info$own_bytes[[i]]

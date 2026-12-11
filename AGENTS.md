@@ -86,7 +86,7 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
-              tree.ts (the start page's snapshot tree: lanes, hidden snapshots, sizes),
+              tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
               import.ts + import-model.ts (the start page's import form), create.ts +
               create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
               and their icons),
