@@ -594,20 +594,25 @@ LensViewer <- R6::R6Class("LensViewer",
                 options = options)
         },
 
-        #' @description Import a platform's output folder into a new GiottoDisk
-        #'   project: `GiottoDisk::sourceCreate()`, the platform's
+        #' @description Import a platform's output folder into a GiottoDisk
+        #'   project: the project opened (`GiottoDisk::gDirSource()`), or made
+        #'   (`GiottoDisk::sourceCreate()`) for a new or empty folder, the platform's
         #'   `createGiotto*Object(backend = src)` (Visium, Visium HD and Stereo-seq:
-        #'   `import*(backend = src)$create_gobject()`) and `GiottoDisk::snapshotSave()`,
-        #'   run as a job in a background R process of its own. A failed or
-        #'   cancelled import deletes what it wrote.
+        #'   `import*(backend = src)$create_gobject()`) and
+        #'   [GiottoClass::saveGiotto()], run as a job in a background R process
+        #'   of its own, with preference `threads` workers for the reader. What a
+        #'   failed or cancelled import wrote is left in the project, where no
+        #'   snapshot refers to it: [GiottoDisk::sourcePrune()] removes it.
         #' @param dir The platform's output folder
         #' @param project The project to import into: a new folder, an empty
-        #'   one, or a GiottoDisk project without snapshots. `NULL`: preference
+        #'   one, or a GiottoDisk project. `NULL`: preference
         #'   `import_dir` (else the folder of the project open, else a folder
         #'   `GiottoLens` in the home folder, `USERPROFILE` on Windows) and the
         #'   sample's name read from the run's files (else the dataset
         #'   folder's name).
-        #' @param snapshot Name of the snapshot saved
+        #' @param snapshot Name of the snapshot saved, not taken in the project.
+        #'   `NULL`: `"imported"`, else `"imported_2"`, `"imported_3"`... the first
+        #'   not taken.
         #' @param platform `"xenium"`, `"merscope"`, `"atera"`, `"cosmx"`, `"visium"`,
         #'   `"visiumhd"` or `"stereoseq"`
         #' @param ... Arguments of the platform's `createGiotto*Object()`, such
@@ -622,7 +627,7 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   id at once (`jobs()`, `cancel_job()`).
         #' @returns With `wait`, a list of `path`, `name` and `code` (the R
         #'   code of the import), invisibly; else the job id, invisibly
-        import_dataset = function(dir, project = NULL, snapshot = "imported", platform = "xenium",
+        import_dataset = function(dir, project = NULL, snapshot = NULL, platform = "xenium",
                                   ..., description = NULL, open = TRUE, analyze = FALSE,
                                   discard = FALSE, wait = TRUE) {
             site <- "LensViewer$import_dataset"
@@ -635,6 +640,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 private$make_default_base(project)
             }
             if (isTRUE(open) && isTRUE(wait)) private$check_work(site, discard)
+            snapshot <- snapshot %||% .import_snapshot_default(project)
             out <- NULL
             id <- private$start_import(spec, dir, list(...), project, snapshot, description,
                 analyze = isTRUE(open) && isTRUE(analyze), site = site, done = function(r) {
@@ -649,27 +655,6 @@ LensViewer <- R6::R6Class("LensViewer",
                 stop("[", site, "] import ", out$state, ": ", out$message, call. = FALSE)
             if (isTRUE(open)) self$open_project(out$result$path, out$result$name, discard = discard)
             invisible(c(out$result, list(code = out$code)))
-        },
-
-        #' @description Remove the dataset an import made in a project:
-        #'   the files the import added, listed in the project's
-        #'   `.lens_import.json` when it ran, with the folders it made that
-        #'   are then empty; `giottodir.json` as it was before. The viewer's
-        #'   sessions and saves (`lens/`) and other files are kept. Refused
-        #'   when the project has snapshots made after the import or other
-        #'   files added since, and for an import made before the record
-        #'   existed. The project can then take an import again.
-        #' @param project The project folder
-        #' @param discard As in `set_object()`, when the snapshot shown is the
-        #'   project's
-        #' @returns The number of files removed, invisibly
-        remove_import = function(project, discard = FALSE) {
-            site <- "LensViewer$remove_import"
-            src <- .project_source(project, site)
-            if (!is.null(private$project) && private$loaded &&
-                    identical(normalizePath(private$project@path), src@path))
-                private$check_work(site, discard)
-            private$remove_import_in(src@path, site)
         },
 
         #' @description Save the work done in the viewer on the object shown:
@@ -2956,18 +2941,22 @@ LensViewer <- R6::R6Class("LensViewer",
                         details = s$details,
                         parent = if (!is.null(base)) normalizePath(base, mustWork = FALSE)))
                 },
-                # Importing a dataset into a new project (adr/0035)
+                # Importing a dataset into a project (adr/0035, adr/0038); `project`: the
+                # one imported into, whose snapshot names the default name avoids
                 import_detect = {
+                    into <- if (!is.null(str1(dat$project)))
+                        .project_source(str1(dat$project), "LensViewer")@path
                     form <- .import_detect(str1(dat$platform) %||% "",
                         private$import_picked(str1(dat$dir), "the dataset folder"),
-                        private$import_base(), "LensViewer", options = dat$options)
+                        private$import_base(), "LensViewer", options = dat$options, into = into)
                     private$picked <- union(private$picked, form$dir)
                     list(data = form)
                 },
                 import_code = {
                     run <- private$import_request(dat)
                     list(data = list(code = .import_code(run$spec, run$dir, run$args, run$project,
-                        run$snapshot, run$description)))
+                        run$snapshot, run$description,
+                        new = !file.exists(file.path(run$project, "giottodir.json")))))
                 },
                 import_run = {
                     run <- private$import_request(dat)
@@ -2985,17 +2974,7 @@ LensViewer <- R6::R6Class("LensViewer",
                         current = if (current) private$snapshot,
                         snapshots = .project_snapshots(src),
                         saves = .project_saves(src, if (current) private$saved_tag),
-                        import = .import_record_info(src@path),
                         browse = .can_browse()))
-                },
-                # The project page's "Remove this import"
-                import_remove = {
-                    work <- if (private$loaded && !isTRUE(dat$discard)) private$unsaved_work()
-                    if (!is.null(work))
-                        return(list(error = paste0("the current object has work not saved: ", work),
-                            code = "work"))
-                    n <- private$remove_import_in(str1(dat$path), "LensViewer")
-                    list(data = list(files = n))
                 },
                 # A save of a project, or the work a viewer that ended left
                 # there (adr/0026); refused as `open` is
@@ -3540,7 +3519,7 @@ LensViewer <- R6::R6Class("LensViewer",
         # An import_code / import_run ask: the form detected again, the reader's
         # arguments from the page's values, the project and snapshot. The
         # values' paths are the form's or picked; the project is a GiottoDisk
-        # project (giottodir.json), without snapshots (.import_project_check()).
+        # project (giottodir.json) or a new one (.import_project_check()).
         import_request = function(dat) {
             str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
             dir <- private$import_picked(str1(dat$dir), "the dataset folder")
@@ -3568,7 +3547,8 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             desc <- str1(dat$description)
             list(spec = .import_spec(form$platform, "LensViewer"), dir = form$dir, args = args, form = form,
-                project = project, new = new, snapshot = str1(dat$snapshot) %||% form$snapshot,
+                project = project, new = new,
+                snapshot = str1(dat$snapshot) %||% .import_snapshot_default(project),
                 description = if (nzchar(desc %||% "")) desc, analyze = isTRUE(dat$analyze))
         },
 
@@ -3599,38 +3579,6 @@ LensViewer <- R6::R6Class("LensViewer",
             .import_project_check(path, site, empty = TRUE)
         },
 
-        # What an import into `project` that did not end (R stopped during it)
-        # left: removed when its record says it was running and it can be
-        # removed (.import_removable())
-        remove_unfinished_import = function(project) {
-            if (!is.character(project) || length(project) != 1L || is.na(project) ||
-                    !nzchar(project)) return(invisible())
-            path <- normalizePath(path.expand(trimws(project)), mustWork = FALSE)
-            if (!dir.exists(path) || !is.null(private$import_job)) return(invisible())
-            rec <- .import_record_read(path)
-            if (is.null(rec) || !identical(rec$state, "running")) return(invisible())
-            if (!isTRUE(.import_removable(path)$ok)) return(invisible())
-            n <- .import_remove(path, "LensViewer")
-            message("[LensViewer] removed ", n, " file(s) an unfinished import left in ", path)
-            invisible()
-        },
-
-        # Remove the import recorded in project `path` (.import_remove()); the
-        # snapshot shown is closed first when it is the project's
-        remove_import_in = function(path, site) {
-            src <- .project_source(path, site)
-            if (!is.null(private$import_job))
-                stop("[", site, "] an import is running; wait for it or cancel it", call. = FALSE)
-            if (!is.null(private$project) &&
-                    identical(normalizePath(private$project@path), src@path)) {
-                private$load_empty(src)
-            }
-            n <- .import_remove(src@path, site)
-            private$add_log("remove_import", list(path = src@path, files = n))
-            message("[LensViewer] removed the import in ", src@path, " (", n, " files)")
-            invisible(n)
-        },
-
         # Start an import job; `done(r)` gets start_job()'s end, with `code`.
         # `analyze`: opening the imported snapshot starts Preprocessing.
         # `form`: the form detected for `dir`, for the checklist of steps
@@ -3640,38 +3588,33 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(private$import_job))
                 stop("[", site, "] an import is running; wait for it or cancel it", call. = FALSE)
             args <- .import_args_check(spec, args, site, dir)
-            private$remove_unfinished_import(project)
             project <- .import_project_check(project, site)
-            .import_snapshot_check(snapshot, site)
+            # a new or empty folder is made a project; a project is opened
+            new <- !file.exists(file.path(project, "giottodir.json"))
+            .import_snapshot_check(snapshot, site, project)
             if (!is.null(description) && (!is.character(description) || length(description) != 1L))
                 stop("[", site, "] `description` must be one string", call. = FALSE)
-            before <- .import_project_state(project)
-            code <- .import_code(spec, dir, args, project, snapshot, description)
+            code <- .import_code(spec, dir, args, project, snapshot, description, new)
             full <- c(stats::setNames(list(dir), spec$dir_arg), args)
             steps <- tryCatch(spec$steps(form %||% .import_detect(spec$platform, dir, NULL, site),
                 args), error = function(e) list())
-            .import_record_start(project, before, spec$platform, dir, snapshot)
-            id <- tryCatch(private$start_job(paste("import", basename(dir)), .jw_import, list(
+            id <- private$start_job(paste("import", basename(dir)), .jw_import, list(
                 fun = spec$fun, args = full, project = project, snapshot = snapshot,
                 description = description, threads = .lens_pref("threads"),
-                method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
+                method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "RDS",
                 steps = steps, platform = spec$platform, reader = spec$reader,
                 extra = .import_extra(spec, dir),
-                reader_args = c(spec$dir_arg, spec$reader_args)),
+                reader_args = c(spec$dir_arg, spec$reader_args), new = new),
                 ref = ref, progress = TRUE, own = TRUE, on_end = function(r) {
                     private$import_job <- NULL
                     if (r$state == "done") {
-                        .import_record_done(project)
                         if (isTRUE(analyze)) private$analyze_next <- r$result
                         .add_recent(r$result$path)
                         private$add_log("import", list(dir = dir, path = r$result$path))
                         message("[LensViewer] imported ", dir, " into ", r$result$path)
-                    } else .import_cleanup(project, before)
+                    }
                     r$code <- code
                     if (!is.null(done)) done(r)
-                }), error = function(e) {
-                    .import_cleanup(project, before)
-                    stop(e)
                 })
             private$import_job <- id
             id
