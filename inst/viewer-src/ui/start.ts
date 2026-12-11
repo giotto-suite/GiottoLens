@@ -2,7 +2,7 @@
 // a path or a folder dialog, and open one of its snapshots (the Objects tab),
 // saves (adr/0026) or work viewers left (Recovered); or create a new project
 // from a dataset (adr/0036, ui/create.ts), or add a dataset to a project
-// (adr/0035, adr/0037, ui/import.ts). R does all of it (askR()); the page only
+// (adr/0035, adr/0038, ui/import.ts). R does all of it (askR()); the page only
 // lists and asks. A dialog: opened from the toolbar's project button, and on
 // its own when no object is loaded, when it cannot be closed.
 import { askR, onConnect } from '../core/comms.js';

@@ -818,25 +818,28 @@ column of \code{catalog()}); or one row of \code{catalog()}}
 \if{html}{\out{<a id="method-LensViewer-set_mark"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-set_mark}{}}}
 \subsection{\code{LensViewer$set_mark()}}{
-  Set how cells are drawn once zoomed in: as dots, or as
-circles, squares or hexagons of a size and angle. Fields given
-replace the viewer's and the others stay; with no arguments the
-mark goes back to the one from launch (see \code{launch_lens(mark =)}).
-The setting is saved with the viewer's and survives a reload. Cells
-with polygons show their outlines over any mark once zoomed in
-close.
+  Set the mark cells are drawn as: dots, or circles,
+squares or hexagons of a size and angle. Cells without polygons
+always draw it; cells with polygons draw it where their polygons
+are not drawn: with \code{polygons = FALSE} at every zoom, else for small
+cells in large datasets (preference \code{polygons_every_zoom}). Fields
+given replace the viewer's and the others stay; with no arguments
+the mark goes back to the one from launch (see \code{launch_lens(mark =)})
+and \code{polygons} to preference \code{draw_polygons}. The setting is saved
+with the viewer's and survives a reload.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$set_mark(shape = NULL, size = NULL, angle = NULL, show = NULL)}
+    \preformatted{LensViewer$set_mark(shape = NULL, size = NULL, angle = NULL, polygons = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{shape}}{\code{"circle"}, \code{"square"} or \code{"hex"}}
+      \item{\code{shape}}{\code{"circle"}, \code{"square"}, \code{"hex"} or \code{"dot"}}
       \item{\code{size}}{Width in data units (a hexagon across its flats)}
       \item{\code{angle}}{Rotation in degrees, for squares and hexagons}
-      \item{\code{show}}{\code{FALSE} draws dots, \code{TRUE} the mark}
+      \item{\code{polygons}}{\code{FALSE} draws cells with polygons as the mark at every
+zoom; \code{TRUE} draws their polygons}
     }
     \if{html}{\out{</div>}}
   }
@@ -945,9 +948,9 @@ and opacity first}
 \subsection{\code{LensViewer$set_outline()}}{
   Set the color, width and opacity of cell outlines;
 \code{NULL} arguments leave a setting as is. Selected cells draw in the
-selection color, 1 px wider. Outlines show once zoomed in far
-enough to draw polygons. The "outlines" section of the cells panel
-sets the same values.
+selection color, 1 px wider. Outlines fade in as cells grow from 4
+to 8 pixels across on screen. The "outlines" section of the cells
+panel sets the same values.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_outline(color = NULL, width = NULL, alpha = NULL)}
@@ -1334,7 +1337,8 @@ memory and polygon tile requests.
 \subsection{\code{LensViewer$draw_mode()}}{
   Sets how the spatial view draws cells with polygons,
 for comparing the methods in one session (also the performance
-monitor's menu). Kept in the browser. The tiles held are dropped.
+monitor's menu). Kept until the page reloads. The tiles held are
+dropped.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$draw_mode(mode = c("simplified", "outlines"), cache = NULL)}

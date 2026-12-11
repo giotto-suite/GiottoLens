@@ -30,10 +30,10 @@
                 length(GiottoClass::featIDs(g)), length(GiottoClass::featIDs(before))))
     })
 
-# Expression values processed by Giotto param objects (processExpression()),
-# in order: one operation per param family, each with its method
+# Expression values processed by Giotto param objects (processData() on the
+# object), in order: one operation per param family, each with its method
 .steplib_process <- function() .step("process", "Process expression", kind = "process",
-    fun = "processExpression",
+    fun = "processData",
     brief = "Expression values from others, by operations such as normalization and scaling.",
     params = list(
         .item_param("expression_values", "from", "expression", "raw"),
@@ -42,8 +42,9 @@
     reads = function(p) list(),
     check = function(p) if (length(p$param) < 2L) "add an operation from the library",
     chunk = quote(
-        g <- Giotto::processExpression(g, param = .(param),
-            expression_values = .(expression_values$name), name = .(name))),
+        g <- GiottoClass::processData(g, param = .(param),
+            key = GiottoClass::gkey(slot = "expression",
+                name = .(expression_values$name)), name = .(name))),
     writes = function(p) list(.item("expression", p$name)),
     report = function(g, vars, p, before) list(summary = sprintf("writes %s from %s, %d operation%s",
         p$name, p$expression_values$name, length(p$param) - 1L,
@@ -387,10 +388,9 @@
         p
     },
     chunk = quote(
-        g <- Giotto::analyzeData(g, param = .(method_call),
+        g <- Giotto::spatialAutoCor(g, param = .(method_call),
             expression_values = .(expression_values$name),
-            spatial_network_name = .(network$name), feats = .(feats_call),
-            return_gobject = TRUE)),
+            spatial_network_name = .(network$name), feats = .(feats_call))),
     writes = function(p) lapply(paste0(p$method, c(".z", ".p", ".padj")),
         function(n) .item("feat_meta", n)),
     results = list(.result("spatial_genes", "spatial genes", feat = "feat",

@@ -1,4 +1,4 @@
-# 0037. An import runs the reader and saveGiotto(); a project takes several, and nothing undoes them
+# 0038. An import runs the reader and saveGiotto(); a project takes several, and nothing undoes them
 
 - **Status:** Proposed
 - **Date:** 2026-12-10

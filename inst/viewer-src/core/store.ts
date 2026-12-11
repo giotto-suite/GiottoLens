@@ -21,12 +21,14 @@ export interface ImageVis {
   contrast?: [number, number];   // pixel values drawn as black and as full colour
 }
 // The viewer's change to the cell layer's launch mark (render/marks.ts
-// drawnMark()); a field left out keeps the launch mark's
+// drawnMark()); a field left out keeps the launch mark's. `polygons` false
+// draws cells with polygons as their mark at every zoom; left out, preference
+// `draw_polygons` decides (polygonsOn()).
 export interface CellMark {
-  show?: boolean;
-  shape?: 'circle' | 'square' | 'hex';
+  shape?: 'circle' | 'square' | 'hex' | 'dot';
   size?: number;
   angle?: number;
+  polygons?: boolean;
 }
 export interface OutlineStyle {
   color: [number, number, number];   // cell outline color

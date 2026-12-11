@@ -1,7 +1,7 @@
 // Cell outlines simplified by zoom: each ring is reduced with Douglas–Peucker
 // at a tolerance in data units, chosen from the zoom so that it stays under
-// LOD_PX screen pixels. Levels are made per polygon tile when first drawn
-// and kept with the tile. A level drawn stays while the zoom is within
+// LOD_PX screen pixels. Levels are built per polygon tile in workers and kept
+// with the tile (data/poly-levels.ts). A level drawn stays while the zoom is within
 // LOD_HYSTERESIS zoom levels of where it applies.
 import type { FlatPolygons } from './wkb.ts';
 
@@ -11,13 +11,6 @@ export const LOD_PX = 1;
 export const LOD_HYSTERESIS = 0.25;
 // Vertices a ring keeps at least (its closing vertex not counted)
 const MIN_RING = 4;
-
-const STORAGE_KEY = 'giottolens.polygon_lod';
-
-/** Whether outlines are simplified by zoom: localStorage 'giottolens.polygon_lod' set to 'off' turns it off */
-export function lodEnabled(): boolean {
-  try { return globalThis.localStorage?.getItem(STORAGE_KEY) !== 'off'; } catch { return true; }
-}
 
 /** The tolerance outlines are drawn with at `zoom`: the coarsest level at most
  *  LOD_PX pixels on screen, or 0 (full outlines) when every level is wider */
@@ -110,16 +103,4 @@ export function simplifyPolygons(p: FlatPolygons, tol: number): FlatPolygons {
   }
   starts[p.length] = v;
   return { length: p.length, positions: out.slice(0, v * 2), startIndices: starts };
-}
-
-type LodTile = FlatPolygons & { lod?: Map<number, FlatPolygons> };
-
-/** The outlines of a polygon tile at tolerance `tol` (0: the tile itself),
- *  made once and kept with the tile */
-export function polygonsAt<T extends LodTile>(tile: T, tol: number): FlatPolygons {
-  if (tol <= 0) return tile;
-  tile.lod ??= new Map();
-  let level = tile.lod.get(tol);
-  if (!level) { level = simplifyPolygons(tile, tol); tile.lod.set(tol, level); }
-  return level;
 }

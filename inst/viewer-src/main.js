@@ -176,7 +176,8 @@ async function main() {
   store.subscribe(s => s.layers, () => { invalidateTx(); updateTiles(spatialView()?.viewState); });
   store.subscribe(s => s.cellMark, () => updateTiles(spatialView()?.viewState));
   onPrefs((next, prev) => {
-    if (next.polygons_every_zoom !== prev.polygons_every_zoom) updateTiles(spatialView()?.viewState);
+    if (next.polygons_every_zoom !== prev.polygons_every_zoom || next.draw_polygons !== prev.draw_polygons)
+      updateTiles(spatialView()?.viewState);
   });
   store.subscribe(s => [s.genes, s.txPalette, s.colorAll], invalidateTx,
     { equalityFn: (a, b) => a.every((v, i) => v === b[i]) });

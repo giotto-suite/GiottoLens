@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-19
 - **Supersedes:** —
-- **Superseded by:** 0036 (in part: "A project first, then its dataset"); 0037 (in part: one
+- **Superseded by:** 0036 (in part: "A project first, then its dataset"); 0038 (in part: one
   dataset per project, and a failed import removing what it wrote)
 
 ## Context
