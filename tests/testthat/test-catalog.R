@@ -89,6 +89,19 @@ test_that("a plan names repeated items by source and dim reduction axes by reduc
     expect_true(all(plan$cols$result %in% names(vals)))
 })
 
+test_that("an object item's key is its source's gkey and the item", {
+    # GiottoClass::gkey() writes the first four parts; they change together
+    k <- GiottoClass::gkey(slot = "dimension_reduction", feat_type = "rna",
+        name = "umap", reduction_method = "umap")
+    expect_identical(.item_key("dimension_reduction", "rna", "Dim.1",
+        name = "umap", method = "umap"), paste0(as.character(k), "/Dim.1"))
+    k <- GiottoClass::gkey(slot = "expression", feat_type = "rna",
+        name = "normalized")
+    key <- .item_key("expression", "rna", "CD3E/\u03b1 b", name = "normalized")
+    expect_identical(sub("/[^/]*$", "", key), as.character(k))
+    expect_identical(GiottoClass::gkey(sub("/[^/]*$", "", key)), k)
+})
+
 test_that("item keys encode as the page does and name one catalog item", {
     # The same key is checked in inst/viewer-src/test/data/items.test.ts
     key <- "@expression/rna/normalized//CD3E%2F%CE%B1%20b"

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { simplifyPolygons, simplifyRing, lodTolerance, lodLevel, polygonsAt, LOD_TOLERANCES } from '../../data/simplify.ts';
+import { simplifyPolygons, simplifyRing, lodTolerance, lodLevel, LOD_TOLERANCES } from '../../data/simplify.ts';
 
 // A closed ring from [x, y] pairs
 const ring = (pts: number[][]) => Float32Array.from([...pts, pts[0]].flat());
@@ -99,12 +99,5 @@ describe('simplifyPolygons', () => {
     expect(s.startIndices[2] - s.startIndices[1]).toBe(4);
     expect(s.positions.length).toBeLessThan(p.positions.length);
     expect(s.positions[s.startIndices[2] * 2]).toBeCloseTo(25);
-  });
-  it('makes each level once per tile', () => {
-    const p = flat([circle(3.5, 25)]);
-    expect(polygonsAt(p, 0)).toBe(p);
-    const a = polygonsAt(p, 2);
-    expect(polygonsAt(p, 2)).toBe(a);
-    expect(polygonsAt(p, 1)).not.toBe(a);
   });
 });

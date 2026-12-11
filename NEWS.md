@@ -2,31 +2,31 @@
 
 * The Interaction-changed genes analysis, workflow step and template are removed.
 
-* Cells with polygons are drawn as outlines at every zoom, without centroid dots, and a mark
-  set with `set_mark()` takes their place when zoomed out. Outlines are simplified by zoom
-  level, within one screen pixel, and drawn in full when zoomed in. The levels, and the
-  triangles of their fill, are built in background workers; a polygon tile keeps the level it
-  shows until the one wanted is built, and one tile a frame changes level, nearest the center
-  of the view first. A level stays until the zoom is a quarter of a zoom level past its range;
-  while the view zooms faster than 2 levels a second, tiles keep the level they show as long as
-  it is within 2 pixels of the outlines in full. Outline tiles load for half a view around the
-  spatial view as well, nearest its center first, and stay loaded after they leave it, up to
-  256 MB; cells whose outlines are not drawn yet are drawn as dots, or their mark. The default
-  outline width is 0.01 pixels, and outlines narrower than 0.1 pixels are not drawn, except
-  around selected cells.
+* The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed
+  objects. Its methods are looked up on the giotto object.
 
-* With more cells than preference `polygons_every_zoom` (default 200,000), cells under 2 pixels
-  across draw as circles of the cells' size, and outline tiles load only where cells are wider.
+* A project takes several datasets: "Add dataset…" is on every project's page, and each import
+  saves a snapshot of its own, by default `imported`, then `imported_2`, `imported_3`... An import
+  opens the project it goes into (`gDirSource()`) and makes one (`sourceCreate()`) only for a new
+  folder; the reader writes into the project's vault, runs with preference `threads` workers,
+  and the import ends with `saveGiotto()`. A failed or cancelled import is not undone;
+  `GiottoDisk::sourcePrune()` removes what it wrote. See adr/0038.
 
-* A performance monitor over the spatial view, shown by preference `perf_monitor`
-  (Preferences > Developer) or `viewer$perf()`: frame rate, frame and layer build times,
-  deck.gl's CPU and GPU time and buffer rebuild time per frame, cells drawn with outlines and
-  as dots, outline vertices, level and error on screen, polygon tiles in view, loaded and
-  loading, levels being built, tile cache, memory, requests and the main thread's long tasks.
-  `viewer$benchmark()`, or the monitor's run buttons, moves the view along a fixed camera path
-  and records every frame; it returns a summary and the frames, which the monitor also saves as
-  CSV. `viewer$draw_mode()`, or the monitor's menu, switches between simplified and full
-  outlines and turns the tile cache on or off, for comparing them in one session.
+* The Spatial genes step writes its code as `Giotto::spatialAutoCor(g, param = ...)`, the
+  wrapper that adds the results to the feature metadata. The verb `analyzeData()` on a
+  giotto object returns the table only and no longer takes `return_gobject`.
+
+* Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. With more
+  cells than preference `polygons_every_zoom` (default 200,000), a cell under 2 pixels across
+  draws as its mark instead; outlines fade in as cells grow.
+
+* `set_mark()` takes `shape = "dot"` in place of `show = FALSE`, and `polygons = FALSE` (or
+  preference `draw_polygons`) to draw cells with polygons as their mark at every zoom; `show`
+  is gone.
+
+* A performance monitor over the spatial view (preference `perf_monitor`, `viewer$perf()`), with
+  `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
+  compare drawing methods.
 
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several
@@ -90,7 +90,7 @@
   Xenium output folder, fills a form from Giotto's reader (file paths with their status, the
   run's details, images, aligned images, feature types, QV threshold, what to load, the
   snapshot name), and imports it into the project with `createGiottoXeniumObject(backend = )`
-  as a job, then opens the snapshot. A project takes one dataset for now. The form shows the
+  as a job, then opens the snapshot. The form shows the
   R code of the import. `viewer$detect_dataset()` and `viewer$import_dataset()` do the same
   from R. Preference `import_dir` sets where the new-project dialog starts and where
   `import_dataset()` puts a project when none is given. See adr/0035.
@@ -113,14 +113,8 @@
 * Bins with `array_row` / `array_col` on a hexagonal grid (Visium spots: columns of even rows
   even) are drawn as hexagons the spot spacing across, turned with the grid, where they were
   circles; bins on a square grid stay squares.
-* An import records what it adds to its project (`.lens_import.json`: the files the folder
-  held before, then the files it added and its snapshots). The project page's "Remove this
-  import…" (`viewer$remove_import()`) deletes only those files and puts `giottodir.json` back,
-  so the project takes an import again; the viewer's sessions and saves (`lens/`) and other
-  files stay. It is refused when the project has snapshots or files made after the import. An
-  import that did not end (R stopped during it) is removed the same way when importing into
-  the project again. A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as
-  empty for a new project.
+* A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as empty for a new
+  project.
 * Bin points (Visium HD `load_transcripts`, Stereo-seq `load_binpoints` from R) are not shown
   in the viewer: a snapshot with them opens without points, with a message, where it stopped
   with "points must be a giottoPoints, not giottoBinPoints". The Visium HD import form says

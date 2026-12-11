@@ -138,7 +138,7 @@ export function showImport(root: HTMLElement, body: HTMLElement, project: string
     say('detecting\u2026');
     root.classList.add('busy');
     try {
-      const form: ImportForm = await askR('import_detect', { platform: platform.value, dir: d });
+      const form: ImportForm = await askR('import_detect', { platform: platform.value, dir: d, project });
       say('');
       drawImportForm(root, formHost, form, { project: () => project, done: openSnapshot });
     } catch (e: any) {
@@ -454,8 +454,10 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
     say('detecting\u2026');
     root.classList.add('busy');
     try {
+      const into = target.project();
       const nf: ImportForm = await askR('import_detect',
-        { platform: form.platform, dir: form.dir, options: { ...(form.options ?? {}), [f.key]: v } });
+        { platform: form.platform, dir: form.dir, options: { ...(form.options ?? {}), [f.key]: v },
+          project: typeof into === 'string' ? into : undefined });
       say('');
       next = drawImportForm(root, formHost, nf, target);
     } catch (e: any) {

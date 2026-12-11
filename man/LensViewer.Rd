@@ -45,7 +45,6 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-open_project}{\code{LensViewer$open_project()}}
     \item \href{#method-LensViewer-detect_dataset}{\code{LensViewer$detect_dataset()}}
     \item \href{#method-LensViewer-import_dataset}{\code{LensViewer$import_dataset()}}
-    \item \href{#method-LensViewer-remove_import}{\code{LensViewer$remove_import()}}
     \item \href{#method-LensViewer-save}{\code{LensViewer$save()}}
     \item \href{#method-LensViewer-saves}{\code{LensViewer$saves()}}
     \item \href{#method-LensViewer-open_save}{\code{LensViewer$open_save()}}
@@ -302,18 +301,21 @@ import), and \code{problem} when the import would stop as detected
 \if{html}{\out{<a id="method-LensViewer-import_dataset"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-import_dataset}{}}}
 \subsection{\code{LensViewer$import_dataset()}}{
-  Import a platform's output folder into a new GiottoDisk
-project: \code{GiottoDisk::sourceCreate()}, the platform's
+  Import a platform's output folder into a GiottoDisk
+project: the project opened (\code{GiottoDisk::gDirSource()}), or made
+(\code{GiottoDisk::sourceCreate()}) for a new or empty folder, the platform's
 \code{createGiotto*Object(backend = src)} (Visium, Visium HD and Stereo-seq:
-\code{import*(backend = src)$create_gobject()}) and \code{GiottoDisk::snapshotSave()},
-run as a job in a background R process of its own. A failed or
-cancelled import deletes what it wrote.
+\code{import*(backend = src)$create_gobject()}) and
+\code{\link[GiottoClass:saveGiotto]{GiottoClass::saveGiotto()}}, run as a job in a background R process
+of its own, with preference \code{threads} workers for the reader. What a
+failed or cancelled import wrote is left in the project, where no
+snapshot refers to it: \code{\link[GiottoDisk:sourcePrune]{GiottoDisk::sourcePrune()}} removes it.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$import_dataset(
   dir,
   project = NULL,
-  snapshot = "imported",
+  snapshot = NULL,
   platform = "xenium",
   ...,
   description = NULL,
@@ -329,12 +331,14 @@ cancelled import deletes what it wrote.
     \describe{
       \item{\code{dir}}{The platform's output folder}
       \item{\code{project}}{The project to import into: a new folder, an empty
-one, or a GiottoDisk project without snapshots. \code{NULL}: preference
+one, or a GiottoDisk project. \code{NULL}: preference
 \code{import_dir} (else the folder of the project open, else a folder
 \code{GiottoLens} in the home folder, \code{USERPROFILE} on Windows) and the
 sample's name read from the run's files (else the dataset
 folder's name).}
-      \item{\code{snapshot}}{Name of the snapshot saved}
+      \item{\code{snapshot}}{Name of the snapshot saved, not taken in the project.
+\code{NULL}: \code{"imported"}, else \code{"imported_2"}, \code{"imported_3"}... the first
+not taken.}
       \item{\code{platform}}{\code{"xenium"}, \code{"merscope"}, \code{"atera"}, \code{"cosmx"}, \code{"visium"},
 \code{"visiumhd"} or \code{"stereoseq"}}
       \item{\code{...}}{Arguments of the platform's \code{createGiotto*Object()}, such
@@ -353,37 +357,6 @@ id at once (\code{jobs()}, \code{cancel_job()}).}
   \subsection{Returns}{
     With \code{wait}, a list of \code{path}, \code{name} and \code{code} (the R
 code of the import), invisibly; else the job id, invisibly
-  }
-}
-
-\if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-LensViewer-remove_import"></a>}}
-\if{latex}{\out{\hypertarget{method-LensViewer-remove_import}{}}}
-\subsection{\code{LensViewer$remove_import()}}{
-  Remove the dataset an import made in a project:
-the files the import added, listed in the project's
-\code{.lens_import.json} when it ran, with the folders it made that
-are then empty; \code{giottodir.json} as it was before. The viewer's
-sessions and saves (\verb{lens/}) and other files are kept. Refused
-when the project has snapshots made after the import or other
-files added since, and for an import made before the record
-existed. The project can then take an import again.
-  \subsection{Usage}{
-    \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$remove_import(project, discard = FALSE)}
-    \if{html}{\out{</div>}}
-  }
-  \subsection{Arguments}{
-    \if{html}{\out{<div class="arguments">}}
-    \describe{
-      \item{\code{project}}{The project folder}
-      \item{\code{discard}}{As in \code{set_object()}, when the snapshot shown is the
-project's}
-    }
-    \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    The number of files removed, invisibly
   }
 }
 
@@ -845,25 +818,28 @@ column of \code{catalog()}); or one row of \code{catalog()}}
 \if{html}{\out{<a id="method-LensViewer-set_mark"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-set_mark}{}}}
 \subsection{\code{LensViewer$set_mark()}}{
-  Set how cells are drawn once zoomed in: as dots, or as
-circles, squares or hexagons of a size and angle. Fields given
-replace the viewer's and the others stay; with no arguments the
-mark goes back to the one from launch (see \code{launch_lens(mark =)}).
-The setting is saved with the viewer's and survives a reload. Cells
-with polygons show their outlines over any mark once zoomed in
-close.
+  Set the mark cells are drawn as: dots, or circles,
+squares or hexagons of a size and angle. Cells without polygons
+always draw it; cells with polygons draw it where their polygons
+are not drawn: with \code{polygons = FALSE} at every zoom, else for small
+cells in large datasets (preference \code{polygons_every_zoom}). Fields
+given replace the viewer's and the others stay; with no arguments
+the mark goes back to the one from launch (see \code{launch_lens(mark =)})
+and \code{polygons} to preference \code{draw_polygons}. The setting is saved
+with the viewer's and survives a reload.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$set_mark(shape = NULL, size = NULL, angle = NULL, show = NULL)}
+    \preformatted{LensViewer$set_mark(shape = NULL, size = NULL, angle = NULL, polygons = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{shape}}{\code{"circle"}, \code{"square"} or \code{"hex"}}
+      \item{\code{shape}}{\code{"circle"}, \code{"square"}, \code{"hex"} or \code{"dot"}}
       \item{\code{size}}{Width in data units (a hexagon across its flats)}
       \item{\code{angle}}{Rotation in degrees, for squares and hexagons}
-      \item{\code{show}}{\code{FALSE} draws dots, \code{TRUE} the mark}
+      \item{\code{polygons}}{\code{FALSE} draws cells with polygons as the mark at every
+zoom; \code{TRUE} draws their polygons}
     }
     \if{html}{\out{</div>}}
   }
@@ -972,9 +948,9 @@ and opacity first}
 \subsection{\code{LensViewer$set_outline()}}{
   Set the color, width and opacity of cell outlines;
 \code{NULL} arguments leave a setting as is. Selected cells draw in the
-selection color, 1 px wider. Outlines show once zoomed in far
-enough to draw polygons. The "outlines" section of the cells panel
-sets the same values.
+selection color, 1 px wider. Outlines fade in as cells grow from 4
+to 8 pixels across on screen. The "outlines" section of the cells
+panel sets the same values.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$set_outline(color = NULL, width = NULL, alpha = NULL)}
@@ -1361,7 +1337,8 @@ memory and polygon tile requests.
 \subsection{\code{LensViewer$draw_mode()}}{
   Sets how the spatial view draws cells with polygons,
 for comparing the methods in one session (also the performance
-monitor's menu). Kept in the browser. The tiles held are dropped.
+monitor's menu). Kept until the page reloads. The tiles held are
+dropped.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$draw_mode(mode = c("simplified", "outlines"), cache = NULL)}

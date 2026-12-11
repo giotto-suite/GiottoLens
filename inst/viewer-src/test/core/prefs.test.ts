@@ -26,7 +26,7 @@ describe('preferences', () => {
   });
 
   it('give the outline and transcript palette their starting values', () => {
-    expect(prefOutline(BUILTIN)).toEqual({ color: [0, 0, 0], width: 0.01, alpha: 0.8 });
+    expect(prefOutline(BUILTIN)).toEqual({ color: [0, 0, 0], width: 1, alpha: 0.8 });
     expect(prefOutline({ ...BUILTIN, outline_color: '#ff8000', outline_width: 2 }).color).toEqual([255, 128, 0]);
     expect(prefSelection(BUILTIN)).toEqual([255, 220, 50]);
     expect(prefSelection({ ...BUILTIN, selection_color: '#00e5ff' })).toEqual([0, 229, 255]);

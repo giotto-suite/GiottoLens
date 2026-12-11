@@ -40,9 +40,10 @@ Besides that temporary folder, GiottoLens writes:
   `launch_lens(project =)`, an object that was only in memory; the work done in the viewer,
   as it happens, in `lens/session-<id>/`, which `close()` keeps if it holds work not saved;
   and your saves (`viewer$save()`), in `lens/<name>.<id>/`;
-- **into a new project:** its `giottodir.json` when you start it, and when you add a dataset,
-  the project's stores, a snapshot and the GiottoDisk files; a failed or cancelled import
-  removes what it wrote;
+- **into a new project, or a project you add a dataset to:** its `giottodir.json` when you
+  start it, and for each dataset the project's stores, a snapshot and the GiottoDisk files,
+  all through GiottoDisk; a failed or cancelled import leaves what it wrote, which no snapshot
+  refers to, for `GiottoDisk::sourcePrune()`;
 - **in your user data directory:** the list of recent projects.
 
 Of a project, the server serves only the stores and image files it mounted and the viewer's
