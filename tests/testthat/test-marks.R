@@ -119,11 +119,23 @@ test_that(".polygons_drawn follows set_mark(polygons =), then the preferences", 
     local_pref_file()
     expect_identical(.polygons_drawn(NULL, 10), "always")
     expect_identical(.polygons_drawn(list(polygons = FALSE), 10), "never")
-    lens_preferences(polygons_every_zoom = 5)
+    lens_preferences(polygons_max_cells = 5)
     expect_identical(.polygons_drawn(NULL, 10), "zoomed in")
     lens_preferences(draw_polygons = "off")
     expect_identical(.polygons_drawn(NULL, 10), "never")
     expect_identical(.polygons_drawn(list(polygons = TRUE), 10), "zoomed in")
+})
+
+test_that(".polygons_drawn draws polygons at every zoom within polygons_max_cells", {
+    local_pref_file()
+    lens_preferences(polygons_max_cells = 10)
+    expect_identical(.polygons_drawn(NULL, 10), "always")
+    lens_preferences(polygons_max_cells = 9)
+    expect_identical(.polygons_drawn(NULL, 10), "zoomed in")
+    lens_preferences(polygons_max_cells = 0)
+    expect_identical(.polygons_drawn(NULL, 1e9), "always")
+    expect_error(lens_preferences(polygon_render_distance = 0))
+    expect_identical(lens_preferences(polygon_render_distance = 100)$polygon_render_distance, 100)
 })
 
 # The mark inferred at launch; a given one is in test-launch.R
@@ -156,7 +168,7 @@ test_that("describe() says how cells with polygons are drawn when zoomed out", {
     expect_identical(d$cells$polygons, "always")
     expect_output(print(d), "from polygons, drawn as polygons at every zoom")
     # More cells than the preference: the launch mark where polygons are not drawn
-    lens_preferences(polygons_every_zoom = 0)
+    lens_preferences(polygons_max_cells = 1)
     d <- v$describe()
     expect_identical(d$cells$polygons, "zoomed in")
     expect_identical(d$cells$mark$shape, "circle")

@@ -30,8 +30,9 @@
     selection_color = list(type = "color", default = "#ffdc32"),
     outline_width = list(type = "number", default = 1, min = 0, max = 10),
     draw_polygons = list(type = "choice", default = "on", choices = c("on", "off")),
-    polygons_every_zoom = list(type = "number", default = 200000L, min = 0, max = 1e9,
+    polygons_max_cells = list(type = "number", default = 5000000L, min = 0, max = 1e9,
         integer = TRUE),
+    polygon_render_distance = list(type = "number", default = 500, min = 0.001, max = 1e6),
     outline_opacity = list(type = "number", default = 0.8, min = 0, max = 1),
     fill_opacity = list(type = "number", default = 0.9, min = 0, max = 1),
     expr_values = list(type = "text", default = "normalized"),
@@ -168,10 +169,15 @@
 #' * `fill_opacity`: polygon fill opacity of a colored cell.
 #' * `draw_polygons`: `"off"` draws cells with polygons as their mark at every
 #'   zoom, never their polygons (a viewer's own: [LensViewer] `$set_mark(polygons =)`).
-#' * `polygons_every_zoom`: cells with polygons draw them at every zoom when
-#'   there are at most this many; with more, a cell under 2 pixels across
-#'   draws as its mark (see [LensViewer] `$set_mark()`), and polygon tiles
-#'   load only where cells are wider.
+#' * `polygons_max_cells` ("Max cell polygons" in the viewer): the most cells
+#'   on screen drawn as polygons; with more, cells draw as their mark (see
+#'   [LensViewer] `$set_mark()`) and polygon tiles do not load. A dataset of at
+#'   most this many cells draws polygons at every zoom. Counted by the cell
+#'   layer's tiles in view, whole. `0` sets no limit.
+#' * `polygon_render_distance` ("Polygon render distance"): in a dataset of
+#'   more than `polygons_max_cells` cells, cells draw as their mark until the
+#'   spatial view's scale bar shows this length, in microns, or less (default
+#'   500).
 #' * `expr_values`: the expression values the picker opens on, when the
 #'   object has them.
 #' * `de_values`: the expression values `compare_selections()` reads, when

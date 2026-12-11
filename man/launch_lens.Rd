@@ -81,7 +81,7 @@ squares fitted to the bin grid, other cells circles as wide as the median
 distance to their nearest neighbour. \code{"dot"} draws dots. Cells with
 polygons draw the mark where their polygons are not drawn (see
 \code{LensViewer$set_mark()} and \code{\link[=lens_preferences]{lens_preferences()}}: \code{draw_polygons},
-\code{polygons_every_zoom}).}
+\code{polygons_max_cells}, \code{polygon_render_distance}).}
 
 \item{image_files}{Image files to show besides the object's images, such
 as an H&E to register: a character vector of paths, named by image

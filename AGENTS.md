@@ -269,8 +269,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   with a pixel minimum, or squares and hexagons (`ColumnLayer`, no pixel minimum, so dots
   until a mark is as wide as a dot). Selection is centroid membership whatever the mark.
 - Cells with polygons draw them where `polygonsOn()` (`cellMark.polygons`, else preference
-  `draw_polygons`): at every zoom up to `polygons_every_zoom` cells, else from 2 px a cell
-  (`drawsPolygons()`, adr/0037); the mark elsewhere. R's `.polygons_on()` and
+  `draw_polygons`): never with more than `polygons_max_cells` (0: no limit) in the tiles in
+  view (`cellsInView()`); else at every zoom when the layer is within it, and for a larger
+  layer once the scale bar (`scaleBarMicrons()`, `ui/scalebar.ts`) shows
+  `polygon_render_distance` or less (`drawsPolygons()`, adr/0037, adr/0040); the mark
+  elsewhere. R's `.polygons_on()` and
   `.polygons_drawn()` (`describe()`) follow the same rules; change both together. Outlines fade by `outlineScale()` through `widthScale`: never make a per-cell
   accessor depend on the zoom, which rebuilds every tile's buffers each frame.
 - A selection is one rule per source (`spatial`, `scatter`, `hist:<col>`, `meta`, `panel:*`,

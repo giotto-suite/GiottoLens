@@ -22,7 +22,8 @@ export interface Prefs {
   outline_color: string;
   selection_color: string;
   outline_width: number;
-  polygons_every_zoom: number;
+  polygons_max_cells: number;
+  polygon_render_distance: number;
   draw_polygons: 'on' | 'off';
   outline_opacity: number;
   fill_opacity: number;
@@ -42,7 +43,7 @@ export const BUILTIN: Prefs = {
   seq_palette: 'viridis', div_palette: 'blue-white-red', scale_style: 'divergent',
   gene_style: 'default', cat_palette: 'default',
   tx_palette: 'default', theme: 'dark', background: '#0d1117', outline_color: '#000000', selection_color: '#ffdc32', outline_width: 1,
-  polygons_every_zoom: 200000, draw_polygons: 'on',
+  polygons_max_cells: 5000000, polygon_render_distance: 500, draw_polygons: 'on',
   outline_opacity: 0.8, fill_opacity: 0.9, expr_values: 'normalized', de_values: 'normalized',
   color_by: '', threads: 4, history: 10, network_dir: '', import_dir: '', perf_monitor: 'off',
 };

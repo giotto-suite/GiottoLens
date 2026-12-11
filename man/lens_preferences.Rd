@@ -58,10 +58,15 @@ The spatial view and scatter plots are dark in every theme (see
 \item \code{fill_opacity}: polygon fill opacity of a colored cell.
 \item \code{draw_polygons}: \code{"off"} draws cells with polygons as their mark at every
 zoom, never their polygons (a viewer's own: \link{LensViewer} \verb{$set_mark(polygons =)}).
-\item \code{polygons_every_zoom}: cells with polygons draw them at every zoom when
-there are at most this many; with more, a cell under 2 pixels across
-draws as its mark (see \link{LensViewer} \verb{$set_mark()}), and polygon tiles
-load only where cells are wider.
+\item \code{polygons_max_cells} ("Max cell polygons" in the viewer): the most cells
+on screen drawn as polygons; with more, cells draw as their mark (see
+\link{LensViewer} \verb{$set_mark()}) and polygon tiles do not load. A dataset of at
+most this many cells draws polygons at every zoom. Counted by the cell
+layer's tiles in view, whole. \code{0} sets no limit.
+\item \code{polygon_render_distance} ("Polygon render distance"): in a dataset of
+more than \code{polygons_max_cells} cells, cells draw as their mark until the
+spatial view's scale bar shows this length, in microns, or less (default
+500).
 \item \code{expr_values}: the expression values the picker opens on, when the
 object has them.
 \item \code{de_values}: the expression values \code{compare_selections()} reads, when

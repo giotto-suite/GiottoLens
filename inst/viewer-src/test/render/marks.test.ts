@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, outlineScale, showsShape, DOT_PX,
+import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, cellsInView, outlineScale, showsShape, DOT_PX,
   TRUE_MIN_PX,
   type Mark } from '../../render/marks.ts';
 import { applyPrefs, BUILTIN } from '../../core/prefs.ts';
+import { scaleBarMicrons } from '../../ui/scalebar.ts';
 import { POLYGON_ZOOM_THRESHOLD } from '../../core/constants.js';
 
 const square: Mark = { shape: 'square', size: 2, angle: 10 };
@@ -67,21 +68,34 @@ describe('cells with polygons', () => {
     expect(polygonsOn({ polygons: true })).toBe(true);
   });
   it('turned off, draw the mark at every zoom', () => {
-    expect(drawsPolygons(segmented, 10, 10, false)).toBe(false);
+    expect(drawsPolygons(10, 10, false)).toBe(false);
   });
-  it('draw their polygons at every zoom up to polygons_every_zoom cells', () => {
-    applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 1000 } });
-    expect(drawsPolygons(segmented, -10, 1000, true)).toBe(true);
-    expect(drawsPolygons(segmented, -10, 1001, true)).toBe(false);
+  it('draw their polygons at every zoom when the layer is within polygons_max_cells', () => {
+    applyPrefs({ defaults: BUILTIN, set: { polygons_max_cells: 1000 } });
+    expect(drawsPolygons(-10, 1000, true, 1000)).toBe(true);
+    expect(drawsPolygons(-10, 1001, true, 10)).toBe(false);
+    // 0: no limit
+    applyPrefs({ defaults: BUILTIN, set: { polygons_max_cells: 0 } });
+    expect(drawsPolygons(-10, 1e9, true, 1e9)).toBe(true);
   });
-  it('above it, once a cell is 2 px across', () => {
-    applyPrefs({ defaults: BUILTIN, set: { polygons_every_zoom: 0 } });
-    // 8 units across: 2 px at zoom -2
-    expect(drawsPolygons(segmented, -2, 10, true)).toBe(true);
-    expect(drawsPolygons(segmented, -2.1, 10, true)).toBe(false);
-    // without a mark, from outline zoom
-    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD, 10, true)).toBe(true);
-    expect(drawsPolygons({}, POLYGON_ZOOM_THRESHOLD - 0.1, 10, true)).toBe(false);
+  it('in a larger layer, once the scale bar shows polygon_render_distance or less', () => {
+    applyPrefs({ defaults: BUILTIN, set: { polygons_max_cells: 10 } });
+    // the bar shows 500 um from 80 px / 500 um: zoom log2(0.16) = -2.64
+    expect(scaleBarMicrons(-2.64)).toBe(500);
+    expect(scaleBarMicrons(-2.65)).toBe(1000);
+    expect(drawsPolygons(-2.64, 100, true, 5)).toBe(true);
+    expect(drawsPolygons(-2.65, 100, true, 5)).toBe(false);
+    applyPrefs({ defaults: BUILTIN, set: { polygons_max_cells: 10, polygon_render_distance: 50 } });
+    expect(drawsPolygons(-2.64, 100, true, 5)).toBe(false);
+  });
+  it('draw the mark with more than polygons_max_cells in view, at any zoom', () => {
+    applyPrefs({ defaults: BUILTIN, set: { polygons_max_cells: 500 } });
+    expect(drawsPolygons(10, 1e6, true, 500)).toBe(true);
+    expect(drawsPolygons(10, 1e6, true, 501)).toBe(false);
+  });
+  it('count the cells of the tiles in view', () => {
+    expect(cellsInView([{ n: 3 }, { n: 4 }, {}])).toBe(7);
+    expect(cellsInView([])).toBe(0);
   });
   it('draw their mark at true size, hard-edged while small, down to TRUE_MIN_PX', () => {
     const at = (zoom: number): any => cellMarkLayer({ mark: segmented.mark, zoom, trueSize: true,

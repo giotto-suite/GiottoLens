@@ -1,12 +1,22 @@
 # GiottoLens (development version)
 
+* Two preferences set where cells with polygons switch from their mark to their polygons, in
+  the Preferences dialog's Cells tab and `lens_preferences()`. `polygons_max_cells` ("Max
+  cell polygons", default 5,000,000) is the most cells on screen drawn as polygons; a dataset
+  within it draws polygons at every zoom. `polygon_render_distance` ("Polygon render
+  distance", default 500 µm) is the scale bar length from which a larger dataset draws them.
+  They replace `polygons_every_zoom` and the fixed 2 px a cell.
+
+* The Preferences dialog is wider and shows each preference's full name, with a short
+  description under its control; hovering a name shows its `lens_preferences()` argument.
+
 * The Spatial genes step writes its code as `Giotto::spatialAutoCor(g, param = ...)`, the
   wrapper that adds the results to the feature metadata. The verb `analyzeData()` on a
   giotto object returns the table only and no longer takes `return_gobject`.
 
-* Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. With more
-  cells than preference `polygons_every_zoom` (default 200,000), a cell under 2 pixels across
-  draws as its mark instead; outlines fade in as cells grow.
+* Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. In large
+  datasets cells draw as their mark when zoomed out (preferences `polygons_max_cells` and
+  `polygon_render_distance`); outlines fade in as cells grow.
 
 * `set_mark()` takes `shape = "dot"` in place of `show = FALSE`, and `polygons = FALSE` (or
   preference `draw_polygons`) to draw cells with polygons as their mark at every zoom; `show`

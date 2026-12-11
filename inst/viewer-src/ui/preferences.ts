@@ -14,63 +14,79 @@ import { THEMES } from './theme.ts';
 
 type Kind = 'select' | 'palette' | 'catpal' | 'number' | 'range' | 'color' | 'text' | 'values';
 interface Item { id: PrefName; label: string; kind: Kind; options?: string[]; min?: number; max?: number;
-  step?: number; placeholder?: string; title?: string }
+  step?: number; placeholder?: string; title?: string; unit?: string }
 interface Group { title: string | null; items: Item[] }
 
 const SECTIONS: { title: string; groups: Group[] }[] = [
   { title: 'Colors', groups: [
     { title: 'Page', items: [
-      { id: 'theme', label: 'theme', kind: 'select', options: [...THEMES],
-        title: 'the panels and controls, and the canvas behind the cells; the spatial view and scatter plots are dark in every theme' },
+      { id: 'theme', label: 'Theme', kind: 'select', options: [...THEMES],
+        title: 'The panels and controls, and the canvas behind the cells. The spatial view and scatter plots are dark in every theme.' },
     ] },
     { title: 'Continuous', items: [
-      { id: 'seq_palette', label: 'sequential palette', kind: 'palette',
-        options: ['viridis', 'magma', 'inferno', 'plasma', 'cividis', 'turbo', 'gray', 'blue-red'] },
-      { id: 'div_palette', label: 'divergent palette', kind: 'palette',
-        options: ['blue-white-red', 'RdBu', 'PuOr', 'PRGn'] },
-      { id: 'scale_style', label: 'default style', kind: 'select', options: ['divergent', 'sequential'] },
-      { id: 'gene_style', label: 'gene coloring', kind: 'select', options: ['default', 'divergent', 'sequential'],
-        title: 'style of the color scale genes share; default: the default style' },
+      { id: 'seq_palette', label: 'Sequential palette', kind: 'palette',
+        options: ['viridis', 'magma', 'inferno', 'plasma', 'cividis', 'turbo', 'gray', 'blue-red'],
+        title: 'Colors of sequential (low to high) scales.' },
+      { id: 'div_palette', label: 'Divergent palette', kind: 'palette',
+        options: ['blue-white-red', 'RdBu', 'PuOr', 'PRGn'],
+        title: 'Colors of divergent scales, centered on a midpoint.' },
+      { id: 'scale_style', label: 'Continuous scale style', kind: 'select', options: ['divergent', 'sequential'],
+        title: 'Style a continuous color scale starts in.' },
+      { id: 'gene_style', label: 'Gene color scale style', kind: 'select', options: ['default', 'divergent', 'sequential'],
+        title: 'Style of the color scale genes share; default follows the continuous scale style.' },
     ] },
     { title: 'Categories', items: [
-      { id: 'cat_palette', label: 'category palette', kind: 'catpal', options: ['default', 'vivid', 'okabe_ito'] },
-      { id: 'tx_palette', label: 'transcript palette', kind: 'select', options: ['default', 'vivid'] },
+      { id: 'cat_palette', label: 'Category palette', kind: 'catpal', options: ['default', 'vivid', 'okabe_ito'],
+        title: 'Colors of categories such as clusters; okabe_ito is colorblind-safe.' },
+      { id: 'tx_palette', label: 'Transcript palette', kind: 'select', options: ['default', 'vivid'],
+        title: 'Colors of transcript points.' },
     ] },
     { title: 'Canvas', items: [
-      { id: 'background', label: 'background', kind: 'color',
-        title: 'color behind the cells; unset, the theme\'s' },
+      { id: 'background', label: 'Background color', kind: 'color',
+        title: 'Color behind the cells; unset, the theme\'s.' },
     ] },
   ] },
   { title: 'Cells', groups: [{ title: null, items: [
-    { id: 'outline_color', label: 'outline color', kind: 'color' },
-    { id: 'selection_color', label: 'selection color', kind: 'color' },
-    { id: 'outline_width', label: 'outline width (px)', kind: 'number', min: 0, max: 10, step: 0.01 },
-    { id: 'outline_opacity', label: 'outline opacity', kind: 'range', min: 0, max: 1, step: 0.05 },
-    { id: 'fill_opacity', label: 'fill opacity', kind: 'range', min: 0, max: 1, step: 0.05 },
-    { id: 'draw_polygons', label: 'cell polygons', kind: 'select', options: ['on', 'off'],
-      title: 'off: cells with polygons draw as their mark at every zoom (a viewer\'s own: set_mark(polygons =))' },
-    { id: 'polygons_every_zoom', label: 'polygons at every zoom up to (cells)', kind: 'number',
+    { id: 'outline_color', label: 'Outline color', kind: 'color', title: 'Color of cell outlines.' },
+    { id: 'selection_color', label: 'Selection color', kind: 'color', title: 'Color selected cells draw in.' },
+    { id: 'outline_width', label: 'Outline width (px)', kind: 'number', min: 0, max: 10, step: 0.01,
+      title: 'Width of cell outlines, in screen pixels.' },
+    { id: 'outline_opacity', label: 'Outline opacity', kind: 'range', min: 0, max: 1, step: 0.05,
+      title: 'Opacity of cell outlines, 0 to 1.' },
+    { id: 'fill_opacity', label: 'Fill opacity', kind: 'range', min: 0, max: 1, step: 0.05,
+      title: 'Opacity of a colored cell\'s polygon fill, 0 to 1.' },
+    { id: 'draw_polygons', label: 'Draw cell polygons', kind: 'select', options: ['on', 'off'],
+      title: 'Off: cells with polygons draw as their mark at every zoom (a viewer\'s own: set_mark(polygons =)).' },
+    { id: 'polygons_max_cells', label: 'Max cell polygons', kind: 'number',
       min: 0, max: 1e9, step: 1000,
-      title: 'with more cells, cells under 2 px draw as circles and outlines load only where cells are wider' },
+      title: 'With more cells than this on screen, cells draw as dots and polygons stop loading. A dataset within it shows polygons at every zoom. 0: no limit.' },
+    { id: 'polygon_render_distance', label: 'Polygon render distance', kind: 'select', unit: ' \u00b5m',
+      options: ['20', '50', '100', '200', '500', '1000', '2000', '5000'],
+      title: 'In a dataset with more cells than the max, cells draw as dots until the scale bar shows this length or less, then as their polygons.' },
   ] }] },
   { title: 'Expression', groups: [{ title: null, items: [
-    { id: 'expr_values', label: 'picker opens on', kind: 'values' },
-    { id: 'de_values', label: 'comparison values', kind: 'values' },
-    { id: 'color_by', label: 'color by at launch', kind: 'text', placeholder: 'e.g. cell_type, leiden_clus',
-      title: 'the first of these metadata columns present colors the cells when a viewer starts' },
+    { id: 'expr_values', label: 'Gene picker values', kind: 'values',
+      title: 'Expression values the gene picker opens on, when the object has them.' },
+    { id: 'de_values', label: 'Comparison values', kind: 'values',
+      title: 'Expression values that comparing selections reads, when the object has them.' },
+    { id: 'color_by', label: 'Color by at launch', kind: 'text', placeholder: 'e.g. cell_type, leiden_clus',
+      title: 'Comma-separated metadata columns; the first one present colors the cells when a viewer starts.' },
   ] }] },
   { title: 'Analysis', groups: [{ title: null, items: [
-    { id: 'threads', label: 'background threads', kind: 'number', min: 1, max: 256, step: 1 },
-    { id: 'history', label: 'runs kept in History', kind: 'number', min: 1, max: 1000, step: 1 },
-    { id: 'network_dir', label: 'saved networks folder', kind: 'text', placeholder: 'GiottoLens user cache' },
+    { id: 'threads', label: 'Background threads', kind: 'number', min: 1, max: 256, step: 1,
+      title: 'Threads analyses run with by default.' },
+    { id: 'history', label: 'Runs kept in History', kind: 'number', min: 1, max: 1000, step: 1,
+      title: 'How many analysis runs the History list keeps.' },
+    { id: 'network_dir', label: 'Saved networks folder', kind: 'text', placeholder: 'GiottoLens user cache',
+      title: 'Folder spatial networks are saved in; empty, the GiottoLens user cache.' },
   ] }] },
   { title: 'Projects', groups: [{ title: null, items: [
-    { id: 'import_dir', label: 'new projects folder', kind: 'text', placeholder: 'folder of the project open',
-      title: 'the folder the new-project dialog starts in' },
+    { id: 'import_dir', label: 'New projects folder', kind: 'text', placeholder: 'folder of the project open',
+      title: 'Folder the new-project dialog starts in; empty, the folder of the project open.' },
   ] }] },
   { title: 'Developer', groups: [{ title: null, items: [
-    { id: 'perf_monitor', label: 'performance monitor', kind: 'select', options: ['off', 'on'],
-      title: 'frame rate, drawing and loading figures over the spatial view, with the benchmark (viewer$perf(), viewer$benchmark())' },
+    { id: 'perf_monitor', label: 'Performance monitor', kind: 'select', options: ['off', 'on'],
+      title: 'Frame rate, drawing and loading figures over the spatial view, with the benchmark (viewer$perf(), viewer$benchmark()).' },
   ] }] },
 ];
 
@@ -94,13 +110,15 @@ function control(it: Item): HTMLElement {
   const row = el('div', 'pref-row' + (changed ? ' pref-set' : ''));
   row.dataset.pref = it.id;
   const lab = el('label', '', it.label);
-  lab.title = it.title ?? it.label;
+  lab.title = `${it.label} (${it.id})`;
   const box = el('div', 'pref-ctl');
   if (it.kind === 'select' || it.kind === 'palette' || it.kind === 'catpal') {
     const s = el('select', 'ctl-select') as HTMLSelectElement;
-    for (const o of it.options!) s.append(new Option(o + (o === def[it.id] ? ' (default)' : ''), o));
+    for (const o of it.options!)
+      s.append(new Option(o + (it.unit ?? '') + (o === String(def[it.id]) ? ' (default)' : ''), o));
     s.value = String(v);
-    s.addEventListener('change', () => setPref(it.id, s.value));
+    // a number preference picked from a list is sent as a number
+    s.addEventListener('change', () => setPref(it.id, typeof def[it.id] === 'number' ? +s.value : s.value));
     box.append(s);
     if (it.kind === 'palette') {
       const bar = el('div', 'pref-bar');
@@ -162,6 +180,8 @@ function control(it: Item): HTMLElement {
   rs.style.visibility = changed ? 'visible' : 'hidden';
   rs.addEventListener('click', () => resetPref([it.id]));
   row.append(lab, box, rs);
+  // What the preference does, under its control
+  if (it.title) row.append(el('div', 'pref-hint', it.title));
   return row;
 }
 

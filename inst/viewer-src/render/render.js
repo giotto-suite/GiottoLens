@@ -13,7 +13,7 @@ import { requestRender } from './schedule.js';
 import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
-import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, outlineScale } from './marks.ts';
+import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, cellsInView, outlineScale } from './marks.ts';
 import { liveView } from '../selection/live.ts';
 import { SolidPolygonLayer, ScatterplotLayer, PathLayer, PolygonLayer, TextLayer } from 'deck.gl';
 import { imageLayer } from './image-layer.ts';
@@ -119,9 +119,10 @@ export function renderLayers(view) {
     // their mark where they do not
     const mark      = drawnMark(cellLayer, s.cellMark);
     const mode      = drawMode();
-    const polygons  = geometry && drawsPolygons(cellLayer, viewState.zoom, state.cells.n,
-      polygonsOn(s.cellMark));
-    const tiles     = polygons ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
+    const inView    = geometry ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
+    const polygons  = geometry && drawsPolygons(viewState.zoom, state.cells.n,
+      polygonsOn(s.cellMark), cellsInView(inView));
+    const tiles     = polygons ? inView : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
     const colors    = state.cellColors;
     const mask      = sel.mask;

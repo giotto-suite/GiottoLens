@@ -803,9 +803,9 @@
     .an-hint.an-weak { color: var(--warn-text); border-color: var(--warn-deep); }
     .an-feats { flex: 1; min-width: 0; color: var(--fg-3); font-family: monospace; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* Preferences (ui/preferences.ts): a dialog like the project dialog's */
-    .start.pref-dialog { width: min(520px, calc(100% - 32px)); gap: 6px; }
+    .start.pref-dialog { width: min(720px, calc(100% - 32px)); gap: 6px; }
     .pref-dialog-body { margin: 0 -18px -16px; border-top: 1px solid var(--bg-2); }
-    .pref-panel { padding: 0; }
+    .pref-panel { padding: 0; container-type: inline-size; }
     .pref-panel details { border-bottom: 1px solid var(--bg-2); }
     .pref-panel summary { list-style: none; cursor: pointer; padding: 6px 10px; display: flex; align-items: center; font-weight: 600; color: var(--fg-0); }
     .pref-panel summary::-webkit-details-marker { display: none; }
@@ -815,10 +815,16 @@
     .pref-panel .pref-sub > summary { font-weight: 500; padding-left: 22px; color: var(--fg-1); }
     .pref-title { flex: 1; }
     .pref-count { color: var(--accent-fg); font-weight: 400; font-size: 11px; }
-    .pref-body { padding: 2px 8px 8px 22px; }
+    .pref-body { padding: 2px 12px 10px 22px; }
     .pref-sub .pref-body { padding-left: 32px; }
-    .pref-row { display: grid; grid-template-columns: 104px 1fr 14px; align-items: center; gap: 6px; margin: 5px 0; }
-    .pref-row > label { color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pref-row { display: grid; grid-template-columns: minmax(150px, 36%) 1fr 14px; align-items: center; column-gap: 12px; row-gap: 2px; margin: 8px 0; }
+    .pref-row > label { color: var(--fg-1); line-height: 1.3; overflow-wrap: anywhere; }
+    .pref-hint { grid-column: 2; color: var(--fg-3); font-size: 11px; line-height: 1.35; }
+    @container (max-width: 440px) {
+      .pref-row { grid-template-columns: 1fr 14px; }
+      .pref-row > label { grid-column: 1 / -1; }
+      .pref-hint { grid-column: 1; }
+    }
     .pref-row.pref-set > label { color: var(--fg-0); }
     .pref-row.pref-set > label::before { content: '\2022  '; color: var(--accent-fg); }
     .pref-ctl { min-width: 0; }
