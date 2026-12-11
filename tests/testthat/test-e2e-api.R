@@ -79,6 +79,11 @@ test_that("R drives the viewer: select, state, view, colour, screenshot, log", {
     expect_error(v$set_color_scale("score", preset = "nope"), "preset must be one of")
     v$set_color_scale("score", reset = TRUE)
     expect_null(v$state()$config$colorScales$score)
+    # A scale with no style set is sequential on values that are all >= 0
+    v$color_by("score")
+    expect_true(browser_wait(br, "window.__giottolens.state.colorLegend?.style === 'sequential'", 10))
+    expect_true(browser_wait(br,
+        "document.querySelector('[data-section=cells] .scale-style')?.value === 'sequential'"))
     v$set_color_scale("score", style = "sequential", midpoint = 2, limits = c(1, 5))
     sc <- v$state()$config$colorScales$score
     expect_identical(sc$style, "sequential")

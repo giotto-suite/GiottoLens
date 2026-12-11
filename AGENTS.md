@@ -472,12 +472,14 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 
 ### Continuous color scales
 
-- `render/colors.ts` follows GiottoVisuals' continuous options: `style` divergent (default;
-  centered on `midpoint`, default the median, stretched by the larger side as ggplot2's
+- `render/colors.ts` follows GiottoVisuals' continuous options: `style` divergent
+  (centered on `midpoint`, default the median, stretched by the larger side as ggplot2's
   `rescale_mid`) or sequential (low limit to high), `preset` or custom colors, `reverse`,
   `limits` (clamped). Default colors per style are Giotto's (`DEFAULT_PRESET`), or the
   `seq_palette` / `div_palette` preferences; `scale_style` and `gene_style` set the style of
-  a scale that names none (`scaleStyle()`, `columnScale()`). The legend (`panels/cells.ts`),
+  a scale that names none (`scaleStyle()`, `columnScale()`). `scale_style` `auto` (default) is
+  divergent only when the column's min < 0 < max, so the style drawn depends on the data:
+  read it from the legend (`style`), not from `scaleStyle(lg.scale)`. The legend (`panels/cells.ts`),
   `set_color_scale` in `core/remote.js` and R's `set_color_scale()` take the same fields.
   The legend's bar spans the data range (`barColors()`, `SLIDER_STEPS`) with low, mid and
   high handles on it; `dragHandle()` / `autoHandle()` turn a drag or double-click into a

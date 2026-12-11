@@ -13,7 +13,7 @@ import type { Theme } from '../ui/theme.ts';
 export interface Prefs {
   seq_palette: string;
   div_palette: string;
-  scale_style: 'divergent' | 'sequential';
+  scale_style: 'auto' | 'divergent' | 'sequential';
   gene_style: 'default' | 'divergent' | 'sequential';
   cat_palette: 'default' | 'vivid' | 'okabe_ito';
   tx_palette: 'default' | 'vivid';
@@ -42,7 +42,7 @@ export type PrefName = keyof Prefs;
 
 // Used until R sends its defaults; the same as R's .lens_pref_spec()
 export const BUILTIN: Prefs = {
-  seq_palette: 'viridis', div_palette: 'blue-white-red', scale_style: 'divergent',
+  seq_palette: 'turbo', div_palette: 'blue-white-red', scale_style: 'auto',
   gene_style: 'default', cat_palette: 'default',
   tx_palette: 'default', theme: 'dark', background: '#0d1117', outline_color: '#000000', selection_color: '#ffdc32', outline_width: 1,
   polygons_max_cells: 5000000, polygon_render_distance: 0, dot_density: 1, slow_warning: 'on', draw_polygons: 'on',

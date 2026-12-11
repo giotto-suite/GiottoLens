@@ -12,13 +12,13 @@
 # (one of `choices`), "number" (between `min` and `max`, whole with
 # `integer`), "color" ("#rrggbb") or "text"
 .lens_pref_spec <- function() list(
-    seq_palette = list(type = "choice", default = "viridis",
+    seq_palette = list(type = "choice", default = "turbo",
         choices = c("viridis", "magma", "inferno", "plasma", "cividis", "turbo", "gray",
             "blue-red")),
     div_palette = list(type = "choice", default = "blue-white-red",
         choices = c("blue-white-red", "RdBu", "PuOr", "PRGn")),
-    scale_style = list(type = "choice", default = "divergent",
-        choices = c("divergent", "sequential")),
+    scale_style = list(type = "choice", default = "auto",
+        choices = c("auto", "divergent", "sequential")),
     gene_style = list(type = "choice", default = "default",
         choices = c("default", "divergent", "sequential")),
     cat_palette = list(type = "choice", default = "default",
@@ -151,8 +151,10 @@
 #' Preferences:
 #' * `seq_palette`, `div_palette`: palette of sequential and divergent color
 #'   scales.
-#' * `scale_style`: style of a continuous scale, `"divergent"` or
-#'   `"sequential"`.
+#' * `scale_style`: style of a continuous scale that sets none, `"auto"`,
+#'   `"divergent"` or `"sequential"`. `"auto"` (the default) is divergent
+#'   for values on both sides of 0 and sequential otherwise, so expression
+#'   and counts, never negative, run from low to high.
 #' * `gene_style`: style of the color scale genes share (every expression
 #'   item, adr/0024); `"default"` takes `scale_style`.
 #' * `cat_palette`: colors of categories, `"default"`, `"vivid"` or

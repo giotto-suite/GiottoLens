@@ -1063,9 +1063,12 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   `gradient_limits`): a divergent scale centers its colors on a
         #'   midpoint (default the median), a sequential one runs them from the
         #'   low limit to the high one. Colors are a preset or custom ones,
-        #'   spaced evenly; values beyond the limits take the end colors. The
-        #'   default is Giotto's: divergent, `"blue-white-red"`; a sequential
-        #'   scale without a preset is `"viridis"`. Every gene shares one scale.
+        #'   spaced evenly; values beyond the limits take the end colors. A
+        #'   scale without a style is sequential unless the values lie on both
+        #'   sides of 0, as expression and counts never do (preference
+        #'   `scale_style`, [lens_preferences()]); without a preset a divergent
+        #'   scale is `"blue-white-red"` and a sequential one `"turbo"`
+        #'   (preferences `div_palette`, `seq_palette`). Every gene shares one scale.
         #'   The viewer's legend sets the same values. `NULL` arguments leave a
         #'   setting as is.
         #' @param column Continuous column, or `"@gene"` for the scale of the
