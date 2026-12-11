@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { deleteText, firstTab, isAuto, listed, listedSaves, mayClose, when, type Save, type Snapshot } from '../../ui/start.ts';
+import { deleteSnapshotText, deleteText, firstTab, isAuto, listed, listedSaves, mayClose, pruneText, when,
+  type Save, type Snapshot } from '../../ui/start.ts';
 
 const snap = (name: string, creator: string | null, keep: boolean | null): Snapshot => ({
   name, tag: `${name}.x`, created: '2026-11-12T19:55:13Z', creator, keep, description: null,
-  spat_units: [], feat_types: [],
+  spat_units: [], feat_types: [], parents: [], bytes: null, own_bytes: null,
 });
 
 describe('start page snapshot list', () => {
@@ -62,5 +63,29 @@ describe('project dialog', () => {
     expect(mayClose(true, true)).toBe(false);
     expect(mayClose(false, false)).toBe(false);
     expect(mayClose(false, true)).toBe(false);
+  });
+});
+
+describe('start page snapshot tree', () => {
+  const save = (name: string, snapshot: string): Save => ({
+    name, kind: 'save', updated: null, description: null, labels: [], snapshot, current: false,
+  });
+
+  it('says what deleting a snapshot frees, and names the saves on it', () => {
+    const s = { ...snap('clustered', 'user', true), own_bytes: 2.5e9 };
+    expect(deleteSnapshotText(s, [])).toMatch(/^Delete clustered\? .*frees 2\.5 GB\. Objects made from it stay\.$/);
+    expect(deleteSnapshotText({ ...s, own_bytes: 0 }, [])).not.toMatch(/frees/);
+    expect(deleteSnapshotText(s, [save('qc', 'clustered')])).toMatch(/The save qc is on it/);
+    expect(deleteSnapshotText(s, [save('a', 'clustered'), save('b', 'clustered')])).toMatch(/2 saves are on it/);
+  });
+
+  it('warns that recent work no object holds may be in use', () => {
+    const now = Date.parse('2026-12-11T12:00:00Z');
+    const disk = (newest: string | null) => ({
+      vault: 0, snapshots: 0, graced: { n: 0, bytes: 0 }, prunable: { n: 3, bytes: 1.2e6, newest },
+    });
+    expect(pruneText(disk('2026-12-11T11:50:00Z'), now)).toMatch(/3 artifacts .*1\.2 MB.*10 minutes ago/);
+    expect(pruneText(disk('2026-12-01T00:00:00Z'), now)).not.toMatch(/ago/);
+    expect(pruneText(disk(null), now)).not.toMatch(/ago/);
   });
 });

@@ -89,3 +89,4 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0036](0036-new-projects-made-from-a-dataset-named-from-its-run.md) | New projects are made from a dataset on the start page, named from the run's files | Proposed | 2026-11-25 |
 | [0037](0037-polygon-cells-drawn-as-polygons-up-to-a-cap.md) | Cells with polygons are drawn as polygons at every zoom, up to a cell count | Proposed | 2026-12-05 |
 | [0038](0038-an-import-runs-the-reader-several-per-project.md) | An import runs the reader and saveGiotto(); a project takes several, and nothing undoes them | Proposed | 2026-12-10 |
+| [0039](0039-snapshots-shown-as-a-tree-deleted-and-pruned-from-the-page.md) | Snapshots are shown as a tree; the page deletes them and prunes | Proposed | 2026-12-11 |

@@ -14,11 +14,15 @@
     suppressMessages(GiottoDisk::gDirSource(normalizePath(path)))
 }
 
-# The live snapshots of `src`, newest first, as the start page lists them,
-# with the spatial units and feature types each one's manifest.json records
-# (none for a snapshot saved without one)
+# The live snapshots of `src`, newest first, as the start page lists them
+# and draws their tree (adr/0039), with the spatial units and feature types
+# each one's manifest.json records (none for a snapshot saved without one).
+# `parents`: the live snapshots each was made from (.live_parents()).
+# `bytes`: what it reaches, its folder included; `own_bytes`: what deleting
+# it and pruning would free.
 .project_snapshots <- function(src) {
-    info <- GiottoDisk::snapshotInfo(src)
+    all <- GiottoDisk::snapshotInfo(src, deleted = TRUE, sizes = TRUE)
+    info <- all[!all$deleted, , drop = FALSE]
     info <- info[order(info$created, decreasing = TRUE), , drop = FALSE]
     # A snapshot saved before snapshot.json existed has no creator, keep or
     # description: null to the page
@@ -34,9 +38,48 @@
             keep        = val(info$keep[[i]]),
             description = val(info$description[[i]]),
             spat_units  = as.list(keys$spat_units),
-            feat_types  = as.list(keys$feat_types)
+            feat_types  = as.list(keys$feat_types),
+            parents     = as.list(.live_parents(all, info$tag[[i]])),
+            bytes       = info$object_bytes[[i]] + info$own_bytes[[i]] + info$shared_bytes[[i]],
+            own_bytes   = info$object_bytes[[i]] + info$own_bytes[[i]]
         )
     })
+}
+
+# The live snapshots `tag` was made from, main line first. A deleted parent
+# keeps its sidecar, so the line goes on through it to the live ones it was
+# made from; a parent whose folder is gone ends it.
+.live_parents <- function(all, tag) {
+    out <- character()
+    seen <- tag
+    walk <- function(t) {
+        for (p in as.character(unlist(all$parents[[match(t, all$tag)]]))) {
+            if (p %in% seen) next
+            seen <<- c(seen, p)
+            i <- match(p, all$tag)
+            if (is.na(i)) next
+            if (all$deleted[[i]]) walk(p) else out <<- c(out, p)
+        }
+    }
+    walk(tag)
+    out
+}
+
+# A project's disk use for the start page, from GiottoDisk::sourceInfo():
+# the vault and snapshot folders, and what sourcePrune() would free now
+# (`prunable`, with when the newest of it was written) or keeps for deleted
+# snapshots in their grace period (`graced`)
+.project_disk <- function(src) {
+    s <- GiottoDisk::sourceInfo(src)
+    newest <- s$prunable$newest
+    list(
+        vault     = s$bytes[["vault"]],
+        snapshots = s$bytes[["snapshots"]],
+        prunable  = list(n = s$prunable$n, bytes = s$prunable$bytes,
+            newest = if (length(newest) && !is.na(newest))
+                format(newest, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
+        graced    = list(n = s$graced$n, bytes = s$graced$bytes)
+    )
 }
 
 # The platform recorded at import (`extra$platform`, .jw_import()) on
