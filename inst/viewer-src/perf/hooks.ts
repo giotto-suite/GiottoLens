@@ -49,21 +49,3 @@ export function setDrawMode(m: DrawMode, cache: boolean = cacheOn): void {
   mode = m;
   cacheOn = cache;
 }
-
-// Whether deck.gl picks the cell marks (render/marks.ts cellMarkLayer()) on
-// every frame the mouse moves, as before ui/cell-hover.ts; for measuring what
-// that costs (benchmark `pick`). Kept for the page only.
-let cellPick = false;
-export const cellPicking = (): boolean => cellPick;
-export function setCellPicking(on: boolean): void { cellPick = on; }
-
-// deck.gl drew a frame (spatial/view.ts onAfterRender): the pan leg's input
-// delay is measured to it (perf/pan.ts)
-let onDraw: ((now: number) => void) | null = null;
-export function onDeckDraw(fn: ((now: number) => void) | null): void { onDraw = fn; }
-export function noteDeckDraw(): void { onDraw?.(performance.now()); }
-
-// The cell tooltip's lookups of the cell under the pointer (ui/cell-hover.ts), ms
-let lookups: number[] = [];
-export function noteLookup(ms: number): void { if (on) lookups.push(ms); }
-export function takeLookups(): number[] { const v = lookups; lookups = []; return v; }

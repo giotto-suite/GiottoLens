@@ -10,7 +10,6 @@ import { prefs } from '../core/prefs.ts';
 // @ts-ignore: plain JS module
 import { POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
 import { scaleBarMicrons } from '../ui/scalebar.ts';
-import { cellPicking } from '../perf/hooks.ts';
 
 export interface Mark {
   shape: 'circle' | 'square' | 'hex' | 'dot';
@@ -167,11 +166,12 @@ export function markRadius(mark: Mark | undefined, zoom: number, trueSize = fals
   return Math.max(m.size / 2, min) + px;
 }
 
-// Not picked by deck.gl unless the benchmark asks (perf/hooks.ts cellPicking()):
-// the tooltip finds the cell under a resting pointer itself (ui/cell-hover.ts)
+// Not picked by deck.gl, which would draw every instance and read the pixel back
+// on each frame the mouse moves: the tooltip finds the cell under a resting
+// pointer itself (ui/cell-hover.ts)
 export function cellMarkLayer({ mark, zoom, data, opacity, onHover, id = '', trueSize = false, share }: CellLayerOptions) {
   const thin = share != null && !!(data as any)?.attributes?.getFilterValue;
-  const common = { data: data as any, opacity, pickable: cellPicking(), onHover,
+  const common = { data: data as any, opacity, pickable: false, onHover,
     ...(thin && { extensions: [RANK_FILTER], filterRange: [0, share] }) };
   if (!showsShape(mark, zoom)) {
     return new ScatterplotLayer({ id: 'cell-centroids' + id, ...common,

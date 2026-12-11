@@ -22,7 +22,7 @@ import { attachSlowNotice, noteMotion } from '../ui/slow-notice.ts';
 import { attachRegistration, onMainView } from '../ui/registration.ts';
 import { spatialView, setSpatialView, type SpatialView } from './current.ts';
 import type { PanelCtx, PanelHandle } from '../panels/dock.ts';
-import { noteDeckMetrics, noteDeckDraw } from '../perf/hooks.ts';
+import { noteDeckMetrics } from '../perf/hooks.ts';
 
 const TEMPLATE = `
   <canvas class="deck-canvas"></canvas>
@@ -137,7 +137,6 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
     viewState: { target: [0, 0, 0], zoom: 0 }, controller: { doubleClickZoom: false },
     onViewStateChange: ({ viewState }: any) => moveView(view, viewState), layers: [],
     _onMetrics: (m: any) => noteDeckMetrics(m),
-    onAfterRender: () => noteDeckDraw(),
   } as any);
   setSpatialView(view);
   dragPan(canvas, () => view.viewState, (vs: any) => moveView(view, vs), { signal: off.signal });

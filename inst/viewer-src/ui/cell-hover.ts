@@ -1,7 +1,7 @@
 // The tooltip of a cell drawn as a dot or mark (render/marks.ts), found on the
 // CPU once the pointer rests. deck.gl's own hover picking draws every pickable
 // instance and reads the pixel back on each frame the mouse moves, which
-// stalls panning with millions of dots (benchmark `hover`), so the mark layers
+// stalls panning with millions of dots, so the mark layers
 // are not pickable. Polygon fills keep deck.gl's picking: their count is held
 // to polygons_max_cells.
 import { state } from '../core/state.js';
@@ -9,7 +9,6 @@ import { state } from '../core/state.js';
 import { clientToWorld } from './dom.js';
 // @ts-ignore: plain JS module
 import { showCellTooltip, hideCellTooltip } from './tooltip.js';
-import { noteLookup } from '../perf/hooks.ts';
 
 // The pointer rests this long before the cell under it is looked up
 export const HOVER_REST_MS = 100;
@@ -61,9 +60,7 @@ export function attachCellHover(view: { canvas: HTMLCanvasElement; viewState: an
     const vs = view.viewState;
     if (!targets || !vs || !state.cellPositions) return;
     const [x, y] = clientToWorld(clientX, clientY, canvas, vs);
-    const t0 = performance.now();
     const idx = nearestCell(state.cellPositions, targets.runs, x, y, targets.radius, targets.ranks, targets.share);
-    noteLookup(performance.now() - t0);
     if (idx < 0) return;
     const r = canvas.getBoundingClientRect();
     showCellTooltip(idx, clientX - r.left, clientY - r.top);

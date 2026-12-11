@@ -1512,21 +1512,6 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @param speed Pace of the path; `2` runs it in half the time
         #' @param mode,cache As in `draw_mode()`, set before the run; `NULL`
         #'   keeps the current ones
-        #' @param hover `TRUE` moves a mouse over the view every frame, with no
-        #'   button held, so deck.gl picks for the tooltip as it does between
-        #'   hand drags
-        #' @param path The camera path: `"tour"`, the zooms and pans above; or
-        #'   `"pan"`, hand panning at the fitted view: six drags through the
-        #'   viewer's own mouse handling, each followed by the mouse moving back
-        #'   with no button held and resting (the cell tooltip looks up its
-        #'   cell), about 10 s. Its summary adds `input_ms_*`, from each drag
-        #'   move being due to the first frame drawn after it (a move a busy page
-        #'   held back counts its wait); `lookup_ms_*`, the tooltip's lookups;
-        #'   and `pan_px`, how far the camera moved. `speed` and `hover` apply
-        #'   to the tour only.
-        #' @param pick `TRUE` has deck.gl pick cells drawn as dots or marks on
-        #'   every frame the mouse moves, as before their tooltip waited for the
-        #'   pointer to rest; for comparing. `NULL` or `FALSE`: the usual way
         #' @param timeout Seconds to wait for the result
         #' @return A list: `summary`, a one-row data.frame (frame rate, frame
         #'   and layer build times in ms, deck.gl's buffer rebuild time, tiles
@@ -1536,13 +1521,10 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   `tile_cache`); `frames`, a data.frame with one row per frame;
         #'   and `holds`, the ms from each stop until all tiles in view loaded
         #'   (`NA`: not before the next move).
-        benchmark = function(cold = TRUE, speed = 1, mode = NULL, cache = NULL, hover = FALSE,
-                             pick = NULL, path = c("tour", "pan"), timeout = 180) {
+        benchmark = function(cold = TRUE, speed = 1, mode = NULL, cache = NULL, timeout = 180) {
             if (!is.null(mode)) mode <- match.arg(mode, c("simplified", "outlines"))
-            path <- match.arg(path)
             r <- private$request("benchmark", Filter(Negate(is.null), list(cold = isTRUE(cold),
-                speed = speed, mode = mode, cache = if (!is.null(cache)) isTRUE(cache),
-                hover = isTRUE(hover), pick = if (!is.null(pick)) isTRUE(pick), path = path)),
+                speed = speed, mode = mode, cache = if (!is.null(cache)) isTRUE(cache))),
                 timeout = timeout)
             num <- function(v) vapply(v, function(x) if (is.null(x)) NA_real_ else as.numeric(x), 0)
             one <- function(x) if (is.null(x)) NA else x

@@ -143,10 +143,6 @@ export interface RunRecord {
   long_tasks: number;          // main-thread tasks over 50 ms (Chrome)
   long_task_ms: number;
   tile_cache: boolean;
-  path: string;                // 'tour' or 'pan' (perf/monitor.ts BenchPath)
-  input_ms: number[];          // pan: each drag move, from due to the first draw after it (perf/pan.ts)
-  lookup_ms: number[];         // the cell tooltip's lookups (ui/cell-hover.ts)
-  pan_px: number;              // pan: farthest the camera moved from where it began, px
 }
 
 const r1 = (x: number): number => Number.isFinite(x) ? Math.round(x * 10) / 10 : NaN;
@@ -160,9 +156,7 @@ export function summarize(run: RunRecord): Record<string, number | string | bool
   const moving = f.filter(x => x.moving);
   const drawn = f.filter(x => x.outlined > 0);
   const levels = [...new Set(f.map(x => x.lod_um))].sort((a, b) => a - b);
-  const movingFt = moving.map(x => x.frame_ms);
   return {
-    path: run.path,
     mode: run.mode,
     tile_cache: run.tile_cache,
     cold: run.cold,
@@ -177,17 +171,6 @@ export function summarize(run: RunRecord): Record<string, number | string | bool
     frame_ms_max: r1(ft.length ? Math.max(...ft) : NaN),
     long_frames_33: ft.filter(x => x > 33.4).length,
     long_frames_50: ft.filter(x => x > 50).length,
-    frame_ms_moving_p95: r1(quantile(movingFt, 0.95)),
-    frame_ms_moving_max: r1(movingFt.length ? Math.max(...movingFt) : NaN),
-    long_frames_moving_33: movingFt.filter(x => x > 33.4).length,
-    input_events: run.input_ms.length,
-    input_ms_p50: r1(quantile(run.input_ms, 0.5)),
-    input_ms_p95: r1(quantile(run.input_ms, 0.95)),
-    input_ms_max: r1(run.input_ms.length ? Math.max(...run.input_ms) : NaN),
-    lookups: run.lookup_ms.length,
-    lookup_ms_p50: r1(quantile(run.lookup_ms, 0.5)),
-    lookup_ms_max: r1(run.lookup_ms.length ? Math.max(...run.lookup_ms) : NaN),
-    pan_px: r1(run.pan_px),
     render_ms_p50: r1(quantile(f.map(x => x.render_ms), 0.5)),
     render_ms_p95: r1(quantile(f.map(x => x.render_ms), 0.95)),
     render_ms_max: r1(f.length ? Math.max(...f.map(x => x.render_ms)) : NaN),

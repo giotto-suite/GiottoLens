@@ -57,11 +57,8 @@ describe('summarize', () => {
         frame({ t: 96, frame_ms: 16 })],
       holds: [120, NaN], final_settle_ms: 40, requests: 3, bytes: 2 * 1048576, request_ms: [10, 30],
       deck_cpu_ms: [2, 4], deck_gpu_ms: [1], gpu_mb: [50, 60], cold: true, speed: 1, mode: 'outlines', tile_cache: false, long_tasks: 2, long_task_ms: 130,
-      path: 'pan', input_ms: [10, 20, 30], lookup_ms: [0.5], pan_px: 400,
     };
     const s = summarize(run);
-    expect(s).toMatchObject({ path: 'pan', frame_ms_moving_max: 60, long_frames_moving_33: 1, input_events: 3,
-      input_ms_p50: 20, input_ms_max: 30, lookups: 1, lookup_ms_max: 0.5, pan_px: 400 });
     expect(s).toMatchObject({ frames: 4, frame_ms_max: 60, long_frames_50: 1, long_frames_33: 1, outlined_max: 20,
       vertices_max: 300, vertices_per_cell: 17.5, coverage_moving: 0.75, incomplete_frames_pct: 50,
       settle_ms_mean: 120, stops_not_settled: 1, requests: 3, mb_fetched: 2, deck_cpu_ms: 3, gpu_mb_max: 60,
