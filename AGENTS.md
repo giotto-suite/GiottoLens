@@ -40,7 +40,7 @@ R/
                folder and file dialogs: RStudio's, else the OS's (.browse(); option
                GiottoLens.dialog in tests) (adr/0019, adr/0035); what a snapshot is and
                holds from its sidecars (.object_info())
-  import.R     adding a dataset to a project (adr/0035): platforms (Xenium, MERSCOPE), the
+  import.R     adding a dataset to a project (adr/0035, adr/0038): platforms (Xenium, MERSCOPE), the
                form from Giotto's reader (.import_detect()), its values to reader arguments
                (.import_form_args()), project checks, the R code, the job (.jw_import());
                the sample's name from the run's files (.import_sample(), adr/0036)
@@ -353,10 +353,17 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `"nucleus"`, `"focus"`). A new platform is an entry in `.import_platforms()` with its
   `form` and `args`; the page draws any form.
 - Import is the one page action that creates a project: new or empty folder, parent there,
-  not cloud-synced (`.import_project_check()`). It runs as a job with `own = TRUE`: a daemon
-  of its own, no object, stopped when it ends, not cancelled by `load()`. One import at a
-  time (`private$import_job`). A failed or cancelled import removes what it wrote
-  (`.import_cleanup()`). The page opens the result with `open`; with `analyze`,
+  not cloud-synced (`.import_project_check()`); it also imports into any GiottoDisk project,
+  as many times as asked (adr/0038). It opens a project (`gDirSource()`; `sourceCreate()`
+  only for a new or empty folder), sets the artifact dump to its vault
+  (`setArtifactDumpDir(src)`), runs the reader with `backend = src`, then `saveGiotto()`, as a
+  job with `own = TRUE`: a daemon of its own, no object, stopped when it
+  ends, not cancelled by `load()`, with preference `threads` workers in future's plan for the
+  reader's tiles. One import at a time (`private$import_job`). An import writes into a
+  project only through GiottoDisk and is never undone: a failed or cancelled one leaves what
+  it wrote for `sourcePrune()`. Its snapshot name must be free in the project
+  (`.import_snapshot_check()`), by default `imported`, else `imported_2`...
+  (`.import_snapshot_default()`). The page opens the result with `open`; with `analyze`,
   `private$analyze_next` makes `open_snapshot()` of that snapshot start Preprocessing.
 - An import records its platform on the snapshot it saves (`extra$platform`, `.jw_import()`).
   `.snapshot_platform()` reads it from a snapshot or the nearest snapshot it was made from;
@@ -479,7 +486,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `import_name` (the sample's name and the default folder, adr/0036), `import_detect`,
   `import_code`, `import_run` (answered when its job ends; adr/0035). Their paths are picked
   or in the detected form (private `import_picked()`, `import_request()`); they import into a
-  project without snapshots (`project`), or into a new folder `new_project` (`name`, checked,
+  project (`project`, which `import_detect` also takes, for a snapshot name not taken), or into a new folder `new_project` (`name`, checked,
   in `parent`, picked or the default folder; private `new_project_path()`). An import's `job` messages carry `steps` and `log` (`.lens_step_tracker()` in
   jobs.R, the plan from `.import_<platform>_steps()`), and `now` (R's clock) for timers. The cell table's: `cell_ids` (also refused to a page on an
   earlier load). The saved selections' `selection` (save, remove, rename, restore; compare, answered
