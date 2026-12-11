@@ -134,7 +134,9 @@ test_that(".polygons_drawn draws polygons at every zoom within polygons_max_cell
     expect_identical(.polygons_drawn(NULL, 10), "zoomed in")
     lens_preferences(polygons_max_cells = 0)
     expect_identical(.polygons_drawn(NULL, 1e9), "always")
-    expect_error(lens_preferences(polygon_render_distance = 0))
+    # 0 (the default) is off; a length turns it on
+    expect_identical(lens_preferences()$polygon_render_distance, 0)
+    expect_error(lens_preferences(polygon_render_distance = -1))
     expect_identical(lens_preferences(polygon_render_distance = 100)$polygon_render_distance, 100)
 })
 

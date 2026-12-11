@@ -12,9 +12,12 @@ import { SCALE_PRESETS } from '../render/colors.ts';
 import { CATEGORY_PALETTES } from '../core/constants.js';
 import { THEMES } from './theme.ts';
 
-type Kind = 'select' | 'palette' | 'catpal' | 'number' | 'range' | 'color' | 'text' | 'values';
+// 'check': an 'on' / 'off' preference as a tick box; 'steps': a number
+// preference picked from `options` with a slider, and with `optional` a tick
+// box before it: unticked, the preference is 0 (off) and the slider greyed out
+type Kind = 'select' | 'palette' | 'catpal' | 'number' | 'range' | 'color' | 'text' | 'values' | 'check' | 'steps';
 interface Item { id: PrefName; label: string; kind: Kind; options?: string[]; min?: number; max?: number;
-  step?: number; placeholder?: string; title?: string; unit?: string }
+  step?: number; placeholder?: string; title?: string; unit?: string; optional?: boolean }
 interface Group { title: string | null; items: Item[] }
 
 const SECTIONS: { title: string; groups: Group[] }[] = [
@@ -55,14 +58,20 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
       title: 'Opacity of cell outlines, 0 to 1.' },
     { id: 'fill_opacity', label: 'Fill opacity', kind: 'range', min: 0, max: 1, step: 0.05,
       title: 'Opacity of a colored cell\'s polygon fill, 0 to 1.' },
-    { id: 'draw_polygons', label: 'Draw cell polygons', kind: 'select', options: ['on', 'off'],
-      title: 'Off: cells with polygons draw as their mark at every zoom (a viewer\'s own: set_mark(polygons =)).' },
+  ] }] },
+  { title: 'Performance', groups: [{ title: null, items: [
+    { id: 'draw_polygons', label: 'Draw cell polygons', kind: 'check',
+      title: 'Unticked: cells with polygons draw as their mark at every zoom (a viewer\'s own: set_mark(polygons =)).' },
     { id: 'polygons_max_cells', label: 'Max cell polygons', kind: 'number',
       min: 0, max: 1e9, step: 1000,
       title: 'With more cells than this on screen, cells draw as dots and polygons stop loading. A dataset within it shows polygons at every zoom. 0: no limit.' },
-    { id: 'polygon_render_distance', label: 'Polygon render distance', kind: 'select', unit: ' \u00b5m',
-      options: ['20', '50', '100', '200', '500', '1000', '2000', '5000'],
-      title: 'In a dataset with more cells than the max, cells draw as dots until the scale bar shows this length or less, then as their polygons.' },
+    { id: 'polygon_render_distance', label: 'Polygon render distance', kind: 'steps', unit: ' \u00b5m',
+      options: ['20', '50', '100', '200', '500', '1000', '2000', '5000'], optional: true,
+      title: 'Ticked: in a dataset with more cells than the max, cells draw as dots until the scale bar shows this length or less, then as their polygons. Unticked: polygons draw wherever the cells on screen are within the max.' },
+    { id: 'dot_density', label: 'Dot density', kind: 'number', min: 0, max: 100, step: 0.25,
+      title: 'Zoomed out, cells drawn as dots are thinned to at most this many per square pixel of the data on screen, an even sample that fills in as you zoom in. 0: every cell.' },
+    { id: 'slow_warning', label: 'Slow drawing warning', kind: 'check',
+      title: 'A note at the bottom right of the spatial view when panning or zooming drops well under 60 frames a second, pointing here.' },
   ] }] },
   { title: 'Expression', groups: [{ title: null, items: [
     { id: 'expr_values', label: 'Gene picker values', kind: 'values',
@@ -91,6 +100,8 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
 ];
 
 const ITEMS = SECTIONS.flatMap(s => s.groups.flatMap(g => g.items));
+// Where an optional slider was when last on, so a tick puts it back there
+const lastOn = new Map<PrefName, number>();
 const open = new Set<string>(['Colors', 'Colors/Page', 'Colors/Continuous']);
 
 const el = (tag: string, className = '', text = ''): HTMLElement =>
@@ -147,6 +158,43 @@ function control(it: Item): HTMLElement {
     const out = el('span', 'pref-val', String(v));
     i.addEventListener('input', () => { out.textContent = i.value; });
     i.addEventListener('change', () => setPref(it.id, +i.value));
+    box.append(i, out);
+  } else if (it.kind === 'check') {
+    const i = el('input', 'pref-check') as HTMLInputElement;
+    i.type = 'checkbox';
+    i.checked = v === 'on';
+    i.addEventListener('change', () => setPref(it.id, i.checked ? 'on' : 'off'));
+    box.append(i);
+  } else if (it.kind === 'steps') {
+    // One stop per option; a value set from R that is not one shows on the
+    // nearest. Off (optional, 0), the slider stays where it was last on.
+    const opts = it.options!.map(Number);
+    const on = !it.optional || +v! > 0;
+    if (on) lastOn.set(it.id, +v!);
+    const at = lastOn.get(it.id) ?? opts[Math.floor(opts.length / 2)];
+    const near = opts.reduce((b, o, k) => Math.abs(Math.log(o / at)) < Math.abs(Math.log(opts[b] / at)) ? k : b, 0);
+    const i = el('input', 'pref-range') as HTMLInputElement;
+    Object.assign(i, { type: 'range', min: '0', max: String(opts.length - 1), step: '1' });
+    i.value = String(near);
+    const out = el('span', 'pref-val wide', on ? `${v}${it.unit ?? ''}` : 'off');
+    i.addEventListener('input', () => { out.textContent = `${opts[+i.value]}${it.unit ?? ''}`; });
+    i.addEventListener('change', () => setPref(it.id, opts[+i.value]));
+    if (it.optional) {
+      const c = el('input', 'pref-check') as HTMLInputElement;
+      c.type = 'checkbox';
+      c.checked = on;
+      c.title = 'on or off';
+      const slide = (yes: boolean) => {
+        box.classList.toggle('pref-off', !yes);
+        i.disabled = !yes;
+        out.textContent = yes ? `${opts[+i.value]}${it.unit ?? ''}` : 'off';
+      };
+      slide(on);
+      // At once, before R sends the change back
+      c.addEventListener('change', () => { slide(c.checked); setPref(it.id, c.checked ? opts[+i.value] : 0); });
+      box.classList.add('pref-steps');
+      box.append(c);
+    }
     box.append(i, out);
   } else if (it.kind === 'color') {
     const i = el('input', 'pref-color') as HTMLInputElement;
@@ -252,6 +300,11 @@ function buildPreferences(body: HTMLElement): () => void {
   return onPrefs(() => draw());
 }
 
+// Opens the preferences at one section, expanded (the slow-drawing note,
+// ui/slow-notice.ts); set by initPreferencesButton()
+let _openAt: ((section: string) => void) | null = null;
+export function openPreferences(section: string): void { _openAt?.(section); }
+
 // The tools bar's gear: the preferences in a dialog over the page, closed by
 // its ×, a click outside it or Escape
 export function initPreferencesButton(btn: HTMLElement, signal?: AbortSignal) {
@@ -279,7 +332,13 @@ export function initPreferencesButton(btn: HTMLElement, signal?: AbortSignal) {
     btn.classList.add('active');
   });
   window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && overlay) close(); }, { signal });
-  signal?.addEventListener('abort', close);
+  _openAt = section => {
+    open.add(section);
+    if (!overlay) btn.click();
+    const d = overlay?.querySelector<HTMLDetailsElement>(`details[data-section="${section}"]`);
+    if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); }
+  };
+  signal?.addEventListener('abort', () => { close(); _openAt = null; });
 }
 
 // For tests

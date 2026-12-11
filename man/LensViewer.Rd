@@ -1405,6 +1405,9 @@ after each move) and the viewer records every frame.
   speed = 1,
   mode = NULL,
   cache = NULL,
+  hover = FALSE,
+  pick = NULL,
+  path = c("tour", "pan"),
   timeout = 180
 )}
     \if{html}{\out{</div>}}
@@ -1416,6 +1419,21 @@ after each move) and the viewer records every frame.
       \item{\code{speed}}{Pace of the path; \code{2} runs it in half the time}
       \item{\code{mode, cache}}{As in \code{draw_mode()}, set before the run; \code{NULL}
 keeps the current ones}
+      \item{\code{hover}}{\code{TRUE} moves a mouse over the view every frame, with no
+button held, so deck.gl picks for the tooltip as it does between
+hand drags}
+      \item{\code{pick}}{\code{TRUE} has deck.gl pick cells drawn as dots or marks on
+every frame the mouse moves, as before their tooltip waited for the
+pointer to rest; for comparing. \code{NULL} or \code{FALSE}: the usual way}
+      \item{\code{path}}{The camera path: \code{"tour"}, the zooms and pans above; or
+\code{"pan"}, hand panning at the fitted view: six drags through the
+viewer's own mouse handling, each followed by the mouse moving back
+with no button held and resting (the cell tooltip looks up its
+cell), about 10 s. Its summary adds \verb{input_ms_*}, from each drag
+move being due to the first frame drawn after it (a move a busy page
+held back counts its wait); \verb{lookup_ms_*}, the tooltip's lookups;
+and \code{pan_px}, how far the camera moved. \code{speed} and \code{hover} apply
+to the tour only.}
       \item{\code{timeout}}{Seconds to wait for the result}
     }
     \if{html}{\out{</div>}}

@@ -19,7 +19,8 @@ import { visibleTiles } from '../data/tiles.js';
 import { viewportSize, withZoom } from '../ui/dom.js';
 import { levelsPending } from '../data/poly-levels.ts';
 import { setPerfOn, takeRenderMs, takeSwaps, takeLodPx, lastLod, lastDeckMetrics, drawMode, tileCache, setDrawMode, DRAW_MODES,
-  type DrawMode } from './hooks.ts';
+  cellPicking, setCellPicking, onDeckDraw, takeLookups, type DrawMode } from './hooks.ts';
+import { PanDriver, panDuration } from './pan.ts';
 import { sceneOf, pathSteps, pathDuration, poseAt, summarize, framesColumns, toCsv, FRAME_COLUMNS,
   type Frame, type RunRecord } from './stats.ts';
 
@@ -46,7 +47,16 @@ interface Running {
   holdStart: number; holdStep: number; finalStart: number;
   resolve: (r: Result) => void; reject: (e: Error) => void;
   view: any; ext: any; fitZoom: number;
+  hover: boolean; pickBefore: boolean | null;   // benchmark `hover`, cell picking to restore
+  path: BenchPath;
+  pan: PanDriver | null; panStarted: boolean;    // path 'pan' (perf/pan.ts)
+  start: [number, number]; panPx: number;        // where the camera began; farthest it moved, px
 }
+/** The camera path: 'tour', zooms and pans with stops (perf/stats.ts
+ *  BENCH_PATH); 'pan', hand panning at the fitted view (perf/pan.ts) */
+export type BenchPath = 'tour' | 'pan';
+// The pan leg starts this long after the fitted view is set, once it has drawn
+const PAN_LEAD_MS = 600;
 interface Result { summary: Record<string, number | string | boolean>; frames: Frame[]; holds: number[] }
 let running: Running | null = null;
 let lastResult: Result | null = null;
@@ -109,7 +119,11 @@ function tick(now: number): void {
   let moving = false, t = 0;
   if (running) {
     t = now - running.t0;
-    moving = drive(running, t);
+    if (running.path === 'pan') moving = panDrive(running, t);
+    else {
+      moving = drive(running, t);
+      if (running.hover) hoverAt(running.view.canvas, t);
+    }
   }
   const f = sample(now, dt, t, moving);
   if (f) {
@@ -171,6 +185,32 @@ export function useDrawMode(mode: DrawMode, cache: boolean = tileCache()): void 
 
 // ── Benchmark ────────────────────────────────────────────────────────────────
 
+// A mouse moving over the canvas with no button held, as between hand drags:
+// deck.gl runs a hover pick on the next frame for each (benchmark `hover`).
+// The pointer circles the center at a third of the canvas, a turn in 4 s.
+function hoverAt(canvas: HTMLCanvasElement, t: number): void {
+  const r = canvas.getBoundingClientRect();
+  const a = (t / 4000) * 2 * Math.PI, d = Math.min(r.width, r.height) / 3;
+  const at = { bubbles: true, buttons: 0, clientX: r.left + r.width / 2 + d * Math.cos(a),
+    clientY: r.top + r.height / 2 + d * Math.sin(a) };
+  // Both, as a browser sends: deck.gl's hover comes from mousemove (mjolnir.js MoveInput)
+  canvas.dispatchEvent(new PointerEvent('pointermove', { ...at, pointerType: 'mouse', pointerId: 1, isPrimary: true }));
+  canvas.dispatchEvent(new MouseEvent('mousemove', at));
+}
+
+// The pan leg: its mouse events start after PAN_LEAD_MS; true while a drag
+// is under way. Notes how far the camera went, to check that the events moved it.
+function panDrive(r: Running, t: number): boolean {
+  if (!r.pan) return false;
+  if (!r.panStarted && t >= PAN_LEAD_MS) { r.pan.start(performance.now()); r.panStarted = true; }
+  const vs = r.view.viewState;
+  if (vs) {
+    const s = Math.pow(2, vs.zoom);
+    r.panPx = Math.max(r.panPx, Math.hypot(vs.target[0] - r.start[0], vs.target[1] - r.start[1]) * s);
+  }
+  return r.panStarted && r.pan.phase === 'drag';
+}
+
 // Moves the camera to where the path is at `t`; true while it moves
 function drive(r: Running, t: number): boolean {
   const at = poseAt(r.steps, Math.min(t, r.total));
@@ -200,7 +240,8 @@ function record(r: Running, t: number, f: Frame | null): void {
     return;
   }
   if (r.finalStart < 0) r.finalStart = t;
-  if (settled(f) || t - r.finalStart > FINAL_WAIT_MS) {
+  // The pan leg ends at the fitted view, where no polygon tiles load: no wait
+  if (r.pan || settled(f) || t - r.finalStart > FINAL_WAIT_MS) {
     r.rec.final_settle_ms = settled(f) ? t - r.finalStart : NaN;
     finish(r);
   }
@@ -209,6 +250,13 @@ function record(r: Running, t: number, f: Frame | null): void {
 function finish(r: Running): void {
   running = null;
   const rec = r.rec;
+  if (r.pan) {
+    r.pan.stop();
+    onDeckDraw(null);
+    rec.input_ms = r.pan.input_ms.slice();
+    rec.pan_px = r.panPx;
+  }
+  rec.lookup_ms = takeLookups();
   rec.requests = net.requests;
   rec.bytes = net.bytes;
   rec.request_ms = net.ms.slice();
@@ -223,15 +271,25 @@ function finish(r: Running): void {
   lastResult = result;
   if (!shown) stopLoop();
   drawHud();
+  if (r.pickBefore != null) { setCellPicking(r.pickBefore); requestRender(); }
+  // Drags that did not move the camera measured nothing
+  if (r.pan && r.panPx < 20) {
+    r.reject(new Error('the pan leg\'s mouse events did not move the camera (a drawing tool on?)'));
+    return;
+  }
   r.resolve(result);
 }
 
 let metricsTimer = 0;
 
 /** Runs the camera path from the fitted view and records its frames. `cold`
- *  drops the loaded tiles first; `speed` scales the path's pace. */
-export function runBenchmark({ cold = true, speed = 1, mode, cache }:
-    { cold?: boolean; speed?: number; mode?: DrawMode; cache?: boolean } = {}): Promise<Result> {
+ *  drops the loaded tiles first; `speed` scales the path's pace; `hover`
+ *  moves a mouse over the canvas every frame; `pick` false makes cell marks
+ *  unpickable for the run. */
+export function runBenchmark({ cold = true, speed = 1, mode, cache, hover = false, pick, path = 'tour' }:
+    { cold?: boolean; speed?: number; mode?: DrawMode; cache?: boolean; hover?: boolean; pick?: boolean;
+      path?: BenchPath } = {}): Promise<Result> {
+  if (path !== 'tour' && path !== 'pan') return Promise.reject(new Error('path must be tour or pan'));
   if (running) return Promise.reject(new Error('a benchmark is already running'));
   if (mode != null || cache != null) {
     try { useDrawMode(mode ?? drawMode(), cache ?? tileCache()); }
@@ -247,10 +305,13 @@ export function runBenchmark({ cold = true, speed = 1, mode, cache }:
   long.n = 0; long.ms = 0;
   startLoop();
   takeRenderMs();
-  const steps = pathSteps(undefined, undefined, speed);
+  takeLookups();
+  const pan = path === 'pan' ? new PanDriver(view.canvas) : null;
+  if (pan) { driveView({ ...view.viewState, ...fittedView() }); onDeckDraw(now => pan.drew(now)); }
+  const steps = pan ? [] : pathSteps(undefined, undefined, speed);
   const rec: RunRecord = { frames: [], holds: [], final_settle_ms: NaN, requests: 0, bytes: 0, request_ms: [],
     deck_cpu_ms: [], deck_gpu_ms: [], gpu_mb: [], cold, speed, mode: drawMode(), tile_cache: tileCache(),
-    long_tasks: 0, long_task_ms: 0 };
+    long_tasks: 0, long_task_ms: 0, path, input_ms: [], lookup_ms: [], pan_px: NaN };
   clearInterval(metricsTimer);
   metricsTimer = window.setInterval(() => {
     if (!running) { clearInterval(metricsTimer); return; }
@@ -261,7 +322,11 @@ export function runBenchmark({ cold = true, speed = 1, mode, cache }:
     rec.gpu_mb.push((m.gpuMemory ?? 0) / 1048576);
   }, 1000);
   return new Promise((resolve, reject) => {
-    running = { rec, t0: performance.now(), steps, total: pathDuration(steps), holdStart: -1, holdStep: -1,
+    let pickBefore: boolean | null = null;
+    if (pick != null && pick !== cellPicking()) { pickBefore = cellPicking(); setCellPicking(pick); requestRender(); }
+    const c0 = view.viewState.target;
+    running = { rec, hover, pickBefore, path, pan, panStarted: false, start: [c0[0], c0[1]], panPx: 0,
+      t0: performance.now(), steps, total: pan ? PAN_LEAD_MS + panDuration() : pathDuration(steps), holdStart: -1, holdStep: -1,
       finalStart: -1, resolve, reject, view, ext, fitZoom: fittedView().zoom };
     drawHud();
   });
@@ -407,10 +472,12 @@ export function initPerf(): void {
     useDrawMode(mode ?? drawMode(), typeof cache === 'boolean' ? cache : tileCache());
     return { mode: drawMode(), cache: tileCache() };
   });
-  onMessage('benchmark', async ({ cold, speed, mode, cache }:
-      { cold?: boolean; speed?: number; mode?: DrawMode; cache?: boolean }) => {
+  onMessage('benchmark', async ({ cold, speed, mode, cache, hover, pick, path }:
+      { cold?: boolean; speed?: number; mode?: DrawMode; cache?: boolean; hover?: boolean; pick?: boolean;
+        path?: BenchPath }) => {
     const r = await runBenchmark({ cold: cold !== false, speed: Number.isFinite(speed) && speed! > 0 ? speed : 1,
-      mode: mode ?? undefined, cache: typeof cache === 'boolean' ? cache : undefined });
+      mode: mode ?? undefined, cache: typeof cache === 'boolean' ? cache : undefined,
+      hover: hover === true, pick: typeof pick === 'boolean' ? pick : undefined, path: path ?? 'tour' });
     return { summary: r.summary, frames: framesColumns(r.frames), holds: r.holds };
   });
 }

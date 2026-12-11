@@ -179,6 +179,7 @@ async function main() {
     if (['polygons_max_cells', 'polygon_render_distance', 'draw_polygons']
         .some(k => next[k] !== prev[k]))
       updateTiles(spatialView()?.viewState);
+    if (next.dot_density !== prev.dot_density) requestRender();
   });
   store.subscribe(s => [s.genes, s.txPalette, s.colorAll], invalidateTx,
     { equalityFn: (a, b) => a.every((v, i) => v === b[i]) });

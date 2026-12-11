@@ -48,8 +48,9 @@
 
 # Where `n` cells with polygons draw them, as `drawsPolygons()` works it out
 # (adr/0037, adr/0040): "always" (at most `polygons_max_cells`, or no limit),
-# "zoomed in" (where at most `polygons_max_cells` are in view and the scale bar
-# shows `polygon_render_distance` or less; the mark elsewhere) or "never"
+# "zoomed in" (where at most `polygons_max_cells` are in view, and with
+# `polygon_render_distance` set (over 0) the scale bar shows it or less; the
+# mark elsewhere) or "never"
 # (polygons off: the mark)
 .polygons_drawn <- function(override = NULL, n) {
     max <- .lens_pref("polygons_max_cells")

@@ -13,7 +13,9 @@ import { requestRender } from './schedule.js';
 import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
-import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, cellsInView, outlineScale } from './marks.ts';
+import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, cellsInView, outlineScale, markRadius, dotShare, cellRanks } from './marks.ts';
+import { prefs } from '../core/prefs.ts';
+import { setHoverTargets } from '../ui/cell-hover.ts';
 import { liveView } from '../selection/live.ts';
 import { SolidPolygonLayer, ScatterplotLayer, PathLayer, PolygonLayer, TextLayer } from 'deck.gl';
 import { imageLayer } from './image-layer.ts';
@@ -47,6 +49,16 @@ let _lastZoom = null, _lastT = 0;
 // index, kept per colour array. Not in _memo: `colors` is also the key of the
 // whole-table dot data there.
 const _tileDots = new WeakMap();
+// The whole cell table as runs for ui/cell-hover.ts: its tiles, each with its
+// box, where they cover every cell; else one run
+function allCellRuns(tiles, n) {
+  if (!tiles?.length) return [{ offset: 0, n }];
+  return once(tiles, () => {
+    let sum = 0;
+    for (const t of tiles) sum += t.n ?? 0;
+    return sum === n && tiles.every(t => t.offset != null) ? tiles : [{ offset: 0, n }];
+  });
+}
 function once(key, make) {
   let v = _memo.get(key);
   if (!v) { v = make(); _memo.set(key, v); }
@@ -112,6 +124,8 @@ export function renderLayers(view) {
     showCellTooltip(idxOf(info.index), info.x, info.y);
   };
 
+  // The cells drawn as marks, for their tooltip (ui/cell-hover.ts)
+  setHoverTargets(null);
   if (s.layers.poly.show && s.layers.poly.alpha > 0 && state.cells) {
     const cellLayer = state.manifest.layers.cells;
     const geometry  = !!cellLayer.geometry;
@@ -197,6 +211,12 @@ export function renderLayers(view) {
     });
 
     // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark
+    const hoverRuns = [];
+    // Cells as marks thinned to `dot_density` (render/marks.ts dotShare())
+    const ext   = state.manifest.extent;
+    const share = dotShare(state.cells.n, (ext.xmax - ext.xmin) * (ext.ymax - ext.ymin), viewState.zoom,
+      prefs().dot_density);
+    const ranks = cellRanks(state.cells.n);
     let tileDots = colors ? _tileDots.get(colors) : null;
     if (colors && !tileDots) _tileDots.set(colors, tileDots = new Map());
     for (const t of tileDots ? tiles : []) {
@@ -207,26 +227,33 @@ export function renderLayers(view) {
         data = { length: n, attributes: {
           getPosition:  { value: state.cellPositions.subarray(off * 2, (off + n) * 2), size: 2 },
           getFillColor: { value: colors.subarray(off * 4, (off + n) * 4), size: 4, normalized: true },
+          getFilterValue: { value: ranks.subarray(off, off + n), size: 1 },
         } };
         tileDots.set(t.index, data);
       }
       layers.push(cellMarkLayer({ mark, zoom: viewState.zoom, data, id: `-${t.index}`, trueSize: geometry,
-        opacity: s.layers.poly.alpha, onHover: onHoverCell(i => off + i) }));
+        share, opacity: s.layers.poly.alpha, onHover: onHoverCell(i => off + i) }));
+      hoverRuns.push(t);
     }
 
     // Cells drawn from the cell table, as a dot or their mark, where no
     // outlines are drawn
     if (!polygons) {
       layers.push(cellMarkLayer({
-        mark, zoom: viewState.zoom, trueSize: geometry,
+        mark, zoom: viewState.zoom, trueSize: geometry, share,
         data: once(colors, () => ({ length: state.cells.n, attributes: {
-          getPosition:  { value: state.cellPositions, size: 2 },
-          getFillColor: { value: colors, size: 4, normalized: true },
+          getPosition:    { value: state.cellPositions, size: 2 },
+          getFillColor:   { value: colors, size: 4, normalized: true },
+          getFilterValue: { value: ranks, size: 1 },
         } })),
         opacity: s.layers.poly.alpha,
         onHover: onHoverCell(i => i),
       }));
+      hoverRuns.push(...allCellRuns(cellLayer.tiles, state.cells.n));
     }
+    if (hoverRuns.length)
+      setHoverTargets({ runs: hoverRuns, radius: markRadius(mark, viewState.zoom, geometry),
+        ranks: share < 1 ? ranks : null, share });
 
     const selStyle = {
       getFillColor: [...s.selectionColor, 180], getLineColor: selColor,
