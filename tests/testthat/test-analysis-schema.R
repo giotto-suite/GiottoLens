@@ -95,8 +95,6 @@ test_that("each analysis entry has its label, order and a chain of steps", {
             cm_network = "", cm_genes = "", cm_modules = "")),
         niches = list("Niches", 40, c(nc_groups = "groups", nc_network = "",
             nc_proportions = "", nc_kmeans = "")),
-        icf = list("Interaction-changed genes", 50, c(icf_source = "source",
-            icf_groups = "groups", icf_network = "", icf_test = "")),
         markers_groups = list("Markers between groups", 60, c(mg_source = "source",
             mg_groups = "groups", mg_markers = "")))
     for (k in names(want)) {

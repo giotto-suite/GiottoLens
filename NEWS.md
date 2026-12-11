@@ -1,5 +1,7 @@
 # GiottoLens (development version)
 
+* The Interaction-changed genes analysis, workflow step and template are removed.
+
 * The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed
   objects. Its methods are looked up on the giotto object.
 
