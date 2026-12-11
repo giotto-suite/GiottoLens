@@ -17,7 +17,7 @@ import { apply, compose } from '../data/registration.ts';
 import { THEMES } from '../ui/theme.ts';
 import { setModule, isModule } from '../panels/modules.ts';
 import { mainView, spatialViews, needView, viewById } from '../spatial/current.ts';
-import { setViewSample } from '../spatial/view.ts';
+import { setViewSample, viewPng } from '../spatial/view.ts';
 import { samples } from '../render/samples.ts';
 
 const LAYERS = ['poly', 'tx', 'annotations', 'img'];
@@ -260,9 +260,7 @@ export function initRemote() {
   });
 
   onMessage('screenshot', ({ view: id } = {}) => {
-    const view = needView(id);
-    view.deck.redraw('screenshot');
-    return { png: view.canvas.toDataURL('image/png') };
+    return { png: viewPng(needView(id)) };
   });
 
   // A short log of what the user did, for R and agents to read back
