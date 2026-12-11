@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-11
 - **Supersedes:** 0037, for the cell count and the 2 px switch
-- **Superseded by:** —
+- **Superseded by:** 0042, for the render distance's default (now 0, off)
 
 ## Context
 

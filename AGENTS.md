@@ -90,7 +90,9 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               jobs.ts (the tools bar's jobs button and popover; the page's list of jobs),
               info.ts (the tools bar's info button: the snapshot shown, from its sidecars),
               log.ts (the log: the status line's notice, the bottom bar's log button and drawer),
-              preferences.ts (the tools bar's Preferences dialog)
+              preferences.ts (the tools bar's Preferences dialog), cell-hover.ts (the tooltip
+              of cells drawn as marks, found on the CPU when the pointer rests, adr/0041),
+              slow-notice.ts (the slow-drawing note over the spatial view)
   panels/     dock.ts (dockview: view types, placement, layout), tray.ts (the controls' tray:
               CONTROLS, rail, sections), tools.ts (the tools rail), selection.ts (the selection
               panel: AND/OR, invert, clear, the rule cards, saved selections),
@@ -268,12 +270,18 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Cells are drawn by `cellMarkLayer()` (`render/marks.ts`): dots, circles sized in data units
   with a pixel minimum, or squares and hexagons (`ColumnLayer`, no pixel minimum, so dots
   until a mark is as wide as a dot). Selection is centroid membership whatever the mark.
+- Cell mark layers are never `pickable` (adr/0041): deck.gl's hover pick draws every instance
+  and waits on `readPixels` each frame the mouse moves. Their tooltip is `ui/cell-hover.ts`,
+  fed each frame by `render/render.js` (`setHoverTargets()`); a new mark layer must report
+  its cells there. Zoomed out they are thinned by a per-cell rank (`cellRanks()`) under the
+  `dotShare()` for the zoom, a `DataFilterExtension` range: keep the thinning a filter range,
+  never a buffer that changes with the zoom.
 - Cells with polygons draw them where `polygonsOn()` (`cellMark.polygons`, else preference
   `draw_polygons`): never with more than `polygons_max_cells` (0: no limit) in the tiles in
   view (`cellsInView()`); else at every zoom when the layer is within it, and for a larger
-  layer once the scale bar (`scaleBarMicrons()`, `ui/scalebar.ts`) shows
-  `polygon_render_distance` or less (`drawsPolygons()`, adr/0037, adr/0040); the mark
-  elsewhere. R's `.polygons_on()` and
+  layer where at most that many are in view, and with `polygon_render_distance` set (0, the
+  default, is off) once the scale bar (`scaleBarMicrons()`, `ui/scalebar.ts`) shows it or
+  less (`drawsPolygons()`, adr/0037, adr/0040, adr/0042); the mark elsewhere. R's `.polygons_on()` and
   `.polygons_drawn()` (`describe()`) follow the same rules; change both together. Outlines fade by `outlineScale()` through `widthScale`: never make a per-cell
   accessor depend on the zoom, which rebuilds every tile's buffers each frame.
 - A selection is one rule per source (`spatial`, `scatter`, `hist:<col>`, `meta`, `panel:*`,

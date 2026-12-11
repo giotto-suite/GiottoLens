@@ -1,11 +1,28 @@
 # GiottoLens (development version)
 
+* Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
+  of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
+  0 draws every cell); the sample is the same in every view and fills in as you zoom in, and
+  selected cells always draw. The tooltip of a cell drawn as a dot or mark shows once the
+  pointer rests. On 5 million cells, dragging at the fitted view went from about 16 to 60
+  frames a second (adr/0041).
+
+* The Preferences dialog has a Performance section: Draw cell polygons, Max cell polygons,
+  Polygon render distance, Dot density and Slow drawing warning. On/off preferences are tick
+  boxes.
+
+* A note at the bottom right of the spatial view points to the Performance preferences when
+  panning or zooming runs well under 60 frames a second; once a page, and never with
+  preference `slow_warning` off.
+
 * Two preferences set where cells with polygons switch from their mark to their polygons, in
-  the Preferences dialog's Cells tab and `lens_preferences()`. `polygons_max_cells` ("Max
-  cell polygons", default 5,000,000) is the most cells on screen drawn as polygons; a dataset
-  within it draws polygons at every zoom. `polygon_render_distance` ("Polygon render
-  distance", default 500 µm) is the scale bar length from which a larger dataset draws them.
-  They replace `polygons_every_zoom` and the fixed 2 px a cell.
+  the Preferences dialog's Performance section and `lens_preferences()`.
+  `polygons_max_cells` ("Max cell polygons", default 5,000,000) is the most cells on screen
+  drawn as polygons; a dataset within it draws polygons at every zoom.
+  `polygon_render_distance` ("Polygon render distance"), a tick box and a slider in the
+  dialog, is the scale bar length from which a larger dataset draws them; 0, the default, is
+  off, and polygons draw wherever the cells on screen are within the max (adr/0042). They
+  replace `polygons_every_zoom` and the fixed 2 px a cell.
 
 * The Preferences dialog is wider and shows each preference's full name, with a short
   description under its control; hovering a name shows its `lens_preferences()` argument.
