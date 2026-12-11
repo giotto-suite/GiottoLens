@@ -1,5 +1,32 @@
 # GiottoLens (development version)
 
+* Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
+  of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
+  0 draws every cell); the sample is the same in every view and fills in as you zoom in, and
+  selected cells always draw. The tooltip of a cell drawn as a dot or mark shows once the
+  pointer rests. On 5 million cells, dragging at the fitted view went from about 16 to 60
+  frames a second (adr/0041).
+
+* The Preferences dialog has a Performance section: Draw cell polygons, Max cell polygons,
+  Polygon render distance, Dot density and Slow drawing warning. On/off preferences are tick
+  boxes.
+
+* A note at the bottom right of the spatial view points to the Performance preferences when
+  panning or zooming runs well under 60 frames a second; once a page, and never with
+  preference `slow_warning` off.
+
+* Two preferences set where cells with polygons switch from their mark to their polygons, in
+  the Preferences dialog's Performance section and `lens_preferences()`.
+  `polygons_max_cells` ("Max cell polygons", default 5,000,000) is the most cells on screen
+  drawn as polygons; a dataset within it draws polygons at every zoom.
+  `polygon_render_distance` ("Polygon render distance"), a tick box and a slider in the
+  dialog, is the scale bar length from which a larger dataset draws them; 0, the default, is
+  off, and polygons draw wherever the cells on screen are within the max (adr/0042). They
+  replace `polygons_every_zoom` and the fixed 2 px a cell.
+
+* The Preferences dialog is wider and shows each preference's full name, with a short
+  description under its control; hovering a name shows its `lens_preferences()` argument.
+
 * The Interaction-changed genes analysis, workflow step and template are removed.
 
 * The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed
@@ -16,9 +43,9 @@
   wrapper that adds the results to the feature metadata. The verb `analyzeData()` on a
   giotto object returns the table only and no longer takes `return_gobject`.
 
-* Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. With more
-  cells than preference `polygons_every_zoom` (default 200,000), a cell under 2 pixels across
-  draws as its mark instead; outlines fade in as cells grow.
+* Cells with polygons are drawn as polygons at every zoom, simplified when zoomed out. In large
+  datasets cells draw as their mark when zoomed out (preferences `polygons_max_cells` and
+  `polygon_render_distance`); outlines fade in as cells grow.
 
 * `set_mark()` takes `shape = "dot"` in place of `show = FALSE`, and `polygons = FALSE` (or
   preference `draw_polygons`) to draw cells with polygons as their mark at every zoom; `show`

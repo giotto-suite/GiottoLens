@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-05
 - **Supersedes:** 0010, for how cells with polygons are drawn
-- **Superseded by:** —
+- **Superseded by:** 0040, for the cell count and the 2 px switch
 
 ## Context
 

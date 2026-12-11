@@ -803,9 +803,9 @@
     .an-hint.an-weak { color: var(--warn-text); border-color: var(--warn-deep); }
     .an-feats { flex: 1; min-width: 0; color: var(--fg-3); font-family: monospace; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* Preferences (ui/preferences.ts): a dialog like the project dialog's */
-    .start.pref-dialog { width: min(520px, calc(100% - 32px)); gap: 6px; }
+    .start.pref-dialog { width: min(720px, calc(100% - 32px)); gap: 6px; }
     .pref-dialog-body { margin: 0 -18px -16px; border-top: 1px solid var(--bg-2); }
-    .pref-panel { padding: 0; }
+    .pref-panel { padding: 0; container-type: inline-size; }
     .pref-panel details { border-bottom: 1px solid var(--bg-2); }
     .pref-panel summary { list-style: none; cursor: pointer; padding: 6px 10px; display: flex; align-items: center; font-weight: 600; color: var(--fg-0); }
     .pref-panel summary::-webkit-details-marker { display: none; }
@@ -815,10 +815,16 @@
     .pref-panel .pref-sub > summary { font-weight: 500; padding-left: 22px; color: var(--fg-1); }
     .pref-title { flex: 1; }
     .pref-count { color: var(--accent-fg); font-weight: 400; font-size: 11px; }
-    .pref-body { padding: 2px 8px 8px 22px; }
+    .pref-body { padding: 2px 12px 10px 22px; }
     .pref-sub .pref-body { padding-left: 32px; }
-    .pref-row { display: grid; grid-template-columns: 104px 1fr 14px; align-items: center; gap: 6px; margin: 5px 0; }
-    .pref-row > label { color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pref-row { display: grid; grid-template-columns: minmax(150px, 36%) 1fr 14px; align-items: center; column-gap: 12px; row-gap: 2px; margin: 8px 0; }
+    .pref-row > label { color: var(--fg-1); line-height: 1.3; overflow-wrap: anywhere; }
+    .pref-hint { grid-column: 2; color: var(--fg-3); font-size: 11px; line-height: 1.35; }
+    @container (max-width: 440px) {
+      .pref-row { grid-template-columns: 1fr 14px; }
+      .pref-row > label { grid-column: 1 / -1; }
+      .pref-hint { grid-column: 1; }
+    }
     .pref-row.pref-set > label { color: var(--fg-0); }
     .pref-row.pref-set > label::before { content: '\2022  '; color: var(--accent-fg); }
     .pref-ctl { min-width: 0; }
@@ -828,6 +834,14 @@
     .pref-swatches span { width: 10px; height: 10px; border-radius: 2px; }
     .pref-range { width: calc(100% - 34px); vertical-align: middle; }
     .pref-val { display: inline-block; width: 30px; text-align: right; color: var(--fg-2); }
+    .pref-val.wide { width: 58px; }
+    .pref-ctl:has(.pref-val.wide) .pref-range { width: calc(100% - 62px); }
+    .pref-check { margin: 0; width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+    /* A slider with a tick box before it (Item optional): unticked, greyed out */
+    .pref-ctl.pref-steps { display: flex; align-items: center; gap: 8px; }
+    .pref-ctl.pref-steps .pref-range { flex: 1; width: auto; }
+    .pref-ctl.pref-off .pref-range, .pref-ctl.pref-off .pref-val { opacity: 0.45; }
+    .pref-ctl.pref-off .pref-range { cursor: not-allowed; }
     .pref-color { width: 34px; height: 18px; border: 0; background: none; padding: 0; }
     .pref-reset { background: none; border: 0; color: var(--fg-2); cursor: pointer; padding: 0; font: inherit; }
     .pref-reset:hover { color: var(--accent-fg); }
@@ -1433,6 +1447,23 @@
       opacity: 0.25; transition: opacity 0.2s;
     }
     .spatial-pane .screenshot:hover { opacity: 1; }
+    /* The slow-drawing note (ui/slow-notice.ts): over the screenshot button, taking the pointer on its box only */
+    .slow-note {
+      position: absolute; right: 12px; bottom: 56px; z-index: 6; width: 250px;
+      padding: 8px 26px 8px 10px; border: 1px solid var(--bg-3); border-left: 3px solid var(--warn, #d29922);
+      border-radius: 6px; background: color-mix(in srgb, var(--bg-1) 94%, transparent);
+      color: var(--fg-1); font-size: 11px; line-height: 1.4; pointer-events: auto;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); animation: slow-note-in 0.2s ease-out;
+    }
+    @keyframes slow-note-in { from { opacity: 0; transform: translateY(6px); } }
+    .slow-note-title { font-weight: 600; margin-bottom: 2px; }
+    .slow-note-text { color: var(--fg-2); }
+    .slow-note-actions { display: flex; gap: 6px; margin-top: 6px; }
+    .slow-note-btn { font-size: 11px; padding: 2px 8px; }
+    .slow-note-btn.quiet { background: none; border-color: transparent; color: var(--fg-3); }
+    .slow-note-close { position: absolute; top: 2px; right: 4px; background: none; border: none;
+      color: var(--fg-3); font-size: 14px; line-height: 1; cursor: pointer; padding: 2px 4px; }
+    .slow-note-close:hover { color: var(--fg-1); }
 
     /* No object loaded (launch_lens() without one): the start page in place
        of the panels */

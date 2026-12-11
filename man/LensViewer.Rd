@@ -822,7 +822,8 @@ column of \code{catalog()}); or one row of \code{catalog()}}
 squares or hexagons of a size and angle. Cells without polygons
 always draw it; cells with polygons draw it where their polygons
 are not drawn: with \code{polygons = FALSE} at every zoom, else for small
-cells in large datasets (preference \code{polygons_every_zoom}). Fields
+cells in large datasets zoomed out (preferences \code{polygons_max_cells}
+and \code{polygon_render_distance}). Fields
 given replace the viewer's and the others stay; with no arguments
 the mark goes back to the one from launch (see \code{launch_lens(mark =)})
 and \code{polygons} to preference \code{draw_polygons}. The setting is saved

@@ -47,3 +47,42 @@ test_that("the tools bar's Preferences dialog shows and sets preferences in the 
     expect_identical(sel(), c(255L, 255L, 255L))
     expect_length(br$errors(), 0L)
 })
+
+test_that("on/off preferences are tick boxes, and the render distance one row: a tick box and a slider", {
+    local_pref_file()
+    fx <- lens_fixture()
+    v <- launch_lens(fx$gpoints, fx$gpolygons, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() v$connected(), 30))
+    gear <- "document.querySelector('[data-panel=tools] [data-act=preferences]')"
+    expect_true(browser_wait(br, sprintf("!!%s", gear), 30))
+    br$js(sprintf("%s.click()", gear))
+    expect_true(browser_wait(br, "!!document.querySelector('[data-pref=polygon_render_distance]')", 30))
+    for (id in c("draw_polygons", "slow_warning"))
+        expect_identical(br$js(sprintf("document.querySelector('[data-pref=%s] input').type", id)), "checkbox")
+    row <- "document.querySelector('[data-pref=polygon_render_distance]')"
+    tick <- sprintf("%s.querySelector('input[type=checkbox]')", row)
+    slider <- sprintf("%s.querySelector('input[type=range]')", row)
+    # Off by default (0): unticked, the slider greyed out and fixed
+    expect_false(br$js(sprintf("%s.checked", tick)))
+    expect_true(br$js(sprintf("%s.disabled", slider)))
+    br$js(sprintf("(() => { const c = %s; c.checked = true; c.dispatchEvent(new Event('change')); })()", tick))
+    # Ticked, it takes the slider's length: 500 um, the middle stop
+    expect_true(pump_until(function() identical(lens_preferences()$polygon_render_distance, 500), 10))
+    expect_true(browser_wait(br, sprintf("!%s.disabled", slider), 10))
+    # The slider's stops are the options; 3 is 200 um
+    br$js(sprintf("(() => { const s = %s; s.value = 3; s.dispatchEvent(new Event('change')); })()", slider))
+    expect_true(pump_until(function() identical(lens_preferences()$polygon_render_distance, 200), 10))
+    # Unticked, 0; ticked again, back to where the slider was
+    br$js(sprintf("(() => { const c = %s; c.checked = false; c.dispatchEvent(new Event('change')); })()", tick))
+    expect_true(pump_until(function() identical(lens_preferences()$polygon_render_distance, 0), 10))
+    expect_true(browser_wait(br, sprintf("%s.disabled", slider), 10))
+    br$js(sprintf("(() => { const c = %s; c.checked = true; c.dispatchEvent(new Event('change')); })()", tick))
+    expect_true(pump_until(function() identical(lens_preferences()$polygon_render_distance, 200), 10))
+    # From R: 0 unticks it
+    lens_preferences(polygon_render_distance = 0)
+    expect_true(browser_wait(br, sprintf("!%s.checked && %s.disabled", tick, slider), 10))
+    expect_length(br$errors(), 0L)
+})
