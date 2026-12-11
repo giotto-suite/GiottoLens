@@ -1,5 +1,6 @@
 // The start page (adr/0019): open a GiottoDisk project, from the recent ones,
-// a path or a folder dialog, and open one of its snapshots (the Objects tab),
+// a path or a folder dialog, and open one of its snapshots (the Objects tab,
+// drawn as a tree, where they are also deleted and pruned: adr/0039),
 // saves (adr/0026) or work viewers left (Recovered); or create a new project
 // from a dataset (adr/0036, ui/create.ts), or add a dataset to a project
 // (adr/0035, adr/0038, ui/import.ts). R does all of it (askR()); the page only
@@ -8,6 +9,8 @@
 import { askR, onConnect } from '../core/comms.js';
 import { showImport } from './import.ts';
 import { showCreate } from './create.ts';
+import { layoutTree, lineages, otherParents, shownTree, bytesText, agoText, type Lineage,
+  type TreeRow } from './tree.ts';
 
 export interface Snapshot {
   name: string;
@@ -18,6 +21,17 @@ export interface Snapshot {
   description: string | null;
   spat_units: string[];
   feat_types: string[];
+  object?: string | null;       // the uid of the object saved: its lineage
+  parents: string[];            // tags of the live snapshots it was made from
+  bytes: number | null;         // what it reaches
+  own_bytes: number | null;     // what deleting it and pruning would free
+}
+
+// The project's disk use (.project_disk())
+interface Disk {
+  vault: number; snapshots: number;
+  prunable: { n: number; bytes: number; newest: string | null };
+  graced: { n: number; bytes: number };
 }
 
 // A save of the viewer's work, or the work a viewer that ended left in the
@@ -41,6 +55,7 @@ interface Recent { path: string; opened: string; exists: boolean }
 interface Projects { current: string | null; recent: Recent[]; browse: boolean }
 interface ProjectSnapshots {
   path: string; current: string | null; snapshots: Snapshot[]; saves?: Save[];
+  disk?: Disk;
   browse?: boolean;             // R can open a folder dialog
 }
 
@@ -139,16 +154,79 @@ function picker(values: string[], title: string): HTMLSelectElement | null {
   return sel;
 }
 
-function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: string | null): HTMLElement {
-  const row = el('div', 'start-row' + (s.tag === current ? ' current' : ''));
+// The tree's geometry, in px: a lane's width, the node's height in its row
+// (the name's middle) and its radius
+const LANE = 14;
+const NODE_Y = 16;
+const NODE_R = 4;
+
+const SVG = 'http://www.w3.org/2000/svg';
+function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  return e;
+}
+
+// A row's part of the tree, as wide as the widest row (`width` lanes). The
+// bottom is the row's, whatever its height: lines end at 100%.
+function graphCell(r: TreeRow, width: number, current: boolean, auto: boolean): HTMLElement {
+  const cell = el('div', 'start-graph');
+  cell.style.width = `${width * LANE}px`;
+  const g = svg('svg', { 'aria-hidden': 'true' });
+  const x = (lane: number) => lane * LANE + LANE / 2;
+  const y = (at: 'top' | 'mid' | 'bottom') => at === 'top' ? '-1' : at === 'mid' ? String(NODE_Y) : '100%';
+  for (const s of r.segs) {
+    g.append(svg('line', { x1: x(s.x1), y1: y(s.y1), x2: x(s.x2), y2: y(s.y2), class: `lane-${s.color}` }));
+  }
+  g.append(svg('circle', {
+    cx: x(r.lane), cy: NODE_Y, r: current ? NODE_R + 1 : NODE_R,
+    class: `lane-${r.color} node${auto ? ' auto' : ''}${current ? ' current' : ''}`,
+  }));
+  cell.append(g);
+  return cell;
+}
+
+// What deleting snapshot `s` does, for the confirm box. `on`: the saves
+// made on it, which stay but cannot be opened without it.
+export function deleteSnapshotText(s: Snapshot, on: Save[]): string {
+  const frees = s.own_bytes ? `; a prune after that frees ${bytesText(s.own_bytes)}` : '';
+  const saves = on.length ? ` ${on.length === 1 ? `The save ${on[0].name} is` : `${on.length} saves are`} on it` +
+    ` and cannot be opened once it is gone.` : '';
+  return `Delete ${s.name}? Its object goes now. What it holds is kept for a day for anyone still` +
+    ` using it${frees}. Objects made from it stay.${saves}`;
+}
+
+// `from`: parents in other lineages (a join's other objects), as links to
+// their rows
+function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: string | null,
+  graph: { row: TreeRow; width: number } | null, saves: Save[], done: () => void,
+  from: { name: string; go: () => void }[] = []): HTMLElement {
+  const shown = s.tag === current;
+  const row = el('div', 'start-row' + (shown ? ' current' : '') + (graph ? ' tree' : ''));
+  row.dataset.tag = s.tag;
+  if (graph) row.append(graphCell(graph.row, graph.width, shown, isAuto(s)));
   const main = el('div', 'start-main');
   const title = el('div', 'start-name', s.name);
-  if (s.tag === current) title.append(el('span', 'start-badge', 'shown'));
+  if (shown) title.append(el('span', 'start-badge', 'shown'));
   if (isAuto(s)) title.append(el('span', 'start-badge auto', 'automatic'));
   main.append(title);
-  const meta = [when(s.created), s.creator].filter(Boolean).join(' · ');
-  if (meta) main.append(el('div', 'start-sub', meta));
+  const size = s.bytes != null ? bytesText(s.bytes) : '';
+  const meta = [when(s.created), s.creator, size].filter(Boolean).join(' · ');
+  if (meta) {
+    const sub = el('div', 'start-sub', meta);
+    if (size) sub.title = `${bytesText(s.bytes)} reached, ${bytesText(s.own_bytes)} its own:` +
+      ' what deleting it and pruning would free';
+    main.append(sub);
+  }
   if (s.description) main.append(el('div', 'start-desc', s.description));
+  if (from.length) {
+    const links = el('div', 'start-from', 'from ');
+    from.forEach((f, i) => {
+      if (i) links.append(', ');
+      links.append(button(`${f.name} \u2197`, f.go, 'start-link'));
+    });
+    main.append(links);
+  }
   row.append(main);
 
   const unit = picker(s.spat_units, 'spatial unit');
@@ -159,8 +237,47 @@ function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: stri
   act.append(button('Open', () => open(root, row, 'open', s.name, {
     path, ...(unit ? { spat_unit: unit.value } : {}), ...(feat ? { feat_type: feat.value } : {}),
   })));
+  // The box goes in the row, under its name, so the tree's lines run past it
+  const del = button('Delete', () => confirmBox(main.lastElementChild as HTMLElement,
+    deleteSnapshotText(s, saves.filter(v => v.kind === 'save' && v.snapshot === s.name)), 'Delete', async () => {
+      await askR('delete_snapshot', { path, name: s.name });
+      done();
+    }), 'start-btn danger');
+  if (shown) {
+    del.disabled = true;
+    del.title = 'shown now: open another object to delete it';
+  }
+  act.append(del);
   row.append(act);
   return row;
+}
+
+// What pruning removes, for the confirm box. Recent work no snapshot holds
+// may be another session's, still running: say how recent.
+export function pruneText(d: Disk, now = Date.now()): string {
+  const p = d.prunable;
+  let text = `Remove ${p.n} artifact${p.n === 1 ? '' : 's'} no object holds (${bytesText(p.bytes)})?` +
+    ' It cannot be undone.';
+  if (p.newest && now - new Date(p.newest).getTime() < 24 * 3600e3)
+    text += ` The newest was written ${agoText(p.newest, now)}: work in another session not saved yet` +
+      ' would be lost.';
+  return text;
+}
+
+// The project's disk use under the tree, and the prune button
+function diskBar(path: string, d: Disk, done: () => void): HTMLElement {
+  const bar = el('div', 'start-disk');
+  const text = el('div', 'start-sub');
+  const parts = [`${bytesText(d.vault + d.snapshots)} on disk`];
+  parts.push(d.prunable.n ? `${bytesText(d.prunable.bytes)} held by no object` : 'nothing to prune');
+  if (d.graced.n) parts.push(`${bytesText(d.graced.bytes)} kept a day for deleted objects`);
+  text.textContent = parts.join(' · ');
+  bar.append(text);
+  if (d.prunable.n) bar.append(button('Prune…', () => confirmBox(bar, pruneText(d), 'Prune', async () => {
+    await askR('prune', { path });
+    done();
+  }), 'start-btn danger'));
+  return bar;
 }
 
 // What deleting `saves` does, for the confirm box
@@ -217,6 +334,33 @@ function saveRow(root: HTMLElement, path: string, s: Save, done: () => void,
   act.append(button(left ? 'Discard' : 'Delete', () => remove(row, path, [s], done), 'start-btn danger'));
   row.append(act);
   return row;
+}
+
+// A lineage's header, when the project has more than one: its name, size and
+// last change; a click folds it
+function lineageHead(g: Lineage<Snapshot>, folded: boolean, current: string | null,
+  toggle: () => void): HTMLElement {
+  const head = el('button', 'start-lineage' + (folded ? ' folded' : ''));
+  head.type = 'button';
+  head.setAttribute('aria-expanded', String(!folded));
+  head.append(el('span', 'start-caret', folded ? '\u25b8' : '\u25be'),
+    el('span', 'start-name', g.key ? g.name : 'Objects saved without a lineage'));
+  if (g.rows.some(r => r.tag === current)) head.append(el('span', 'start-badge', 'shown'));
+  const n = g.rows.length;
+  head.append(el('span', 'start-sub', ` ${n} object${n === 1 ? '' : 's'}` +
+    (g.last ? ` \u00b7 changed ${when(g.last)}` : '')));
+  head.addEventListener('click', toggle);
+  return head;
+}
+
+// The lineages folded on the Objects tab, for the project `path` they were
+// folded in. With more than LINEAGES_OPEN, a project opens with all but the
+// lineage changed last and the one shown folded.
+const LINEAGES_OPEN = 3;
+let folded: { path: string; keys: Set<string> } | null = null;
+export function firstFolded(groups: Lineage<Snapshot>[], current: string | null): Set<string> {
+  if (groups.length <= LINEAGES_OPEN) return new Set();
+  return new Set(groups.slice(1).filter(g => !g.rows.some(r => r.tag === current)).map(g => g.key));
 }
 
 let showAuto = false;
@@ -329,11 +473,44 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     }
     if (tab === 'objects') {
       const list = el('div', 'start-list');
-      const rows = objects();
-      list.replaceChildren(...rows.map(s => snapshotRow(root, res.path, s, res.current)));
+      const rows = shownTree(res.snapshots, s => objects().includes(s));
+      // A tree per lineage, so a line never runs past another object's rows;
+      // the graph cells as wide as the widest, so names line up
+      const groups = lineages(rows);
+      const trees = groups.map(g => layoutTree(g.rows));
+      const width = Math.max(1, ...trees.map(t => t.width));
+      // A tree with no lines (snapshots saved before parents were recorded)
+      // is a list
+      const lined = trees.some(t => t.rows.some(r => r.segs.length));
+      const headed = groups.length > 1;
+      if (folded?.path !== res.path) folded = { path: res.path, keys: firstFolded(groups, res.current) };
+      const keys = folded.keys;
+      const names = new Map(rows.map(s => [s.tag, s.name]));
+      const lineageOf = new Map(groups.flatMap(g => g.rows.map(r => [r.tag, g.key] as const)));
+      // To a row in another lineage: unfolds it, then shows the row
+      const jump = (tag: string) => {
+        keys.delete(lineageOf.get(tag) ?? '');
+        drawTab();
+        const r = pane.querySelector(`.start-row[data-tag="${CSS.escape(tag)}"]`);
+        r?.scrollIntoView?.({ block: 'center' });
+        r?.classList.add('flash');
+        setTimeout(() => r?.classList.remove('flash'), 1500);
+      };
+      groups.forEach((g, i) => {
+        if (headed) list.append(lineageHead(g, keys.has(g.key), res.current, () => {
+          if (!keys.delete(g.key)) keys.add(g.key);
+          drawTab();
+        }));
+        if (headed && keys.has(g.key)) return;
+        g.rows.forEach((s, j) => list.append(snapshotRow(root, res.path, s, res.current,
+          lined ? { row: trees[i].rows[j], width } : null, all, again,
+          otherParents(s, g.rows).filter(p => names.has(p))
+            .map(p => ({ name: names.get(p)!, go: () => jump(p) })))));
+      });
       if (!rows.length) list.append(el('div', 'start-sub', res.snapshots.length
         ? 'Only automatic objects: show them below.' : 'No objects in this project.'));
       pane.replaceChildren(list);
+      if (res.disk) pane.append(diskBar(res.path, res.disk, again));
       if (nAuto) pane.append(toggle(`show automatic objects (${nAuto})`, showAuto,
         on => { showAuto = on; drawTab(); }));
     } else if (tab === 'saves') {

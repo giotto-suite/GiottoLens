@@ -127,7 +127,9 @@ test_that("the page saves the work, and the start page asks before dropping work
     expect_identical(nrow(v$saves()), 1L)
     br$js("document.querySelector('.start-confirm .danger').click()")
     expect_true(pump_until(function() nrow(v$saves()) == 0L))
+    # The list falls back to the Objects tab, whose snapshot rows have their own Delete
     expect_true(browser_wait(br, paste0("!!document.querySelector('.start-row') && ",
-        "!document.querySelector('.start-row .start-btn.danger')")))
+        "![...document.querySelectorAll('.start-row')].some(r => ",
+        "r.querySelector('.start-name')?.firstChild?.textContent === 'first')")))
     expect_no_browser_errors(br)
 })
