@@ -341,8 +341,8 @@
 # ── Spatial patterns ───────────────────────────────────────────────────────
 
 # Genes whose expression is spatially autocorrelated over a spatial network:
-# Moran's I, Geary's C or binSpect, by Giotto's spatAutoCorParam (on disk none:
-# Giotto has no method for disk-backed expression yet). Their scores go into
+# Moran's I, Geary's C or binSpect, by Giotto's spatAutoCorParam, whose
+# methods are looked up on the giotto object. Their scores go into
 # the feature metadata (`<method>.z`, `.p`, `.padj`), where Co-expression
 # modules picks its genes.
 .steplib_spatial_genes <- function() .step("spatial_genes", "Spatial genes", kind = "analyze",
@@ -363,7 +363,8 @@
                 list(show_if = list(null = "covariate")))),
             .advanced(utils::modifyList(.num("n_groups", "covariate groups", 10, c(2, 50),
                 min = 2, integer = TRUE), list(show_if = list(null = "covariate")))))
-        .methods(verb = c("analyzeData", "GiottoClass"), ctor = "spatAutoCorParam", list(
+        .methods(verb = c("analyzeData", "GiottoClass"), on = "giotto",
+            ctor = "spatAutoCorParam", list(
             .method("moran", "Moran's I", "moranParam", ctor = "spatAutoCorParam",
                 spec = autocor, fields = covariate),
             .method("geary", "Geary's C", "gearyParam", ctor = "spatAutoCorParam",
@@ -471,64 +472,6 @@
         for (k in mods) meta[[paste0(p$name, "_", k)]] <- e[[k]]
         list(meta = meta, genes = genes,
             summary = sprintf("%d genes in %d modules", nrow(genes), length(mods)))
-    })
-
-# Genes whose expression in a cell type changes next to another cell type
-.steplib_icf <- function() .step("icf", "Interaction-changed genes", kind = "analyze",
-    fun = "findInteractionChangedFeats", derived = "feats",
-    brief = "Genes whose expression in one cell type changes next to another cell type.",
-    params = list(
-        .item_param("expression_values", "expression values", "expression",
-            c("normalized", "scaled")),
-        .item_param("groups", "cell types", "cell_group", c("cell_type", "leiden_clus")),
-        .item_param("network", "spatial network", "spatial_network"),
-        .param("diff_test", "test", list(.ch("permutation", value = "permutation"),
-            .ch("limma", value = "limma", disk = FALSE), .ch("t.test", value = "t.test",
-            disk = FALSE), .ch("wilcox", value = "wilcox", disk = FALSE)), "permutation"),
-        .num("nr_permutations", "permutations", 1000, c(10, 10000), min = 1, integer = TRUE,
-            log = TRUE),
-        .param("adjust_method", "p-value adjustment", lapply(c("fdr", "bonferroni", "BH",
-            "holm", "hochberg", "hommel", "BY", "none"), function(m) .ch(m, value = m)), "fdr"),
-        .advanced(.text_param("selected_feats", "genes to test", placeholder = "all genes")),
-        .advanced(.num("minimum_unique_cells", "min cells of the cell type", 1, c(1, 50),
-            min = 1, integer = TRUE)),
-        .advanced(.num("minimum_unique_int_cells", "min cells of the neighbor type", 1,
-            c(1, 50), min = 1, integer = TRUE)),
-        .advanced(.param("exclude_selected_cells_from_test",
-            "exclude neighbor-linked cells from other",
-            list(.ch(TRUE, "yes"), .ch(FALSE, "no")), "TRUE")),
-        .advanced(.num("seed_number", "seed", 1234, c(1, 10000), min = 0, integer = TRUE))),
-    reads = function(p) list(),
-    prepare = function(p) {
-        f <- trimws(strsplit(p$selected_feats %||% "", ",", fixed = TRUE)[[1L]])
-        p["feats"] <- list(if (length(f <- f[nzchar(f)])) f)
-        p
-    },
-    # Giotto's test lives in edgeicg, which is not on CRAN
-    check = function(p) if (!requireNamespace("edgeicg", quietly = TRUE))
-        "needs the edgeicg package: devtools::install_github(\"drieslab/edgeicg\")",
-    chunk = quote(
-        icf <- Giotto::findInteractionChangedFeats(g,
-            expression_values = .(expression_values$name), selected_feats = .(feats),
-            cluster_column = .(groups$name), spatial_network_name = .(network$name),
-            minimum_unique_cells = .(minimum_unique_cells),
-            minimum_unique_int_cells = .(minimum_unique_int_cells), diff_test = .(diff_test),
-            nr_permutations = .(nr_permutations), adjust_method = .(adjust_method),
-            exclude_selected_cells_from_test = .(exclude_selected_cells_from_test),
-            do_parallel = FALSE, seed_number = .(seed_number))),
-    results = list(.result("icf", "interaction-changed genes", feat = "gene",
-        group = c("cell_type", "neighbor_type"))),
-    report = function(g, vars, p, before) {
-        s <- as.data.frame(vars$icf$ICFscores)
-        t <- data.frame(gene = as.character(s$feats), cell_type = as.character(s$cell_type),
-            neighbor_type = as.character(s$int_cell_type), cells = s$nr_select,
-            neighbor_cells = s$int_nr_select, sel = s$sel, other = s$other,
-            log2fc = s$log2fc, p_adj = s$p.adj)
-        t <- t[order(t$p_adj, -abs(t$log2fc)), , drop = FALSE]
-        rownames(t) <- NULL
-        list(icf = utils::head(t, 2000L), summary = sprintf(
-            "%d gene x cell type pairs tested, %d at adjusted p < 0.05", nrow(t),
-            sum(t$p_adj < 0.05, na.rm = TRUE)))
     })
 
 # ── Niches ─────────────────────────────────────────────────────────────────
@@ -797,7 +740,3 @@
 .template_niches <- function() list(id = "niches", label = "Niches",
     brief = "Groups the cells by the mix of cell types around them.",
     steps = lapply(c("spatial_network", "composition", "niches"), function(k) list(step = k)))
-
-.template_icf <- function() list(id = "icf", label = "Interaction-changed genes",
-    brief = "Genes whose expression in one cell type changes next to another cell type.",
-    steps = lapply(c("spatial_network", "icf"), function(k) list(step = k)))

@@ -27,6 +27,18 @@
 * The Preferences dialog is wider and shows each preference's full name, with a short
   description under its control; hovering a name shows its `lens_preferences()` argument.
 
+* The Interaction-changed genes analysis, workflow step and template are removed.
+
+* The Spatial genes step runs Moran's I, Geary's C and binSpect on disk-backed
+  objects. Its methods are looked up on the giotto object.
+
+* A project takes several datasets: "Add dataset…" is on every project's page, and each import
+  saves a snapshot of its own, by default `imported`, then `imported_2`, `imported_3`... An import
+  opens the project it goes into (`gDirSource()`) and makes one (`sourceCreate()`) only for a new
+  folder; the reader writes into the project's vault, runs with preference `threads` workers,
+  and the import ends with `saveGiotto()`. A failed or cancelled import is not undone;
+  `GiottoDisk::sourcePrune()` removes what it wrote. See adr/0038.
+
 * The Spatial genes step writes its code as `Giotto::spatialAutoCor(g, param = ...)`, the
   wrapper that adds the results to the feature metadata. The verb `analyzeData()` on a
   giotto object returns the table only and no longer takes `return_gobject`.
@@ -105,7 +117,7 @@
   Xenium output folder, fills a form from Giotto's reader (file paths with their status, the
   run's details, images, aligned images, feature types, QV threshold, what to load, the
   snapshot name), and imports it into the project with `createGiottoXeniumObject(backend = )`
-  as a job, then opens the snapshot. A project takes one dataset for now. The form shows the
+  as a job, then opens the snapshot. The form shows the
   R code of the import. `viewer$detect_dataset()` and `viewer$import_dataset()` do the same
   from R. Preference `import_dir` sets where the new-project dialog starts and where
   `import_dataset()` puts a project when none is given. See adr/0035.
@@ -128,14 +140,8 @@
 * Bins with `array_row` / `array_col` on a hexagonal grid (Visium spots: columns of even rows
   even) are drawn as hexagons the spot spacing across, turned with the grid, where they were
   circles; bins on a square grid stay squares.
-* An import records what it adds to its project (`.lens_import.json`: the files the folder
-  held before, then the files it added and its snapshots). The project page's "Remove this
-  import…" (`viewer$remove_import()`) deletes only those files and puts `giottodir.json` back,
-  so the project takes an import again; the viewer's sessions and saves (`lens/`) and other
-  files stay. It is refused when the project has snapshots or files made after the import. An
-  import that did not end (R stopped during it) is removed the same way when importing into
-  the project again. A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as
-  empty for a new project.
+* A folder holding only `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as empty for a new
+  project.
 * Bin points (Visium HD `load_transcripts`, Stereo-seq `load_binpoints` from R) are not shown
   in the viewer: a snapshot with them opens without points, with a message, where it stopped
   with "points must be a giottoPoints, not giottoBinPoints". The Visium HD import form says

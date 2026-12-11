@@ -88,6 +88,7 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0035](0035-datasets-imported-from-the-page-through-giotto-readers.md) | Datasets are imported from the page through Giotto's readers, in a job of their own | Proposed | 2026-11-19 |
 | [0036](0036-new-projects-made-from-a-dataset-named-from-its-run.md) | New projects are made from a dataset on the start page, named from the run's files | Proposed | 2026-11-25 |
 | [0037](0037-polygon-cells-drawn-as-polygons-up-to-a-cap.md) | Cells with polygons are drawn as polygons at every zoom, up to a cell count | Proposed | 2026-12-05 |
+| [0038](0038-an-import-runs-the-reader-several-per-project.md) | An import runs the reader and saveGiotto(); a project takes several, and nothing undoes them | Proposed | 2026-12-10 |
 | [0040](0040-polygons-limited-by-cells-in-view-and-a-scale-bar-length.md) | Polygons are limited by cells in view and switch at a scale bar length | Proposed | 2026-12-11 |
 | [0041](0041-dots-thinned-to-a-density-tooltip-found-when-the-pointer-rests.md) | Dots are thinned to a density, and their tooltip is found when the pointer rests | Proposed | 2026-12-11 |
 | [0042](0042-polygon-render-distance-optional-off-by-default.md) | The polygon render distance is optional, off by default | Proposed | 2026-12-11 |

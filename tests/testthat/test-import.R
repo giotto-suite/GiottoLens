@@ -426,7 +426,7 @@ test_that("a project folder is new or empty, local, in a folder that exists", {
     expect_error(.import_project_check(file.path(base, "full", "a"), "t"), "is a file")
     expect_error(.import_project_check(file.path(base, "no", "p"), "t"), "no folder")
     expect_error(.import_project_check(NA_character_, "t"), "must be a folder path")
-    # a GiottoDisk project without snapshots takes a dataset; a new project only an empty folder
+    # a GiottoDisk project takes a dataset; a new project only an empty folder
     if (requireNamespace("GiottoDisk", quietly = TRUE)) {
         pr <- file.path(base, "proj")
         dir.create(pr)
@@ -465,36 +465,18 @@ test_that("the R code passes the arguments given and saves a snapshot", {
     code <- .import_code(spec, "/d", list(qv_threshold = 30, load_images = NULL), "/p", "imported",
         "first")
     expect_identical(strsplit(code, "\n")[[1L]], c(
-        "GiottoDisk::setArtifactDumpDir(\"/p\")",
         "src <- GiottoDisk::sourceCreate(\"/p\")",
+        "GiottoDisk::setArtifactDumpDir(src)",
         "g <- Giotto::createGiottoXeniumObject(",
         "    xenium_dir = \"/d\",",
         "    qv_threshold = 30,",
         "    load_images = NULL,",
         "    backend = src",
         ")",
-        paste0("GiottoDisk::snapshotSave(src, g, name = \"imported\", description = \"first\", ",
+        paste0("g <- GiottoClass::saveGiotto(g, name = \"imported\", description = \"first\", ",
             "extra = list(platform = \"xenium\"))")))
     expect_error(.import_args_check(list(fun = "createGiottoXeniumObject", dir_arg = "xenium_dir"),
         list(nope = 1), "t"), "not an argument of Giotto::createGiottoXeniumObject")
-})
-
-test_that("a failed import removes what it wrote, and only that", {
-    p <- tempfile("proj")
-    before <- .import_project_state(p)
-    expect_null(before)
-    dir.create(file.path(p, "giottosave"), recursive = TRUE)
-    .import_cleanup(p, before)
-    expect_false(dir.exists(p))
-    # a project made before: its giottodir.json comes back as it was
-    dir.create(p)
-    writeLines("{}", file.path(p, "giottodir.json"))
-    before <- .import_project_state(p)
-    dir.create(file.path(p, "x"))
-    writeLines("{\"a\": 1}", file.path(p, "giottodir.json"))
-    .import_cleanup(p, before)
-    expect_identical(list.files(p, all.files = TRUE, no.. = TRUE), "giottodir.json")
-    expect_identical(readLines(file.path(p, "giottodir.json")), "{}")
 })
 
 test_that("the page's paths come from dialogs: new project, detect, code; refused while an import runs", {
@@ -763,7 +745,7 @@ test_that("Visium: imported spots are polygons, or hexagons on the spot grid wit
         path <- tempfile("visium_proj")
         on.exit(unlink(path, recursive = TRUE), add = TRUE)
         suppressWarnings(suppressMessages(.jw_import(spec$fun, list(visium_dir = d,
-            load_polygons = pol), path, "imported", NULL, 1L, "rds", platform = "visium",
+            load_polygons = pol), path, "imported", NULL, 1L, "RDS", new = TRUE, platform = "visium",
             reader = spec$reader, reader_args = c(spec$dir_arg, spec$reader_args))))
         x <- suppressMessages(GiottoClass::loadGiotto(path, name = "imported", verbose = FALSE))
         k <- .default_keys(x)
@@ -866,7 +848,7 @@ test_that("the import job imports Atera, CosMx, Visium HD and Stereo-seq folders
         proj <- tempfile(paste0(pl, "_proj"))
         on.exit(unlink(proj, recursive = TRUE), add = TRUE)
         r <- suppressWarnings(suppressMessages(.jw_import(spec$fun,
-            c(stats::setNames(list(form$dir), spec$dir_arg), args), proj, "imported", NULL, 1L, "rds",
+            c(stats::setNames(list(form$dir), spec$dir_arg), args), proj, "imported", NULL, 1L, "RDS", new = TRUE,
             platform = pl, reader = spec$reader, reader_args = c(spec$dir_arg, spec$reader_args))))
         expect_identical(r$path, normalizePath(proj))
         info <- GiottoDisk::snapshotInfo(proj)
@@ -875,24 +857,6 @@ test_that("the import job imports Atera, CosMx, Visium HD and Stereo-seq folders
         expect_gt(ncol(g), 0L)
     }
 })
-
-# ── Import record and removal ────────────────────────────────────────────────
-
-# A project as the start page makes it, with an import's files written in it
-fake_import_project <- function(created = FALSE) {
-    path <- tempfile("proj")
-    if (!created) suppressMessages(GiottoDisk::sourceCreate(path))
-    before <- .import_project_state(path)
-    .import_record_start(path, before, "xenium", "/data", "imported")
-    if (created) suppressMessages(GiottoDisk::sourceCreate(path))
-    dir.create(file.path(path, "artifacts", "a1", "data"), recursive = TRUE)
-    writeLines("x", file.path(path, "artifacts", "a1", "data", "part-0.parquet"))
-    dir.create(file.path(path, "giottosave", "imported.t1"), recursive = TRUE)
-    writeLines("{}", file.path(path, "giottosave", "imported.t1", "manifest.json"))
-    writeLines("{}", file.path(path, "giottodir.00000009.json"))
-    writeLines("changed", file.path(path, "giottodir.json"))
-    list(path = path, before = before)
-}
 
 test_that("a folder holding only the operating system's files is empty", {
     d <- tempfile("empty")
@@ -904,98 +868,43 @@ test_that("a folder holding only the operating system's files is empty", {
     expect_error(.import_project_check(d, "t", empty = TRUE), "is not empty")
 })
 
-test_that("an import's record lists the files it added; removal deletes only those", {
-    skip_no_giotto()
-    fx <- fake_import_project()
-    on.exit(unlink(fx$path, recursive = TRUE), add = TRUE)
-    kept <- setdiff(.import_files(fx$path), c("giottodir.json", "giottodir.00000009.json",
-        "artifacts/a1/data/part-0.parquet", "giottosave/imported.t1/manifest.json"))
-    .import_record_done(fx$path)
-    rec <- .import_record_read(fx$path)
-    expect_identical(rec$state, "done")
-    expect_setequal(rec$added, c("giottodir.00000009.json",
-        "artifacts/a1/data/part-0.parquet", "giottosave/imported.t1/manifest.json"))
-    # the viewer's sessions and saves made since are kept
-    dir.create(file.path(fx$path, "lens", "session-1"), recursive = TRUE)
-    writeLines("{}", file.path(fx$path, "lens", "session-1", "state.json"))
-    file.create(file.path(fx$path, "artifacts", ".DS_Store"))
-    info <- .import_record_info(fx$path)
-    expect_true(info$removable)
-    expect_identical(info$files, 3L)
-    expect_identical(.import_remove(fx$path, "t"), 3L)
-    expect_false(dir.exists(file.path(fx$path, "artifacts")))
-    expect_false(dir.exists(file.path(fx$path, "giottosave")))
-    expect_false(file.exists(file.path(fx$path, .import_record_name)))
-    expect_true(file.exists(file.path(fx$path, "lens", "session-1", "state.json")))
-    expect_true(all(file.exists(file.path(fx$path, kept))))
-    expect_identical(readBin(file.path(fx$path, "giottodir.json"), "raw", 1e4), fx$before$json)
-    # the project takes an import again
-    expect_identical(.import_project_check(fx$path, "t"), normalizePath(fx$path))
-    expect_null(.import_record_info(fx$path))
-})
-
-test_that("files added after the import stop its removal, and nothing is deleted", {
-    skip_no_giotto()
-    fx <- fake_import_project()
-    on.exit(unlink(fx$path, recursive = TRUE), add = TRUE)
-    .import_record_done(fx$path)
-    writeLines("x", file.path(fx$path, "artifacts", "a1", "data", "part-1.parquet"))
-    info <- .import_record_info(fx$path)
-    expect_false(info$removable)
-    expect_match(info$reason, "1 file\\(s\\) were added after the import, such as artifacts/a1/data/part-1.parquet")
-    files <- .import_files(fx$path)
-    expect_error(.import_remove(fx$path, "t"), "cannot remove the import")
-    expect_identical(.import_files(fx$path), files)
-})
-
-test_that("an import that did not end can be removed; a folder it made goes with it", {
-    skip_no_giotto()
-    fx <- fake_import_project()
-    on.exit(unlink(fx$path, recursive = TRUE), add = TRUE)
-    expect_identical(.import_record_read(fx$path)$state, "running")
-    expect_true(.import_record_info(fx$path)$removable)
-    .import_remove(fx$path, "t")
-    expect_false(dir.exists(file.path(fx$path, "artifacts")))
-    expect_true(file.exists(file.path(fx$path, "giottodir.00000001.json")))
-    made <- fake_import_project(created = TRUE)
-    on.exit(unlink(made$path, recursive = TRUE), add = TRUE)
-    .import_remove(made$path, "t")
-    expect_false(dir.exists(made$path))
-})
-
-test_that("a project without a record cannot be removed by Lens", {
-    skip_no_giotto()
-    path <- tempfile("proj")
-    suppressMessages(GiottoDisk::sourceCreate(path))
-    on.exit(unlink(path, recursive = TRUE), add = TRUE)
-    expect_null(.import_record_info(path))
-    expect_error(.import_remove(path, "t"), "no record of an import made by GiottoLens")
-})
-
-test_that("a real import is removed and imported again", {
+test_that("a project takes several imports, each under a snapshot name of its own", {
     skip_no_giotto()
     skip_on_cran()
     d <- datasets_dir("atera_mini_tiny")
     path <- tempfile("atera_proj")
     suppressMessages(GiottoDisk::sourceCreate(path))
     on.exit(unlink(path, recursive = TRUE), add = TRUE)
-    start <- .import_files(path)
     spec <- .import_spec("atera", "t")
-    run <- function() {
-        .import_record_start(path, .import_project_state(path), "atera", d, "imported")
-        suppressWarnings(suppressMessages(.jw_import(spec$fun, list(atera_dir = d), path,
-            "imported", NULL, 1L, "rds", platform = "atera")))
-        .import_record_done(path)
-    }
-    run()
-    rec <- .import_record_read(path)
-    expect_length(rec$tags, 1L)
-    expect_gt(length(rec$added), 5L)
-    .import_remove(path, "t")
-    expect_setequal(.import_files(path), start)
-    expect_length(.snapshot_tags(path), 0L)
-    run()
-    expect_length(.snapshot_tags(path), 1L)
+    run <- function(name, threads = 1L) suppressWarnings(suppressMessages(.jw_import(spec$fun,
+        list(atera_dir = d), path, name, NULL, threads, "RDS", platform = "atera")))
+    expect_identical(.import_snapshot_default(path), "imported")
+    run("imported")
+    # the second import: the project is accepted, its name taken is refused
+    expect_identical(.import_project_check(path, "t"), normalizePath(path))
+    expect_identical(.import_snapshot_default(path), "imported_2")
+    expect_error(.import_snapshot_check("imported", "t", path), "already has a snapshot named imported")
+    form <- suppressWarnings(.import_detect("atera", d, NULL, "t", into = path))
+    expect_identical(form$snapshot, "imported_2")
+    expect_match(form$code, "saveGiotto(g, name = \"imported_2\"", fixed = TRUE)
+    # an existing project is opened, not made; the reader writes into its vault
+    expect_match(form$code, "src <- GiottoDisk::gDirSource(", fixed = TRUE)
+    expect_no_match(form$code, "sourceCreate", fixed = TRUE)
+    expect_error(.jw_import(spec$fun, list(atera_dir = d), tempfile("none"), "x", NULL, 1L, "RDS"),
+        "not a GiottoDisk project")
+    # with workers: tilework's plan is set for the reader and put back after
+    run("imported_2", threads = 2L)
+    expect_s3_class(future::plan(), "sequential")
+    info <- GiottoDisk::snapshotInfo(path)
+    expect_setequal(info$name, c("imported", "imported_2"))
+    expect_identical(unique(info$creator), "GiottoLens")
+    expect_true(all(info$keep))
+    # nothing loose in the project folder: only GiottoDisk's own entries
+    top <- .folder_entries(path)
+    expect_identical(top[!grepl("^(giottodir[.].*json|registry|artifacts|giottosave|_pending|_tmp)$",
+        top)], character())
+    g <- suppressMessages(GiottoClass::loadGiotto(path, name = "imported_2"))
+    expect_gt(ncol(g), 0L)
 })
 
 test_that("bin points are left out of the viewer's layers, with a message", {
@@ -1006,7 +915,7 @@ test_that("bin points are left out of the viewer's layers, with a message", {
     on.exit(unlink(path, recursive = TRUE), add = TRUE)
     spec <- .import_spec("stereoseq", "t")
     suppressWarnings(suppressMessages(.jw_import(spec$fun, list(stereoseq_dir = d,
-        load_binpoints = TRUE), path, "imported", NULL, 1L, "rds", platform = "stereoseq",
+        load_binpoints = TRUE), path, "imported", NULL, 1L, "RDS", new = TRUE, platform = "stereoseq",
         reader = spec$reader, reader_args = c(spec$dir_arg, spec$reader_args))))
     x <- suppressMessages(GiottoClass::loadGiotto(path, name = "imported", verbose = FALSE))
     expect_s4_class(x@feat_info$rna, "giottoBinPoints")

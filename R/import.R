@@ -1,4 +1,4 @@
-# ── Importing a dataset into a new GiottoDisk project (adr/0035) ─────────────
+# ── Importing a dataset into a GiottoDisk project (adr/0035, adr/0038) ─────
 #
 # The page asks R to detect a platform's output folder (`import_detect`): R
 # creates Giotto's reader for it, without a backend, and answers a form, one
@@ -95,7 +95,9 @@
 
 # The form for `dir`: list(platform, dir, label, info, notes, fields,
 # project, snapshot, code). `base`: the folder the default project goes in.
-.import_detect <- function(platform, dir, base, site, options = NULL) {
+# `into`: the project imported into, whose snapshot names the default
+# snapshot name avoids; NULL for a new project.
+.import_detect <- function(platform, dir, base, site, options = NULL, into = NULL) {
     spec <- .import_spec(platform, site)
     dir <- .import_dir_check(dir, site)
     if (is.function(spec$dir)) dir <- spec$dir(dir)
@@ -118,14 +120,15 @@
     out <- c(list(platform = spec$platform, label = spec$label, dir = dir, options = options), form,
         list(notes = as.list(unique(notes)), name = sample$name, name_source = sample$source,
             description = sample$description, details = sample$details, project = project,
-            snapshot = "imported"))
+            snapshot = .import_snapshot_default(into)))
     # What stops an import with the values as detected
     args <- tryCatch(spec$args(out, list()), error = function(e) e)
     if (inherits(args, "error")) {
         out$problem <- conditionMessage(args)
         args <- list()
     }
-    out$code <- .import_code(spec, dir, args, project, "imported", NULL)
+    out$code <- .import_code(spec, dir, args, into %||% project, out$snapshot, NULL,
+        new = is.null(into))
     out
 }
 
@@ -1316,8 +1319,8 @@
 }
 
 # The project a dataset is imported into: absolute; a new folder, an empty
-# one or a GiottoDisk project without snapshots, that can be written; not
-# cloud-synced. `empty`: only a new or empty folder.
+# one or a GiottoDisk project, that can be written; not cloud-synced.
+# `empty`: only a new or empty folder.
 .import_project_check <- function(path, site, empty = FALSE) {
     if (is.character(path) && length(path) == 1L && !is.na(path) && !nzchar(trimws(path)))
         stop("[", site, "] give a folder for the new project, or set preference `import_dir` ",
@@ -1330,14 +1333,10 @@
             call. = FALSE)
     if (file.exists(path)) {
         if (!dir.exists(path)) stop("[", site, "] ", path, " is a file", call. = FALSE)
-        if (length(.folder_entries(path))) {
-            if (empty || !file.exists(file.path(path, "giottodir.json")))
-                stop("[", site, "] ", path, " is not empty; choose a new or empty folder",
-                    call. = FALSE)
-            if (length(.project_snapshots(.project_source(path, site))))
-                stop("[", site, "] ", path, " already holds a dataset; one dataset per ",
-                    "project for now", call. = FALSE)
-        }
+        if (length(.folder_entries(path)) &&
+                (empty || !file.exists(file.path(path, "giottodir.json"))))
+            stop("[", site, "] ", path, " is not empty; choose a new or empty folder",
+                call. = FALSE)
         if (file.access(path, 2L) != 0L) stop("[", site, "] cannot write in ", path, call. = FALSE)
         return(path)
     }
@@ -1348,12 +1347,38 @@
     path
 }
 
-.import_snapshot_check <- function(name, site) {
+# A snapshot name checked, and not taken in `project` (a folder that may not
+# be a project yet)
+.import_snapshot_check <- function(name, site, project = NULL) {
     if (!is.character(name) || length(name) != 1L || is.na(name) ||
             !grepl("^[A-Za-z0-9][A-Za-z0-9._-]*$", name))
         stop("[", site, "] `snapshot` must be a name of letters, digits, '.', '_' or '-'",
             call. = FALSE)
+    if (name %in% .import_snapshot_names(project))
+        stop("[", site, "] ", project, " already has a snapshot named ", name,
+            "; choose another name", call. = FALSE)
     name
+}
+
+# The names of the snapshots in `project`; none for a folder that is not a
+# project
+.import_snapshot_names <- function(project) {
+    if (is.null(project) || !nzchar(project) ||
+            !file.exists(file.path(project, "giottodir.json"))) return(character())
+    as.character(GiottoDisk::snapshotInfo(.project_source(project, "LensViewer"))$name)
+}
+
+# The snapshot name an import into `project` takes by default: "imported",
+# else "imported_2", "imported_3"... the first not taken
+.import_snapshot_default <- function(project = NULL, name = "imported") {
+    taken <- .import_snapshot_names(project)
+    out <- name
+    i <- 1L
+    while (out %in% taken) {
+        i <- i + 1L
+        out <- paste0(name, "_", i)
+    }
+    out
 }
 
 # Arguments given to import_dataset(): names of the reader's arguments. With
@@ -1378,8 +1403,9 @@
     args
 }
 
-# The R code of an import; "<project folder>" while none is given
-.import_code <- function(spec, dir, args, project, snapshot, description) {
+# The R code of an import; "<project folder>" while none is given. `new`: the
+# project is made (sourceCreate()), else opened (gDirSource()).
+.import_code <- function(spec, dir, args, project, snapshot, description, new = TRUE) {
     r <- function(v) paste(deparse(v, width.cutoff = 500L), collapse = "")
     if (!nzchar(project)) project <- "<project folder>"
     arg <- function(a) if (length(a)) sprintf("%s = %s", names(a), vapply(a, r, "")) else character()
@@ -1396,10 +1422,10 @@
             else "g <- x$create_gobject()")
     }
     paste(c(
-        sprintf("GiottoDisk::setArtifactDumpDir(%s)", r(project)),
-        sprintf("src <- GiottoDisk::sourceCreate(%s)", r(project)),
+        sprintf("src <- GiottoDisk::%s(%s)", if (new) "sourceCreate" else "gDirSource", r(project)),
+        "GiottoDisk::setArtifactDumpDir(src)",
         create,
-        sprintf("GiottoDisk::snapshotSave(src, g, name = %s%s%s)", r(snapshot),
+        sprintf("g <- GiottoClass::saveGiotto(g, name = %s%s%s)", r(snapshot),
             if (!is.null(description)) paste0(", description = ", r(description)) else "",
             if (length(extra <- .import_extra(spec, dir))) paste0(", extra = ", r(extra)) else "")
     ), collapse = "\n")
@@ -1421,180 +1447,33 @@
     setdiff(list.files(path, all.files = TRUE, no.. = TRUE), .os_files)
 }
 
-# ── Import record ────────────────────────────────────────────────────────────
-# An import writes `.lens_import.json` in its project folder before it starts:
-# the files the folder held (relative, recursive) and the bytes of its
-# giottodir.json. When the import ends, the record gets the files it added
-# and the snapshots it made. .import_remove() deletes only those files.
-
-.import_record_name <- ".lens_import.json"
-
-# Files under `path`, relative, recursive; without the record and the
-# operating system's files
-.import_files <- function(path) {
-    f <- list.files(path, recursive = TRUE, all.files = TRUE, no.. = TRUE)
-    f[f != .import_record_name & !basename(f) %in% .os_files]
-}
-
-# Folders under `path`, relative, recursive
-.import_dirs <- function(path) {
-    d <- list.dirs(path, full.names = FALSE, recursive = TRUE)
-    d[nzchar(d)]
-}
-
-.import_record_lists <- c("before", "dirs", "added", "added_dirs", "tags")
-
-.import_record_read <- function(path) {
-    f <- file.path(path, .import_record_name)
-    if (!file.exists(f)) return(NULL)
-    r <- tryCatch(jsonlite::fromJSON(f, simplifyVector = FALSE), error = function(e) NULL)
-    if (!is.list(r)) return(NULL)
-    for (k in .import_record_lists) r[[k]] <- as.character(unlist(r[[k]]))
-    r
-}
-
-.import_record_write <- function(path, rec) {
-    for (k in .import_record_lists) if (!is.null(rec[[k]])) rec[[k]] <- as.list(rec[[k]])
-    f <- file.path(path, .import_record_name)
-    jsonlite::write_json(rec, paste0(f, ".tmp"), auto_unbox = TRUE, null = "null", digits = NA)
-    file.rename(paste0(f, ".tmp"), f)
-    invisible()
-}
-
-# The record of an import starting into `path`; `before` as
-# .import_project_state() (NULL: the import makes the folder)
-.import_record_start <- function(path, before, platform, dir, snapshot) {
-    dir.create(path, showWarnings = FALSE, recursive = TRUE)
-    .import_record_write(path, list(version = 1L, state = "running", created = is.null(before),
-        platform = platform, dir = dir, snapshot = snapshot,
-        started = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-        before = if (!is.null(before)) .import_files(path) else character(),
-        dirs = if (!is.null(before)) .import_dirs(path) else character(),
-        giottodir = if (!is.null(before$json)) jsonlite::base64_enc(before$json)))
-}
-
-# The record of an import into `path` that ended: the files it added and the
-# snapshots of the project
-.import_record_done <- function(path) {
-    rec <- .import_record_read(path)
-    if (is.null(rec)) return(invisible())
-    rec$state <- "done"
-    rec$added <- setdiff(.import_files(path), rec$before)
-    rec$added_dirs <- setdiff(.import_dirs(path), rec$dirs)
-    rec$tags <- tryCatch(as.character(GiottoDisk::snapshotInfo(
-        suppressMessages(GiottoDisk::sourceCreate(path)))$tag), error = function(e) character())
-    .import_record_write(path, rec)
-}
-
-.snapshot_tags <- function(path) {
-    if (!file.exists(file.path(path, "giottodir.json"))) return(character())
-    tryCatch(as.character(GiottoDisk::snapshotInfo(
-        suppressMessages(GiottoDisk::sourceCreate(path)))$tag), error = function(e) character())
-}
-
-# Whether the import recorded in project `path` can be removed: list(ok,
-# reason, record, added, added_dirs). The files and folders it added, outside
-# `lens/` (the viewer's sessions and saves, kept); refused when the project has
-# snapshots the import did not make or other files added since.
-.import_removable <- function(path) {
-    rec <- .import_record_read(path)
-    if (is.null(rec))
-        return(list(ok = FALSE, reason = "no record of an import made by GiottoLens"))
-    now <- .import_files(path)
-    now <- now[!startsWith(now, "lens/")]
-    tags <- .snapshot_tags(path)
-    if (identical(rec$state, "done")) {
-        other <- setdiff(tags, rec$tags)
-        if (length(other))
-            return(list(ok = FALSE, record = rec, reason = paste0("the project has ",
-                length(other), " snapshot(s) made after the import")))
-        added <- intersect(rec$added, now)
-        added_dirs <- rec$added_dirs
-        since <- setdiff(now, c(rec$before, rec$added))
-        if (length(since))
-            return(list(ok = FALSE, record = rec, reason = paste0(length(since),
-                " file(s) were added after the import, such as ", since[[1L]])))
-    } else {
-        if (length(tags) > 1L)
-            return(list(ok = FALSE, record = rec, reason = paste0("the project has ",
-                length(tags), " snapshots")))
-        added <- setdiff(now, rec$before)
-        added_dirs <- setdiff(.import_dirs(path), rec$dirs)
-    }
-    added_dirs <- added_dirs[!(added_dirs == "lens" | startsWith(added_dirs, "lens/"))]
-    list(ok = TRUE, record = rec, added = added, added_dirs = added_dirs)
-}
-
-# Remove what the import recorded in project `path` added: its files, the
-# folders it made when they are then empty, and the record; giottodir.json as it
-# was. A project folder the import made is removed when nothing else is left
-# in it. Returns the number of files removed.
-.import_remove <- function(path, site) {
-    path <- normalizePath(path, mustWork = FALSE)
-    if (!dir.exists(path)) stop("[", site, "] no folder ", path, call. = FALSE)
-    chk <- .import_removable(path)
-    if (!isTRUE(chk$ok)) stop("[", site, "] cannot remove the import in ", path, ": ",
-        chk$reason, call. = FALSE)
-    rec <- chk$record
-    unlink(file.path(path, chk$added))
-    made <- chk$added_dirs
-    made <- made[order(-nchar(gsub("[^/]", "", made)), made)]
-    for (d in made) {
-        full <- file.path(path, d)
-        if (dir.exists(full) && !length(.folder_entries(full))) unlink(full, recursive = TRUE)
-    }
-    if (!is.null(rec$giottodir) && nzchar(rec$giottodir))
-        writeBin(jsonlite::base64_dec(rec$giottodir), file.path(path, "giottodir.json"))
-    unlink(file.path(path, .import_record_name))
-    if (isTRUE(rec$created) && !length(.folder_entries(path))) unlink(path, recursive = TRUE)
-    invisible(length(chk$added))
-}
-
-# What the project page shows of the import recorded in `path`: list(removable,
-# reason, files, state), or NULL without a record
-.import_record_info <- function(path) {
-    chk <- .import_removable(path)
-    if (is.null(chk$record)) return(NULL)
-    list(removable = isTRUE(chk$ok), reason = chk$reason, files = length(chk$added),
-        state = chk$record$state)
-}
-
-# What a project folder holds before an import: NULL for a folder the import
-# creates; else its entries and the bytes of its giottodir.json
-.import_project_state <- function(path) {
-    if (!dir.exists(path)) return(NULL)
-    json <- file.path(path, "giottodir.json")
-    list(files = list.files(path, all.files = TRUE, no.. = TRUE),
-        json = if (file.exists(json)) readBin(json, "raw", file.size(json)))
-}
-
-# After a failed or cancelled import: the project folder it created, or what
-# it added to the folder it was given (`before`, .import_project_state()),
-# with giottodir.json as it was
-.import_cleanup <- function(path, before) {
-    if (!dir.exists(path)) return(invisible())
-    if (is.null(before)) {
-        unlink(path, recursive = TRUE)
-        return(invisible())
-    }
-    added <- setdiff(list.files(path, all.files = TRUE, no.. = TRUE), before$files)
-    unlink(file.path(path, added), recursive = TRUE)
-    if (!is.null(before$json)) writeBin(before$json, file.path(path, "giottodir.json"))
-    invisible()
-}
-
 # ── Daemon side (a job in a daemon of its own, jobs.R) ───────────────────────
 
-# Import into the project at `project`: a checklist of `steps` (list of
-# list(id, label), the reader's), between "Create the project" and "Save the
-# snapshot". GiottoDisk's `giottodisk_step` conditions start and end the
-# reader's steps; tilework's progressr updates count the running step's
-# tiles; the reader's messages are the log and the job's progress text.
+# Import into the project at `project` as R code would: the project made
+# (`new`, sourceCreate()) or opened (gDirSource()), the vault as the artifact
+# dump, the reader with `backend = src`, then saveGiotto(). What a failed or cancelled import wrote
+# stays; no snapshot refers to it, so sourcePrune() removes it. A checklist of
+# `steps` (list of list(id, label), the reader's), between "Create the
+# project" and "Save the snapshot". GiottoDisk's `giottodisk_step` conditions
+# start and end the reader's steps; tilework's progressr updates count the
+# running step's tiles; the reader's messages are the log and the job's
+# progress text. `method`: saveGiotto()'s, "RDS" or "qs2".
 .jw_import <- function(fun, args, project, snapshot, description, threads, method,
                        steps = list(), platform = NULL, reader = NULL, reader_args = character(),
-                       extra = NULL) {
+                       extra = NULL, new = FALSE) {
+    if (!new && !file.exists(file.path(project, "giottodir.json")))
+        stop("[import] not a GiottoDisk project: ", project, call. = FALSE)
     options(giotto.cores = threads, giotto.no_python_warn = TRUE, progressr.enable = TRUE)
-    tr <- .lens_step_tracker(c(list(list(id = "project", label = "Create the project")), steps,
+    # tilework spreads the reader's tiles over future's plan, sequential unless set
+    if (threads > 1L) {
+        # plan() takes the strategy as a function, not an expression giving one
+        strategy <- if (requireNamespace("future.mirai", quietly = TRUE))
+            future.mirai::mirai_multisession else future::multisession
+        future::plan(strategy, workers = threads)
+        on.exit(future::plan("sequential"), add = TRUE)
+    }
+    tr <- .lens_step_tracker(c(list(list(id = "project",
+        label = if (new) "Create the project" else "Open the project")), steps,
         list(list(id = "snapshot", label = "Save the snapshot"))))
     n <- 0L
     note <- function(text) {
@@ -1613,8 +1492,8 @@
     }
     withCallingHandlers({
         tr$set("project", state = "running")
-        GiottoDisk::setArtifactDumpDir(project, verbose = FALSE)
-        src <- GiottoDisk::sourceCreate(project)
+        src <- if (new) GiottoDisk::sourceCreate(project) else GiottoDisk::gDirSource(project)
+        GiottoDisk::setArtifactDumpDir(src, verbose = FALSE)
         tr$set("project", state = "done")
         create <- if (is.null(reader)) function()
             do.call(getExportedValue("Giotto", fun), c(args, list(backend = src, verbose = TRUE)))
@@ -1630,7 +1509,7 @@
                 invokeRestart("muffleMessage")
             })
         tr$set("snapshot", state = "running")
-        suppressMessages(GiottoDisk::snapshotSave(src, g, name = snapshot, keep = TRUE,
+        g <- suppressMessages(GiottoClass::saveGiotto(g, name = snapshot, keep = TRUE,
             creator = "GiottoLens", description = description, method = method,
             extra = extra %||% if (!is.null(platform)) list(platform = platform), verbose = FALSE))
         tr$set("snapshot", state = "done")

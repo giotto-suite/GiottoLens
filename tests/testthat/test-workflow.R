@@ -1694,7 +1694,7 @@ test_that("niches: neighborhood composition, then k-means niches over it", {
 })
 
 
-test_that("co-expression modules of the spatial genes, and interaction-changed genes", {
+test_that("co-expression modules of the spatial genes", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
     ch$add("spatial_network")
@@ -1706,14 +1706,16 @@ test_that("co-expression modules of the spatial genes, and interaction-changed g
         params = list(method = "binspect"))
     expect_match(gsub("\\s+", " ", ch$code()),
         'feats = utils::head(GiottoClass::fDataDT(g)[order(binspect.padj, -binspect.z)][binspect.padj < 0.1, feat_ID], 80L)', fixed = TRUE)
-    ch$add("icf", params = list(groups = "leiden_clus", nr_permutations = 20))
     suppressMessages(ch$run())
     d <- ch$steps()
     expect_identical(d$status[d$id %in% c("spatial_genes", "coexpression")], rep("done", 2L))
     expect_match(d$message[d$id == "coexpression"], "^\\d+ genes in 3 modules")
     expect_true(all(paste0("spatial_module_", 1:3) %in% names(ch$meta())))
-    if (requireNamespace("edgeicg", quietly = TRUE)) {
-        expect_identical(d$status[d$id == "icf"], "done")
-        expect_match(d$message[d$id == "icf"], "gene x cell type pairs tested")
-    } else expect_match(d$message[d$id == "icf"], "needs the edgeicg package")
+})
+
+test_that("Spatial genes offers its methods on disk-backed expression", {
+    skip_if_not_installed("Giotto")
+    m <- .steplib_spatial_genes()$methods
+    ok <- .cw_dispatch(.method_checks(m), "parquetExprStore", disk = TRUE)
+    expect_identical(.methods_offered(m, ok), c("moran", "geary", "binspect"))
 })
