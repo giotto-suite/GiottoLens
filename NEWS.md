@@ -28,6 +28,19 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* Workflows are tabs of the Analysis panel and the workflow editor (`viewer$workflows()`): "+"
+  adds a blank workflow, a double-click renames one, x removes it. A workflow's item menus offer
+  the object's items and the other workflows' outputs, shown as "<workflow> > <name>"; an empty
+  one takes an item made above it, else the default source set for its kind, else the newest
+  output of another workflow. The Inputs head shows where each input comes from, with a menu
+  to change it and a star to make it the default for its kind. Running a step that reads
+  another workflow's output first runs, in that workflow, the steps up to the one making it;
+  a change there makes the steps reading it stale, and when the worker no longer holds what
+  that step made, the run makes it again there first. A step's output name is shown in its
+  name field and defaults to a name no other output of its kind has (`leiden_clus_2`). A
+  template added to an empty workflow names it. Saved workflows are version 3; an earlier save
+  loads as the first workflow.
+
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several
   at a time, merged or left out ("assign all" gives each its own). It writes the output names

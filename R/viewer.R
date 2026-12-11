@@ -1856,14 +1856,28 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   cell metadata the steps report (QC, clusters, UMAP) is shown as
         #'   columns of the viewer.
         #' @param open Whether the page shows the workflow view
+        #' @param id The id of a workflow of the set; `NULL`, the active one
         #' @returns The workflow (an internal R6 object: `add()`,
         #'   `add_template()`, `set()`, `move()`, `remove()`, `add_node()`,
         #'   `connect()`, `run()`, `start()`, `code()`, `gobject()`)
-        workflow = function(open = TRUE) {
-            if (is.null(private$lens_workflow)) private$start_workflow("LensViewer$workflow")
+        workflow = function(open = TRUE, id = NULL) {
+            if (is.null(private$lens_workflows)) private$start_workflow("LensViewer$workflow")
+            ch <- private$lens_workflows$get(id)
             if (isTRUE(open) && self$connected())
-                self$send("workflow_state", c(private$lens_workflow$state(), list(open = TRUE)))
-            private$lens_workflow
+                self$send("workflow_state", c(private$lens_workflows$state(), list(open = TRUE)))
+            ch
+        },
+
+        #' @description Experimental: the workflows over the object shown (the
+        #'   Analysis panel's tabs), made by the first call. A workflow's item
+        #'   parameters may take other workflows' outputs; running a step that
+        #'   reads one runs the step making it first.
+        #' @returns The set (an internal R6 object: `add()`, `get()`,
+        #'   `rename()`, `remove()`, `activate()`, `list()`, `add_template()`,
+        #'   `set_default()`, `run()`)
+        workflows = function() {
+            if (is.null(private$lens_workflows)) private$start_workflow("LensViewer$workflows")
+            private$lens_workflows
         },
 
         #' @description Show a Vega-Lite chart as a docked panel, for example
@@ -2197,7 +2211,7 @@ LensViewer <- R6::R6Class("LensViewer",
             private$close_workflow()
         },
         # ── Its workflow of analysis steps (R/workflow.R), experimental ──
-        lens_workflow = NULL,
+        lens_workflows = NULL,
         workflow_meta = NULL,
         start_workflow = function(site) {
             cat <- private$need_catalog(site)
@@ -2205,11 +2219,14 @@ LensViewer <- R6::R6Class("LensViewer",
                 stop("[", site, "] workflows need the Giotto package", call. = FALSE)
             expr <- Filter(function(s) s$slot == "expression", cat$sources)
             ft <- private$feat_type %||% if (length(expr)) expr[[1L]]$feat_type else "rna"
-            private$lens_workflow <- .LensWorkflow$new(.job_runner(private$analysis_host()),
-                root = paste0("snapshot:", private$snapshot), spat_unit = cat$spat_unit,
-                feat_type = ft, on_change = function(ch) private$workflow_changed(),
-                selections = function() private$workflow_selections())
-            private$lens_workflow
+            runner <- .job_runner(private$analysis_host())
+            root <- paste0("snapshot:", private$snapshot)
+            private$lens_workflows <- .LensWorkflowSet$new(make = function(id, hooks)
+                do.call(.LensWorkflow$new, c(list(runner, root = root, spat_unit = cat$spat_unit,
+                    feat_type = ft, selections = function() private$workflow_selections()), hooks)),
+                on_change = function(set) private$workflow_changed())
+            private$lens_workflows$add()
+            private$lens_workflows
         },
         # The saved selections, as the workflow's steps read them: keyed by their
         # rules (so a step reruns when they change), their cells evaluated when
@@ -2224,15 +2241,15 @@ LensViewer <- R6::R6Class("LensViewer",
             }), nm)
         },
         close_workflow = function() {
-            ch <- private$lens_workflow
-            private$lens_workflow <- NULL
+            ch <- private$lens_workflows
+            private$lens_workflows <- NULL
             private$workflow_meta <- NULL
             if (!is.null(ch)) ch$cancel()
             private$owned$workflow <- NULL
         },
         # Tells the page, and shows the steps' cell metadata as columns
         workflow_changed = function() {
-            ch <- private$lens_workflow
+            ch <- private$lens_workflows
             if (is.null(ch)) return(invisible())
             if (self$connected()) private$broadcast(.encode_ws_message("workflow_state", ch$state()))
             m <- ch$meta()
@@ -2249,7 +2266,10 @@ LensViewer <- R6::R6Class("LensViewer",
         },
         # A message for the workflow from a tab: `workflow_open` makes one
         workflow_message = function(ws, type, dat) tryCatch({
-            ch <- private$lens_workflow %||% private$start_workflow("LensViewer")
+            set <- private$lens_workflows %||% private$start_workflow("LensViewer")
+            if (!is.null(dat$wf) && !(is.character(dat$wf) && length(dat$wf) == 1L))
+                stop("[LensViewer] ", type, ": expected one workflow id", call. = FALSE)
+            ch <- set$get(dat$wf)
             one <- function(x) if (is.character(x) && length(x) == 1L) x else
                 stop("[LensViewer] ", type, ": expected one string", call. = FALSE)
             pos <- function(x) if (is.numeric(x) && length(x) == 1L) as.integer(x)
@@ -2263,9 +2283,18 @@ LensViewer <- R6::R6Class("LensViewer",
                 workflow_open = ch$open(),
                 workflow_add = {
                     grp <- if (!is.null(dat$group)) one(dat$group)
-                    if (!is.null(dat$template)) ch$add_template(one(dat$template), at = pos(dat$at), group = grp)
+                    if (!is.null(dat$template)) set$add_template(dat$wf, one(dat$template),
+                        at = pos(dat$at), group = grp)
                     else ch$add(one(dat$step), at = pos(dat$at), group = grp)
                 },
+                workflow_tab = switch(one(dat$op),
+                    add = set$activate(set$add(if (!is.null(dat$label)) one(dat$label))),
+                    rename = set$rename(one(dat$id), one(dat$label)),
+                    remove = set$remove(one(dat$id)),
+                    activate = set$activate(one(dat$id)),
+                    default = set$set_default(one(dat$kind),
+                        if (!is.null(dat$key)) one(dat$key)),
+                    stop("[workflow_tab] unknown op", call. = FALSE)),
                 workflow_move = ch$move(one(dat$id), pos(dat$to)),
                 workflow_remove = for (id in many(dat$ids %||% dat$id)) ch$remove(id),
                 workflow_detach = ch$detach(many(dat$ids), group = one(dat$group)),
@@ -2392,7 +2421,7 @@ LensViewer <- R6::R6Class("LensViewer",
             if (self$connected())
                 private$broadcast(.encode_ws_message("selections", private$saved_msg(open)))
             # The workflow's steps that read them see the change
-            if (!is.null(private$lens_workflow)) private$workflow_changed()
+            if (!is.null(private$lens_workflows)) private$workflow_changed()
         },
         # Replace the selection's rules with `rules` (by source) and `combine`:
         # the first message replaces, the rest add, so the page ends with
@@ -2541,7 +2570,7 @@ LensViewer <- R6::R6Class("LensViewer",
                     stop("[", site, "] '", key, "' is not an item of the analysis", call. = FALSE)
                 res <- "item"
             } else if (startsWith(ref$method %||% "", "workflow:")) {
-                job <- if (!is.null(private$lens_workflow)) private$lens_workflow$item_job(key)
+                job <- if (!is.null(private$lens_workflows)) private$lens_workflows$item_job(key)
                 if (is.null(job))
                     stop("[", site, "] '", key, "' is not an item of the workflow", call. = FALSE)
                 res <- "item"
@@ -3167,8 +3196,8 @@ LensViewer <- R6::R6Class("LensViewer",
             de = lapply(names(private$de), function(id) c(list(id = id,
                 file = paste0("de/", id, ".parquet")),
                 private$de[[id]][setdiff(names(private$de[[id]]), "table")])),
-            workflow = if (!is.null(private$lens_workflow) && private$lens_workflow$has_work())
-                private$lens_workflow$snapshot()),
+            workflow = if (!is.null(private$lens_workflows) && private$lens_workflows$has_work())
+                private$lens_workflows$snapshot()),
         work_sig = function() .bundle_json(private$state_list()),
 
         bundle_info = function(kind) list(format = .bundle_format, kind = kind,
@@ -3194,7 +3223,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 if (!file.exists(f)) arrow::write_parquet(private$de[[d$id]]$table, f)
             }
             # Named by their result's key: written once
-            if (!is.null(st$workflow)) for (t in private$lens_workflow$result_tables()) {
+            if (!is.null(st$workflow)) for (t in private$lens_workflows$result_tables()) {
                 f <- file.path(w, t$file)
                 if (file.exists(f)) next
                 dir.create(dirname(f), showWarnings = FALSE)
@@ -3878,7 +3907,7 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(self$registration)) parts <- c(parts, "image registration")
             if (!is.null(private$lens_analysis) && private$lens_analysis$has_work())
                 parts <- c(parts, "an analysis")
-            if (!is.null(private$lens_workflow) && private$lens_workflow$has_work())
+            if (!is.null(private$lens_workflows) && private$lens_workflows$has_work())
                 parts <- c(parts, "a workflow")
             if (length(parts)) paste(parts, collapse = ", ")
         },
@@ -4218,8 +4247,8 @@ LensViewer <- R6::R6Class("LensViewer",
                             ws$send(.encode_ws_message("selections", priv$saved_msg()))
                             ws$send(.encode_ws_message("log_entries", list(entries = priv$log_entries)))
                             if (!is.null(priv$lens_analysis)) priv$lens_analysis$on_ready(ws)
-                            if (!is.null(priv$lens_workflow))
-                                ws$send(.encode_ws_message("workflow_state", priv$lens_workflow$state()))
+                            if (!is.null(priv$lens_workflows))
+                                ws$send(.encode_ws_message("workflow_state", priv$lens_workflows$state()))
                             if (length(priv$waiting))
                                 ws$send(.encode_ws_message("claim_request",
                                     list(waiting = length(priv$waiting))))
@@ -4245,7 +4274,7 @@ LensViewer <- R6::R6Class("LensViewer",
                         workflow_detach = , workflow_attach = , workflow_copy = , workflow_paste = ,
                         workflow_view_add = , workflow_view_remove = , workflow_view_set = ,
                         workflow_view_connect = , workflow_view_disconnect = ,
-                        workflow_groups = ,
+                        workflow_groups = , workflow_tab = ,
                         workflow_pick =
                             priv$workflow_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),

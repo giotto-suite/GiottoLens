@@ -98,6 +98,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
     \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
     \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
+    \item \href{#method-LensViewer-workflows}{\code{LensViewer$workflows()}}
     \item \href{#method-LensViewer-push_panel}{\code{LensViewer$push_panel()}}
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
     \item \href{#method-LensViewer-panels}{\code{LensViewer$panels()}}
@@ -1789,13 +1790,14 @@ cell metadata the steps report (QC, clusters, UMAP) is shown as
 columns of the viewer.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$workflow(open = TRUE)}
+    \preformatted{LensViewer$workflow(open = TRUE, id = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{open}}{Whether the page shows the workflow view}
+      \item{\code{id}}{The id of a workflow of the set; \code{NULL}, the active one}
     }
     \if{html}{\out{</div>}}
   }
@@ -1803,6 +1805,26 @@ columns of the viewer.
     The workflow (an internal R6 object: \code{add()},
 \code{add_template()}, \code{set()}, \code{move()}, \code{remove()}, \code{add_node()},
 \code{connect()}, \code{run()}, \code{start()}, \code{code()}, \code{gobject()})
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-workflows"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-workflows}{}}}
+\subsection{\code{LensViewer$workflows()}}{
+  Experimental: the workflows over the object shown (the
+Analysis panel's tabs), made by the first call. A workflow's item
+parameters may take other workflows' outputs; running a step that
+reads one runs the step making it first.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$workflows()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The set (an internal R6 object: \code{add()}, \code{get()},
+\code{rename()}, \code{remove()}, \code{activate()}, \code{list()}, \code{add_template()},
+\code{set_default()}, \code{run()})
   }
 }
 

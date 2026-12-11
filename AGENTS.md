@@ -249,6 +249,21 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   written once. `$restore()` checks every value as `set()` does (values become the code
   steps run) and never sets up the worker; the objects steps made are not saved, so a step
   that needs one reruns the steps above it.
+- The viewer holds a set of workflows (`private$lens_workflows`, `.LensWorkflowSet` in
+  R/workflow-set.R): tabs over the same snapshot sharing one worker and its setup; page
+  messages carry `wf` (the tab), `workflow_tab` adds, renames, removes, activates and sets
+  defaults. A workflow's `sources()` are the other workflows' `offers()` (the items their
+  object steps write, with key and object key); a workflow whose plan is being made is left out
+  (no cycles). An item parameter takes another workflow's output by `wf:<id>:<name>`
+  (`.wf_item_key()`); empty, by `.pick_item()`: made above, else the set's default for the
+  kind, else the newest output, else preferred or last. The worker puts such items on the
+  reading step's object (`.cw_take_items()`, from the source object the worker holds; the
+  reading step's `keep` holds it in the cache); their key is in the reading step's key. A step
+  reading one whose source step is not done, or whose object the worker no longer holds
+  (`holds()`), has that workflow run up to it first (`run_source`); a source object the worker
+  dropped stops the step with `lens_missing_source`, which `forget_source` turns into that.
+  `unique_name()` suffixes a step's default output name when another output of its kind has
+  it. state.json's `workflow` is version 3 (`$snapshot()` of the set).
 
 ### Cells and selection (adr/0001, adr/0002, adr/0010)
 
@@ -471,7 +486,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 17)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 18)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
