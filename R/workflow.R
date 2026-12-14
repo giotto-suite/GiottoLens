@@ -501,7 +501,8 @@
     fns <- ls(env, pattern = "^\\.template_", all.names = TRUE)
     sets <- lapply(fns, function(f) get(f, envir = env)())
     names(sets) <- vapply(sets, `[[`, "", "id")
-    sets
+    # Preprocessing first: the others build on what it makes
+    sets[c("preprocess", setdiff(names(sets), "preprocess"))]
 }
 
 # What a template does, at length: its `description`, `inputs` and `outputs`,
