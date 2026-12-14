@@ -39,7 +39,9 @@ R/
   projects.R   opening projects: path check, snapshot list, default keys, recent projects,
                folder and file dialogs: RStudio's, else the OS's (.browse(); option
                GiottoLens.dialog in tests) (adr/0019, adr/0035); what a snapshot is and
-               holds from its sidecars (.object_info())
+               holds from its sidecars (.object_info()); the tree's parents through deleted
+               snapshots (.live_parents()) and the project's disk use (.project_disk()),
+               adr/0039
   import.R     adding a dataset to a project (adr/0035, adr/0038): platforms (Xenium, MERSCOPE), the
                form from Giotto's reader (.import_detect()), its values to reader arguments
                (.import_form_args()), project checks, the R code, the job (.jw_import());
@@ -84,13 +86,16 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
+              tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
               import.ts + import-model.ts (the start page's import form), create.ts +
               create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
               and their icons),
               jobs.ts (the tools bar's jobs button and popover; the page's list of jobs),
               info.ts (the tools bar's info button: the snapshot shown, from its sidecars),
               log.ts (the log: the status line's notice, the bottom bar's log button and drawer),
-              preferences.ts (the tools bar's Preferences dialog)
+              preferences.ts (the tools bar's Preferences dialog), cell-hover.ts (the tooltip
+              of cells drawn as marks, found on the CPU when the pointer rests, adr/0041),
+              slow-notice.ts (the slow-drawing note over the spatial view)
   panels/     dock.ts (dockview: view types, placement, layout), tray.ts (the controls' tray:
               CONTROLS, rail, sections), tools.ts (the tools rail), selection.ts (the selection
               panel: AND/OR, invert, clear, the rule cards, saved selections),
@@ -268,9 +273,18 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Cells are drawn by `cellMarkLayer()` (`render/marks.ts`): dots, circles sized in data units
   with a pixel minimum, or squares and hexagons (`ColumnLayer`, no pixel minimum, so dots
   until a mark is as wide as a dot). Selection is centroid membership whatever the mark.
+- Cell mark layers are never `pickable` (adr/0041): deck.gl's hover pick draws every instance
+  and waits on `readPixels` each frame the mouse moves. Their tooltip is `ui/cell-hover.ts`,
+  fed each frame by `render/render.js` (`setHoverTargets()`); a new mark layer must report
+  its cells there. Zoomed out they are thinned by a per-cell rank (`cellRanks()`) under the
+  `dotShare()` for the zoom, a `DataFilterExtension` range: keep the thinning a filter range,
+  never a buffer that changes with the zoom.
 - Cells with polygons draw them where `polygonsOn()` (`cellMark.polygons`, else preference
-  `draw_polygons`): at every zoom up to `polygons_every_zoom` cells, else from 2 px a cell
-  (`drawsPolygons()`, adr/0037); the mark elsewhere. R's `.polygons_on()` and
+  `draw_polygons`): never with more than `polygons_max_cells` (0: no limit) in the tiles in
+  view (`cellsInView()`); else at every zoom when the layer is within it, and for a larger
+  layer where at most that many are in view, and with `polygon_render_distance` set (0, the
+  default, is off) once the scale bar (`scaleBarMicrons()`, `ui/scalebar.ts`) shows it or
+  less (`drawsPolygons()`, adr/0037, adr/0040, adr/0042); the mark elsewhere. R's `.polygons_on()` and
   `.polygons_drawn()` (`describe()`) follow the same rules; change both together. Outlines fade by `outlineScale()` through `widthScale`: never make a per-cell
   accessor depend on the zoom, which rebuilds every tile's buffers each frame.
 - A selection is one rule per source (`spatial`, `scatter`, `hist:<col>`, `meta`, `panel:*`,
@@ -478,7 +492,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - The other way, the page asks R with `askR(op, args)`: `{type: 'ask', id, data: {op, ...}}`,
   answered to that page only as `{type: 'answer', data: {id, data | error, code}}` (private
   `answer()` / `ask()`). The start page's ops: `projects`, `browse`, `snapshots`, `open`
-  (adr/0019), and `open_save` (adr/0026); the Data panel's `catalog`, `pull`, the item cache's
+  (adr/0019), `open_save` (adr/0026), `delete_snapshot` and `prune` (adr/0039); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
   (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,
   made a GiottoDisk project; not on the page since adr/0036). The import forms: `browse`
