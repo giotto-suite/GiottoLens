@@ -1,11 +1,11 @@
 import { spatialView } from '../spatial/current.ts';
+import { scaleBarMicrons } from './scalebar.ts';
 
 // The view's scalebar, for its current zoom
 export function updateScalebar(view) {
   if (!view?.viewState) return;
   const pxPerMicron = Math.pow(2, view.viewState.zoom);
-  const exp = Math.pow(10, Math.floor(Math.log10(100 / pxPerMicron)));
-  const niceMicrons = [1, 2, 5, 10].map(x => x * exp).find(x => x * pxPerMicron >= 80) ?? exp * 10;
+  const niceMicrons = scaleBarMicrons(view.viewState.zoom);
   const label = niceMicrons >= 1000 ? `${niceMicrons / 1000} mm` : `${niceMicrons} μm`;
   view.el.scalebarBar.style.width = (niceMicrons * pxPerMicron) + 'px';
   view.el.scalebarLabel.textContent = label;

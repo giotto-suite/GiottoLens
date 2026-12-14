@@ -79,7 +79,11 @@ never needs a string ID (adr/0002, adr/0010). Consequences:
   of outlines need no lookup.
 - All cells are drawn as centroids from the start, whatever is loaded: all 170k Atera cells
   appear in 0.12–0.16 s. Polygon tiles are fetched where polygons are drawn: at every zoom
-  up to `polygons_every_zoom` cells, else where a cell is 2 px across or more (adr/0037).
+  up to `polygons_max_cells` cells, else where at most that many are in view and, with
+  `polygon_render_distance` set (off by default), the scale bar shows it or less (adr/0037,
+  adr/0040, adr/0042). Zoomed out, the centroids are thinned on the GPU to `dot_density` per
+  square pixel by a fixed per-cell rank, and their tooltip is found on the CPU once the
+  pointer rests (adr/0041).
 - Metadata pushed with `push_metadata()` is written in the same order, one typed array per
   column (categories as integer codes with their levels), so the browser joins nothing.
   Each column is its own parquet file, named by its content, with no key column: a row's
@@ -130,7 +134,8 @@ The launch mark is a default, not a fixed property: `viewer$set_mark()` changes 
 for it, since the inferred mark is usually right. Segmented
 cells carry an inferred mark too, drawn where their polygons are not (adr/0037): at every
 zoom with `set_mark(polygons = FALSE)` or preference `draw_polygons` off, and above
-`polygons_every_zoom` cells for a cell under 2 px across, as a hard-edged circle at its true
+`polygons_max_cells` cells while more than that are in view or, with
+`polygon_render_distance` set, the scale bar shows more than it, as a hard-edged circle at its true
 size, which reads much as the simplified polygon would. For 660k VisiumHD-sized
 bins, the grid fit takes 0.3 s and the chunking 0.1 s; the neighbour spacing, used without a
 grid, 0.9 s.

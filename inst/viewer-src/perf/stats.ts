@@ -60,7 +60,11 @@ export function sceneOf(layers: any[]): Scene {
     if (id.startsWith('poly-fill-')) {
       s.outlined += n;
       s.vertices += (d?.attributes?.getPolygon?.value?.length ?? 0) / 2;
-    } else if (DOT_LAYERS.some(p => id.startsWith(p))) s.dots += n;
+    } else if (DOT_LAYERS.some(p => id.startsWith(p))) {
+      // thinned (render/marks.ts dotShare()): the share drawn, as ranks are uniform
+      const share = l.props?.filterRange?.[1];
+      s.dots += typeof share === 'number' && share < 1 ? Math.round(n * share) : n;
+    }
     else if (id.startsWith('tx-')) s.tx_points += n;
   }
   return s;

@@ -17,6 +17,8 @@ import { attachInput, updateRulerLabel, updateTxConnector } from '../ui/input.js
 // @ts-ignore: plain JS module
 // @ts-ignore: plain JS module
 import { hideCellTooltip } from '../ui/tooltip.js';
+import { attachCellHover } from '../ui/cell-hover.ts';
+import { attachSlowNotice, noteMotion } from '../ui/slow-notice.ts';
 import { attachRegistration, onMainView } from '../ui/registration.ts';
 import { spatialView, setSpatialView, type SpatialView } from './current.ts';
 import type { PanelCtx, PanelHandle } from '../panels/dock.ts';
@@ -86,6 +88,7 @@ function moveView(view: SpatialView, viewState: any): void {
   onMainView(viewState);
   requestRender();
   scheduleTiles(viewState);
+  noteMotion();
 }
 
 /** Moves the spatial view as deck.gl's controller does (perf/monitor.ts) */
@@ -150,6 +153,8 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
   });
 
   attachInput(view);
+  attachCellHover(view);
+  attachSlowNotice(view);
   const detachReg = attachRegistration(view);
 
   // Started at its first size; resizes (dragging a sash, the panels toggle)

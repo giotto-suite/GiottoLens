@@ -69,7 +69,7 @@
 #'   distance to their nearest neighbour. `"dot"` draws dots. Cells with
 #'   polygons draw the mark where their polygons are not drawn (see
 #'   `LensViewer$set_mark()` and [lens_preferences()]: `draw_polygons`,
-#'   `polygons_every_zoom`).
+#'   `polygons_max_cells`, `polygon_render_distance`).
 #' @return A [LensViewer]; call `$close()` to stop the server.
 #' @export
 launch_lens <- function(
@@ -1032,7 +1032,8 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   squares or hexagons of a size and angle. Cells without polygons
         #'   always draw it; cells with polygons draw it where their polygons
         #'   are not drawn: with `polygons = FALSE` at every zoom, else for small
-        #'   cells in large datasets (preference `polygons_every_zoom`). Fields
+        #'   cells in large datasets zoomed out (preferences `polygons_max_cells`
+        #'   and `polygon_render_distance`). Fields
         #'   given replace the viewer's and the others stay; with no arguments
         #'   the mark goes back to the one from launch (see `launch_lens(mark =)`)
         #'   and `polygons` to preference `draw_polygons`. The setting is saved

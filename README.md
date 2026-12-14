@@ -164,8 +164,10 @@ counts; × drops one, and the bar's rules button hides them.
 ## Viewer
 
 - **Cells:** polygons at every zoom, simplified when zoomed out, coloured by any pushed
-  metadata column; in large datasets (preference `polygons_every_zoom`) cells under 2 pixels
-  across draw as their mark, and `set_mark(polygons = FALSE)` draws the mark at every zoom. Cells
+  metadata column; with more cells on screen than preference `polygons_max_cells` (5 million),
+  or in a larger dataset before the scale bar reaches `polygon_render_distance` (off by
+  default), cells draw as their mark, and `set_mark(polygons = FALSE)` draws the mark at every
+  zoom. Zoomed out, dots are thinned to preference `dot_density` per square pixel. Cells
   without polygons (spots, bins) grow from dots into circles or squares at their true size
   as you zoom in.
 - **Transcripts:** tiles loaded around the view, decoded in background workers; 1/16 and 1/4
