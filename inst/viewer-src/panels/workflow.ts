@@ -731,14 +731,14 @@ export function stepEl(c: Step, h: WorkflowHelpers): HTMLElement {
   hd.append(chev, kindIcon(c.kind), el('span', 'an-step-label', c.label));
   if (c.method) hd.append(el('span', 'wf-method', c.method));
   hd.append(el('span', 'an-fun', c.fun));
-  if (!c.object) hd.append(chip('result', 'wf-chip-result',
+  if (!c.object && c.kind !== 'save') hd.append(chip('result', 'wf-chip-result',
     'a result step: it reads the object and passes it on unchanged', 'corner-down-right'));
   if (c.changes_cells) hd.append(chip('cells', 'wf-chip-cells', 'can drop cells: every step below reruns when it does'));
   if (!c.declared && c.kind !== 'save') hd.append(chip('reads all', 'wf-chip-undeclared',
     'does not declare what it reads: it reruns on any change above it'));
   // A Save step: the workflows of the project continuing from what it saves
   const follow = followers(c);
-  if (follow.length) hd.append(chip(`\u2192 ${follow.join(', ')}`, 'wf-chip-follow',
+  if (follow.length) hd.append(chip(`${follow.length}`, 'wf-chip-follow',
     `${follow.join(', ')} continue${follow.length === 1 ? 's' : ''} from this save, and run${follow.length === 1 ? 's' : ''} when it saves anew`,
     'git-branch'));
   hd.append(el('span', 'an-badge', statusText(c)), runButton(c), removeButton(c));

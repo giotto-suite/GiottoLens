@@ -163,7 +163,8 @@ test_that("the method menus list what the object's expression has a method for",
     expect_setequal(disk$cluster, c("leiden_igraph", "louvain_igraph"))
 
     # A method the object has none for blocks the step
-    ch <- .LensWorkflow$new(.local_runner(fx$g), root = "snapshot:test")
+    ch <- .LensWorkflow$new(.local_runner(fx$g), root = paste0("snapshot:",
+        unlist(fx$g@versions$snapshot)[1L]))
     ch$add("process")
     ch$add_operation("process", "normalize", params = list(method = "quantile"))
     expect_match(ch$steps()$message, "method 'quantile' has no implementation .* on disk")

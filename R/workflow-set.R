@@ -33,11 +33,12 @@
     root <- .wp_root(path)
     dirs <- if (dir.exists(root)) list.dirs(root, recursive = FALSE) else character()
     dirs <- dirs[!nzchar(Sys.readlink(dirs))]
+    any <- missing(object)
     rows <- lapply(dirs, function(d) {
         j <- .read_bundle_json(file.path(d, "workflow.json"))
         if (!is.list(j) || !identical(as.integer(j$version), .wp_format) ||
                 !identical(j$id, basename(d))) return(NULL)
-        if (!missing(object) && !identical(j$object, object)) return(NULL)
+        if (!any && !identical(j$object, object)) return(NULL)
         data.frame(id = j$id, label = as.character(j$label %||% j$id),
             owner = as.character(j$owner %||% ""), host = as.character(j$host %||% ""),
             object = as.character(j$object %||% NA), created = as.numeric(j$created %||% NA),
