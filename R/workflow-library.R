@@ -735,11 +735,11 @@
 # nothing here reads the UMAP. Normalized values as normalizeGiotto()'s
 # standard method makes them.
 .template_preprocess <- function() list(id = "preprocess", label = "Preprocessing",
-    brief = "QC, normalization, PCA, clusters, their markers and UMAP.",
+    brief = "QC, normalization, PCA, clusters, their markers and UMAP, saved for other workflows to continue from.",
     steps = c(list(list(step = "filter"), list(step = "process", operations = list(
             list(op = "normalize", params = list(method = "library")),
             list(op = "normalize", params = list(method = "log"))))),
-        lapply(c("hvf", "pca", "nn_network", "cluster", "markers", "umap", "cell_types"),
+        lapply(c("hvf", "pca", "nn_network", "cluster", "markers", "umap", "cell_types", "save"),
             function(k) list(step = k))),
     # The PCs the network and UMAP use, set once for both
     nodes = list(list(name = "pcs", wires = list(c("nn_network", "dimensions_to_use"),

@@ -227,17 +227,16 @@
         },
 
         # Add template `template` to workflow `id`; a workflow with an
-        # automatic label and no steps takes the template's label
+        # automatic label and no steps takes the template's label first, so
+        # its Save step is named for it
         add_template = function(id, template, ...) {
             ch <- self$get(id)
             x <- private$wfs[[id %||% private$current]]
-            empty <- !ch$has_work()
-            ids <- ch$add_template(template, ...)
             ps <- .step_templates()[[template]]
-            if (empty && isTRUE(x$auto) && !is.null(ps$label) &&
+            if (!ch$has_work() && isTRUE(x$auto) && !is.null(ps$label) &&
                     !ps$label %in% vapply(private$wfs, `[[`, "", "label"))
                 self$rename(x$id, ps$label)
-            invisible(ids)
+            invisible(ch$add_template(template, ...))
         },
 
         # Run workflow `id`'s stale steps down to `through`, waiting; then the

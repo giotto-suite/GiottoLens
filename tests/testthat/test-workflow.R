@@ -46,6 +46,7 @@ lens_workflow_local <- function(steps = list(), selections = NULL) {
 lens_workflow_preprocess <- function(ch) {
     ch$add_template("preprocess")
     ch$remove("cell_types")
+    ch$remove("save")
     ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
     ch$set("pca", feats_to_use = "all", ncp = 10)
     ch
@@ -438,6 +439,7 @@ test_that("Cell types groups its column's groups into named outputs; a groups no
     r <- lens_workflow_local()
     ch <- r$ch
     ch$add_template("preprocess")
+    ch$remove("save")
     ch$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
     ch$set("pca", feats_to_use = "all", ncp = 10)
     lab <- "cell_types$labels"
