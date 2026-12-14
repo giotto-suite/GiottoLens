@@ -2974,7 +2974,39 @@ LensViewer <- R6::R6Class("LensViewer",
                         current = if (current) private$snapshot,
                         snapshots = .project_snapshots(src),
                         saves = .project_saves(src, if (current) private$saved_tag),
+                        disk = .project_disk(src),
                         browse = .can_browse()))
+                },
+                # The snapshot tree's delete (adr/0039): GiottoDisk keeps its
+                # sidecars, and its artifacts for the grace period. Never the
+                # snapshot shown, whose object the worker holds.
+                delete_snapshot = {
+                    src <- .project_source(str1(dat$path), "LensViewer")
+                    name <- str1(dat$name) %||% ""
+                    info <- GiottoDisk::snapshotInfo(src)
+                    tag <- info$tag[info$name == name]
+                    if (!length(tag))
+                        return(list(error = paste0("no snapshot '", name, "' in ", src@path)))
+                    shown <- !is.null(private$project) &&
+                        identical(normalizePath(private$project@path), src@path) &&
+                        identical(private$snapshot, tag[[1L]])
+                    if (shown)
+                        return(list(error = paste0("'", name, "' is shown: open another object first")))
+                    GiottoDisk::snapshotDelete(src, name)
+                    private$add_log("delete_snapshot", name)
+                    list(data = list())
+                },
+                # Removes what no snapshot reaches. Refused while this
+                # viewer's jobs run: what they write is held by no snapshot
+                # until they save one.
+                prune = {
+                    src <- .project_source(str1(dat$path), "LensViewer")
+                    if (length(private$running_jobs))
+                        return(list(error = "jobs are running: prune once they end"))
+                    res <- GiottoDisk::sourcePrune(src)
+                    gone <- is.na(res$kept_by)
+                    private$add_log("prune", src@path)
+                    list(data = list(n = sum(gone), bytes = sum(res$bytes[gone])))
                 },
                 # A save of a project, or the work a viewer that ended left
                 # there (adr/0026); refused as `open` is

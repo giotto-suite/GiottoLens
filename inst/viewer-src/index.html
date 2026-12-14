@@ -35,6 +35,8 @@
       --result-text: #c4b5fd; --result-line: #6d28d9; --op-text: #67e8f9; --op-line: #155e75;
       /* The selection's count and rules; a value picked out (cell ID, ruler) */
       --sel: #fde68a; --hilite: #fef08a;
+      /* The snapshot tree's lanes */
+      --lane-0: #60a5fa; --lane-1: #34d399; --lane-2: #fbbf24; --lane-3: #a78bfa; --lane-4: #22d3ee;
       --primary: #1d4ed8; --primary-line: #2563eb; --on-primary: #fff; --accent-deep: #1e40af;
       /* Shadows are --shade mixed to an alpha; a scrim covers the page under a dialog */
       --shade: #000; --scrim: rgba(0,0,0,0.55); --edge-shade: rgba(0,0,0,0.4);
@@ -87,6 +89,7 @@
       --wire-text: #92400e; --wire-line: #f59e0b; --wire-deep: #f59e0b;
       --result-text: #6d28d9; --result-line: #a78bfa; --op-text: #155e75; --op-line: #67e8f9;
       --sel: #b45309; --hilite: #b45309;
+      --lane-0: #2563eb; --lane-1: #059669; --lane-2: #d97706; --lane-3: #7c3aed; --lane-4: #0891b2;
       --edge-shade: rgba(0,0,0,0.15); --hover-tint: rgba(0,0,0,0.04); --hairline: rgba(0,0,0,0.06);
     }
     /* Warm off-white, ink text: less glare than white */
@@ -1502,6 +1505,7 @@
     .start-confirm-row { display: flex; gap: 6px; }
     .start-confirm-text.error { color: var(--err-text); }
     .start-list > .start-confirm { margin: 0 8px 8px; }
+    .start-main > .start-confirm { margin: 6px 0 0; }
     .start-tabs { display: flex; align-self: flex-start; border: 1px solid var(--bg-3); border-radius: 6px; overflow: hidden; margin-top: 4px; }
     .start-tab {
       padding: 4px 12px; background: none; border: none; border-left: 1px solid var(--bg-3);
@@ -1512,6 +1516,35 @@
     .start-tab.active { background: var(--bg-3); color: var(--fg-0); }
     .start-tab-n { margin-left: 6px; color: var(--fg-3); }
     .start-pane { display: flex; flex-direction: column; gap: 8px; }
+    /* The snapshot tree (ui/tree.ts): the graph cell spans the row, padding
+       and border too, so lines join across rows; the name's middle is the node */
+    .start-row.tree { align-items: flex-start; padding-left: 6px; }
+    .start-graph { position: relative; flex: none; align-self: stretch; margin: -7px 0; }
+    .start-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    .start-graph line { stroke-width: 2; }
+    .start-graph .node { stroke-width: 2; }
+    .start-graph .node.auto { fill: var(--bg-0); }
+    .start-graph .node.current { stroke: var(--fg-0); }
+    .start-row.tree.current .start-graph .node.auto { fill: var(--row-sel); }
+    .start-graph .lane-0 { stroke: var(--lane-0); fill: var(--lane-0); }
+    .start-graph .lane-1 { stroke: var(--lane-1); fill: var(--lane-1); }
+    .start-graph .lane-2 { stroke: var(--lane-2); fill: var(--lane-2); }
+    .start-graph .lane-3 { stroke: var(--lane-3); fill: var(--lane-3); }
+    .start-graph .lane-4 { stroke: var(--lane-4); fill: var(--lane-4); }
+    /* A lineage's header (ui/start.ts lineageHead()): a row of its own, folds the rows under it */
+    .start-lineage { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 6px 10px;
+      border: none; border-top: 1px solid var(--bg-2); background: var(--bg-1); color: inherit;
+      font: inherit; text-align: left; cursor: pointer; }
+    .start-lineage:first-child { border-top: none; border-radius: 6px 6px 0 0; }
+    .start-lineage:hover { background: var(--hover-tint); }
+    .start-lineage .start-name { font-weight: 600; }
+    .start-caret { width: 10px; color: var(--fg-3); }
+    .start-from { font-size: 11px; color: var(--fg-3); }
+    .start-from .start-link { font-size: 11px; padding: 0; }
+    .start-row.flash { animation: start-flash 1.5s ease-out; }
+    @keyframes start-flash { from { background: var(--accent-bg); } }
+    .start-disk { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .start-pane > .start-confirm, .start-disk + .start-confirm { margin: 0; }
     .start-bulk { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .start-bulk .start-btn:disabled { opacity: 0.45; cursor: default; }
     .start-check { margin: 0; accent-color: var(--accent-fg); cursor: pointer; }

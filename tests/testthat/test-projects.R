@@ -235,3 +235,61 @@ test_that("object_info() reads the snapshot's sidecars: save tags and contents",
     expect_null(i$contents)
     expect_null(i$counts)
 })
+
+test_that("the tree's parents go on through deleted snapshots; sizes and disk use come along", {
+    bx <- lens_bins_fixture()
+    g1 <- .fixture_project(bx$mem)
+    src <- g1@source
+    on.exit(unlink(src@path, recursive = TRUE), add = TRUE)
+    g2 <- sw(GiottoDisk::snapshotSave(src, g1, name = "b", verbose = FALSE))
+    g3 <- sw(GiottoDisk::snapshotSave(src, g2, name = "c", verbose = FALSE))
+    sw(GiottoDisk::snapshotSave(src, g1, name = "d", verbose = FALSE))
+    sw(GiottoDisk::snapshotDelete(src, "b"))
+
+    s <- .project_snapshots(src)
+    by <- setNames(s, vapply(s, `[[`, "", "name"))
+    expect_setequal(names(by), c("fixture", "c", "d"))
+    tag <- function(n) by[[n]]$tag
+    expect_identical(by$c$parents, list(tag("fixture")))
+    expect_identical(by$d$parents, list(tag("fixture")))
+    expect_identical(by$fixture$parents, list())
+    # One object saved four times: one lineage
+    expect_length(unique(vapply(s, `[[`, "", "object")), 1L)
+    expect_identical(by$c$object, GiottoClass::objUID(g3))
+    expect_true(all(vapply(s, function(x) x$bytes >= x$own_bytes && x$own_bytes > 0, TRUE)))
+
+    d <- .project_disk(src)
+    expect_named(d, c("vault", "snapshots", "prunable", "graced"))
+    expect_true(d$vault > 0)
+    expect_true(is.null(d$prunable$newest) || is.character(d$prunable$newest))
+})
+
+test_that("the start page deletes a snapshot, never the one shown, and prunes", {
+    bx <- lens_bins_fixture()
+    g1 <- .fixture_project(bx$mem)
+    src <- g1@source
+    on.exit(unlink(src@path, recursive = TRUE), add = TRUE)
+    sw(GiottoDisk::snapshotSave(src, g1, name = "other", verbose = FALSE))
+    v <- launch_lens(project = src@path, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    v$checkout("fixture", spat_unit = "bin", feat_type = NULL)
+
+    res <- lens_ask(v, op = "delete_snapshot", path = src@path, name = "fixture")
+    expect_match(res$error, "'fixture' is shown")
+    res <- lens_ask(v, op = "delete_snapshot", path = src@path, name = "nope")
+    expect_match(res$error, "no snapshot 'nope'")
+    res <- lens_ask(v, op = "delete_snapshot", path = src@path, name = "other")
+    expect_null(res$error)
+    info <- GiottoDisk::snapshotInfo(src)
+    expect_identical(info$name, "fixture")
+
+    priv <- lens_priv(v)
+    priv$running_jobs <- list(`1` = new.env())
+    res <- lens_ask(v, op = "prune", path = src@path)
+    expect_match(res$error, "jobs are running")
+    priv$running_jobs <- list()
+    res <- lens_ask(v, op = "prune", path = src@path)
+    expect_null(res$error)
+    expect_named(res$data, c("n", "bytes"))
+    expect_identical(GiottoDisk::snapshotInfo(src)$name, "fixture")
+})

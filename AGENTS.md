@@ -39,7 +39,9 @@ R/
   projects.R   opening projects: path check, snapshot list, default keys, recent projects,
                folder and file dialogs: RStudio's, else the OS's (.browse(); option
                GiottoLens.dialog in tests) (adr/0019, adr/0035); what a snapshot is and
-               holds from its sidecars (.object_info())
+               holds from its sidecars (.object_info()); the tree's parents through deleted
+               snapshots (.live_parents()) and the project's disk use (.project_disk()),
+               adr/0039
   import.R     adding a dataset to a project (adr/0035, adr/0038): platforms (Xenium, MERSCOPE), the
                form from Giotto's reader (.import_detect()), its values to reader arguments
                (.import_form_args()), project checks, the R code, the job (.jw_import());
@@ -84,6 +86,7 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
+              tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
               import.ts + import-model.ts (the start page's import form), create.ts +
               create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
               and their icons),
@@ -478,7 +481,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - The other way, the page asks R with `askR(op, args)`: `{type: 'ask', id, data: {op, ...}}`,
   answered to that page only as `{type: 'answer', data: {id, data | error, code}}` (private
   `answer()` / `ask()`). The start page's ops: `projects`, `browse`, `snapshots`, `open`
-  (adr/0019), and `open_save` (adr/0026); the Data panel's `catalog`, `pull`, the item cache's
+  (adr/0019), `open_save` (adr/0026), `delete_snapshot` and `prune` (adr/0039); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
   (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,
   made a GiottoDisk project; not on the page since adr/0036). The import forms: `browse`
