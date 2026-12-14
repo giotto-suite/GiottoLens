@@ -699,6 +699,31 @@
     })
 }
 
+# ── Saves (adr/0043) ──────────────────────────────────────────────────────────
+
+# The object as a snapshot of the project, under `name`: other workflows
+# continue from it, and those of the same workflow project run again when it
+# is saved anew. Its reads are undeclared, so it saves again exactly when
+# anything above it changed. The code overwrites; the workflow lets it only
+# over a save it wrote (`replace` "mine") and the worker checks the name's
+# tag just before (.cw_save_problem()). Its report keeps the tag it wrote.
+.steplib_save <- function() .step("save", "Save", kind = "save", fun = "snapshotSave",
+    brief = "Saves the object as a snapshot of the project, which other workflows can continue from.",
+    params = list(
+        .name_param("saved", id = "name", label = "name"),
+        .param("replace", "replace", list(
+            .ch("mine", "only a save this step wrote", value = "mine"),
+            .ch("any", "any save of this name", value = "any")), "mine")),
+    chunk = quote(
+        tag <- GiottoDisk::snapshotSave(g@source, g, name = .(name), overwrite = TRUE,
+            keep = TRUE, creator = "GiottoLens",
+            method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
+            verbose = FALSE)@versions$snapshot),
+    report = function(g, vars, p, before) {
+        tag <- unlist(vars$tag)[[1L]]
+        list(summary = paste("saved as", tag), name = p$name, tag = tag)
+    })
+
 # ── Templates ─────────────────────────────────────────────────────────────────
 #
 # A template's step may give `params` and, for a step with operations,

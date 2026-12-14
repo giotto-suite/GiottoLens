@@ -1847,15 +1847,14 @@ LensViewer <- R6::R6Class("LensViewer",
             a
         },
 
-        #' @description Experimental: the workflow over the object shown, made
-        #'   by the first call and kept until another object is shown. Each
-        #'   step is a chunk of Giotto code with parameters, and value nodes
-        #'   wired into their parameters give several steps one value; the
-        #'   Analysis panel's workflow view and the workflow editor
-        #'   (`set_module("workflow")`) show it, and steps are dragged into it
-        #'   from the library. Nothing runs until the workflow is run. The
-        #'   cell metadata the steps report (QC, clusters, UMAP) is shown as
-        #'   columns of the viewer.
+        #' @description Experimental: a workflow of the workflow project open
+        #'   (see `workflows()`). Each step is a chunk of Giotto code with
+        #'   parameters, and value nodes wired into their parameters give
+        #'   several steps one value; the Analysis panel's workflow view and the
+        #'   workflow editor (`set_module("workflow")`) show it, and steps are
+        #'   dragged into it from the library. Nothing runs until the workflow is
+        #'   run. The cell metadata the steps report (QC, clusters, UMAP) is
+        #'   shown as columns of the viewer.
         #' @param open Whether the page shows the workflow view
         #' @param id The id of a workflow of the set; `NULL`, the active one
         #' @returns The workflow (an internal R6 object: `add()`,
@@ -1869,16 +1868,67 @@ LensViewer <- R6::R6Class("LensViewer",
             ch
         },
 
-        #' @description Experimental: the workflows over the object shown (the
-        #'   Analysis panel's tabs), made by the first call. A workflow's item
-        #'   parameters may take other workflows' outputs; running a step that
-        #'   reads one runs the step making it first.
-        #' @returns The set (an internal R6 object: `add()`, `get()`,
-        #'   `rename()`, `remove()`, `activate()`, `list()`, `add_template()`,
-        #'   `set_default()`, `run()`)
-        workflows = function() {
-            if (is.null(private$lens_workflows)) private$start_workflow("LensViewer$workflows")
+        #' @description Experimental: the workflow project open, set up by the
+        #'   first call or when the workflow pane opens: the workflows (the
+        #'   pane's tabs) over the lineage of the object shown, kept in its
+        #'   project under `lens/workflows/` and written as they change. A
+        #'   workflow continues from a snapshot, by name; its Save steps write
+        #'   snapshots other workflows continue from, and a new one starts the
+        #'   workflows of the project that continue from it. By default the
+        #'   one of yours changed last, else a new one. Only its owner changes
+        #'   or runs it, from one session at a time; others' open to read.
+        #' @param open The id of a workflow project of the lineage to open in
+        #'   place of the one open (see `workflow_projects()`), or `"new"` for a
+        #'   new one
+        #' @param copy Whether to open a copy of yours of it (or of the one
+        #'   open): its workflows, values, results and selections' cells
+        #' @returns The workflow project (an internal R6 object: `add()`,
+        #'   `get()`, `rename()`, `remove()`, `set_input()`, `activate()`,
+        #'   `list()`, `add_template()`, `run()`, `info()`)
+        workflows = function(open = NULL, copy = FALSE) {
+            site <- "LensViewer$workflows"
+            if (!is.null(open) || isTRUE(copy)) {
+                if (!is.null(open) && !(is.character(open) && length(open) == 1L && !is.na(open)))
+                    stop("[", site, "] `open` is one workflow project id, or \"new\"", call. = FALSE)
+                private$switch_workflows(open, isTRUE(copy), site)
+            } else if (is.null(private$lens_workflows)) private$start_workflow(site)
             private$lens_workflows
+        },
+
+        #' @description Experimental: the workflow projects of the lineage of
+        #'   the object shown, the most recently changed first
+        #' @returns A data.frame: id, label, owner, created and updated (as
+        #'   times), tabs (the number of workflows), live (open to change in a
+        #'   running session), open (the one this viewer has open) and mine
+        workflow_projects = function() {
+            site <- "LensViewer$workflow_projects"
+            private$need_object(site)
+            if (is.null(private$project)) stop("[", site, "] workflows need an object shown ",
+                "from a snapshot of a project", call. = FALSE)
+            wp <- .wp_list(private$project@path, private$object_uid)
+            cur <- if (!is.null(private$lens_workflows)) private$lens_workflows$info()$id
+            data.frame(id = wp$id, label = wp$label, owner = wp$owner,
+                created = as.POSIXct(wp$created, origin = "1970-01-01"),
+                updated = as.POSIXct(wp$updated, origin = "1970-01-01"), tabs = wp$tabs,
+                live = wp$live, open = wp$id %in% cur, mine = wp$owner == Sys.info()[["user"]],
+                row.names = NULL)
+        },
+
+        #' @description Experimental: delete workflow project `id` of yours,
+        #'   with its results and selections' cells. The snapshots its Save
+        #'   steps wrote stay. Refused for one open to change in a session.
+        #' @param id Its id, as `workflow_projects()` lists it
+        delete_workflow_project = function(id) {
+            site <- "LensViewer$delete_workflow_project"
+            wp <- self$workflow_projects()
+            row <- wp[wp$id %in% id, , drop = FALSE]
+            if (!nrow(row)) stop("[", site, "] no workflow project '", id, "'", call. = FALSE)
+            if (!row$mine) stop("[", site, "] '", id, "' is ", row$owner, "'s", call. = FALSE)
+            if (isTRUE(row$open)) private$close_workflow()
+            else if (row$live) stop("[", site, "] '", id, "' is open in another session",
+                call. = FALSE)
+            unlink(file.path(.wp_root(private$project@path), id), recursive = TRUE)
+            invisible(self)
         },
 
         #' @description Show a Vega-Lite chart as a docked panel, for example
@@ -2214,38 +2264,149 @@ LensViewer <- R6::R6Class("LensViewer",
         # ── Its workflow of analysis steps (R/workflow.R), experimental ──
         lens_workflows = NULL,
         workflow_meta = NULL,
-        start_workflow = function(site) {
+        # Set up the workflow project of the lineage shown (adr/0043): `id`, a
+        # workflow project of it; NULL, the one of yours changed last, else a
+        # new one; "new", a new one
+        start_workflow = function(site, id = NULL) {
+            set <- .LensWorkflowSet$new(make = private$workflow_maker(site),
+                host = private$workflow_host(), meta = NULL,
+                on_change = function(set) private$workflow_changed())
+            path <- private$project@path
+            wp <- .wp_list(path, private$object_uid)
+            if (is.null(id)) {
+                mine <- wp[wp$owner == Sys.info()[["user"]], , drop = FALSE]
+                if (nrow(mine)) id <- mine$id[[1L]]
+            }
+            if (!is.null(id) && !identical(id, "new")) {
+                row <- wp[wp$id == id, , drop = FALSE]
+                if (!nrow(row)) stop("[", site, "] no workflow project '", id,
+                    "' of the object shown", call. = FALSE)
+                set <- private$read_workflows(row$dir[[1L]], site)
+            }
+            private$lens_workflows <- set
+            if (!length(set$list()$id %||% character())) set$get()
+            private$workflow_changed()
+            set
+        },
+        # How a workflow of the set is made: over the object shown, as jobs
+        workflow_maker = function(site) {
             cat <- private$need_catalog(site)
             if (!requireNamespace("Giotto", quietly = TRUE))
                 stop("[", site, "] workflows need the Giotto package", call. = FALSE)
+            if (is.null(private$project))
+                stop("[", site, "] workflows need an object shown from a snapshot of a project",
+                    call. = FALSE)
             expr <- Filter(function(s) s$slot == "expression", cat$sources)
             ft <- private$feat_type %||% if (length(expr)) expr[[1L]]$feat_type else "rna"
             runner <- .job_runner(private$analysis_host())
-            root <- paste0("snapshot:", private$snapshot)
-            private$lens_workflows <- .LensWorkflowSet$new(make = function(id, hooks)
-                do.call(.LensWorkflow$new, c(list(runner, root = root, spat_unit = cat$spat_unit,
-                    feat_type = ft, selections = function() private$workflow_selections()), hooks)),
-                on_change = function(set) private$workflow_changed())
-            private$lens_workflows$add()
-            private$lens_workflows
+            function(id, hooks) do.call(.LensWorkflow$new, c(list(runner,
+                spat_unit = cat$spat_unit, feat_type = ft), hooks))
         },
-        # The saved selections, as the workflow's steps read them: keyed by their
-        # rules (so a step reruns when they change), their cells evaluated when
-        # a step runs
-        workflow_selections = function() {
-            nm <- names(private$saved_sel) %||% character()
-            stats::setNames(lapply(nm, function(n) {
-                set <- private$saved_sel[[n]]
-                list(key = .key_hash(as.character(jsonlite::toJSON(set, auto_unbox = TRUE,
-                        digits = NA, null = "null"))),
-                    cells = function() private$saved_ids(n, "LensViewer"))
-            }), nm)
+        # What a workflow project needs of the viewer
+        workflow_host = function() {
+            src <- private$project
+            list(snapshots = function() GiottoDisk::snapshotInfo(src), dir = src@path,
+                user = Sys.info()[["user"]], session = private$session_id,
+                object = private$object_uid,
+                shown = function() {
+                    info <- GiottoDisk::snapshotInfo(src)
+                    list(name = info$name[info$tag == private$snapshot][1L] %||% private$snapshot,
+                        tag = private$snapshot)
+                },
+                selections = function() names(private$saved_sel) %||% character(),
+                cells = function(name) private$saved_ids(name, "LensViewer"))
+        },
+        # The workflow project in folder `dir`, read
+        read_workflows = function(dir, site) {
+            j <- .read_bundle_json(file.path(dir, "workflow.json"))
+            if (!is.list(j)) stop("[", site, "] could not read ", basename(dir), call. = FALSE)
+            meta <- j[c("id", "label", "owner", "host", "object", "created", "updated")]
+            set <- .LensWorkflowSet$new(make = private$workflow_maker(site),
+                host = private$workflow_host(), meta = meta,
+                on_change = function(set) private$workflow_changed())
+            read_table <- function(f) {
+                p <- .bundle_file(dir, f)
+                if (!is.null(p)) tryCatch(as.data.frame(arrow::read_parquet(p)), error = function(e) NULL)
+            }
+            read_cells <- function(key) {
+                p <- .bundle_file(dir, file.path("selections", paste0(sub("^sel:", "", key), ".parquet")))
+                if (!is.null(p)) tryCatch(as.character(arrow::read_parquet(p)$cell_ID),
+                    error = function(e) NULL)
+            }
+            left <- set$restore(j, read_table, read_cells)
+            if (length(left)) warning("[", site, "] left out of the workflow project: ",
+                paste(left, collapse = ", "), call. = FALSE)
+            set
+        },
+        # A workflow from a Lens save's state.json (version 1), in bundle `w`,
+        # as the first workflow of a new workflow project, continuing from the
+        # snapshot shown. Its id comes from the bundle's, so opening the save
+        # again opens that project. Returns what was left out.
+        move_workflow = function(snap, w, site) {
+            if (!identical(as.integer(snap$version), 1L))
+                return("the workflow (saved by another version)")
+            id <- paste0("wp-from-", gsub("[^A-Za-z0-9_-]", "_", basename(w)))
+            path <- private$project@path
+            if (dir.exists(file.path(.wp_root(path), id))) return(character())
+            private$close_workflow()
+            set <- .LensWorkflowSet$new(make = private$workflow_maker(site),
+                host = private$workflow_host(), on_change = function(set) private$workflow_changed(),
+                meta = list(id = id, label = "Workflows", owner = Sys.info()[["user"]],
+                    host = Sys.info()[["nodename"]], object = private$object_uid,
+                    created = as.numeric(Sys.time())))
+            private$lens_workflows <- set
+            left <- set$get()$restore(snap, function(f) {
+                src <- .bundle_file(w, f)
+                if (!is.null(src)) tryCatch(as.data.frame(arrow::read_parquet(src)),
+                    error = function(e) NULL)
+            })
+            set$rename(set$active(), "Workflow 1")
+            set$write()
+            left
+        },
+        # Open workflow project `id` ("new": a new one; NULL: the one open) in
+        # place of the one open; with `copy`, a copy of yours of it
+        switch_workflows = function(id, copy, site) {
+            cur <- private$lens_workflows
+            if (copy) {
+                from <- if (is.null(id)) cur else private$read_workflows(
+                    .wp_list(private$project@path, private$object_uid)$dir[
+                        .wp_list(private$project@path, private$object_uid)$id == id][1L], site)
+                if (is.null(from)) stop("[", site, "] no workflow project to copy", call. = FALSE)
+                snap <- from$snapshot()
+                dir <- from$info()$dir
+                # The copy makes checkpoints of its own
+                snap$tabs <- lapply(snap$tabs, function(t) {
+                    t$workflow$checkpoints <- NULL
+                    t
+                })
+                private$close_workflow()
+                set <- private$start_workflow(site, "new")
+                set$restore(c(snap[setdiff(names(snap), "id")], list(id = set$info()$id)),
+                    function(f) {
+                        p <- if (!is.null(dir)) .bundle_file(dir, f)
+                        if (!is.null(p)) tryCatch(as.data.frame(arrow::read_parquet(p)),
+                            error = function(e) NULL)
+                    }, function(key) {
+                        p <- if (!is.null(dir)) .bundle_file(dir, file.path("selections",
+                            paste0(sub("^sel:", "", key), ".parquet")))
+                        if (!is.null(p)) as.character(arrow::read_parquet(p)$cell_ID)
+                    })
+                set$rename_project(paste(snap$label, "(copy)"))
+                set$write()
+                return(invisible(set))
+            }
+            private$close_workflow()
+            private$start_workflow(site, id)
         },
         close_workflow = function() {
             ch <- private$lens_workflows
             private$lens_workflows <- NULL
             private$workflow_meta <- NULL
-            if (!is.null(ch)) ch$cancel()
+            if (!is.null(ch)) {
+                try(ch$write(), silent = TRUE)
+                ch$release()
+            }
             private$owned$workflow <- NULL
         },
         # Tells the page, and shows the steps' cell metadata as columns
@@ -2267,6 +2428,23 @@ LensViewer <- R6::R6Class("LensViewer",
         },
         # A message for the workflow from a tab: `workflow_open` makes one
         workflow_message = function(ws, type, dat) tryCatch({
+            # The workflow project: open another of the lineage, a new one or a
+            # copy, rename the one open
+            if (identical(type, "workflow_project")) {
+                str1 <- function(x) if (is.character(x) && length(x) == 1L && !is.na(x)) x else
+                    stop("[workflow_project] expected one string", call. = FALSE)
+                switch(str1(dat$op),
+                    open = private$switch_workflows(str1(dat$id), FALSE, "LensViewer"),
+                    new = private$switch_workflows("new", FALSE, "LensViewer"),
+                    copy = private$switch_workflows(if (!is.null(dat$id)) str1(dat$id), TRUE,
+                        "LensViewer"),
+                    rename = (private$lens_workflows %||% private$start_workflow("LensViewer"))$
+                        rename_project(str1(dat$label)),
+                    delete = self$delete_workflow_project(str1(dat$id)),
+                    stop("[workflow_project] unknown op", call. = FALSE))
+                if (is.null(private$lens_workflows)) private$start_workflow("LensViewer")
+                return(invisible())
+            }
             set <- private$lens_workflows %||% private$start_workflow("LensViewer")
             if (!is.null(dat$wf) && !(is.character(dat$wf) && length(dat$wf) == 1L))
                 stop("[LensViewer] ", type, ": expected one workflow id", call. = FALSE)
@@ -2289,12 +2467,12 @@ LensViewer <- R6::R6Class("LensViewer",
                     else ch$add(one(dat$step), at = pos(dat$at), group = grp)
                 },
                 workflow_tab = switch(one(dat$op),
-                    add = set$activate(set$add(if (!is.null(dat$label)) one(dat$label))),
+                    add = set$activate(set$add(if (!is.null(dat$label)) one(dat$label),
+                        input = if (!is.null(dat$input)) one(dat$input))),
                     rename = set$rename(one(dat$id), one(dat$label)),
                     remove = set$remove(one(dat$id)),
                     activate = set$activate(one(dat$id)),
-                    default = set$set_default(one(dat$kind),
-                        if (!is.null(dat$key)) one(dat$key)),
+                    input = set$set_input(one(dat$id), one(dat$name)),
                     stop("[workflow_tab] unknown op", call. = FALSE)),
                 workflow_move = ch$move(one(dat$id), pos(dat$to)),
                 workflow_remove = for (id in many(dat$ids %||% dat$id)) ch$remove(id),
@@ -2944,6 +3122,14 @@ LensViewer <- R6::R6Class("LensViewer",
         ask = function(dat, reply) {
             str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
             switch(str1(dat$op) %||% "",
+                # The workflow pane's menu of workflow projects (adr/0043)
+                workflow_projects = {
+                    wp <- self$workflow_projects()
+                    list(data = lapply(seq_len(nrow(wp)), function(i) list(id = wp$id[[i]],
+                        label = wp$label[[i]], owner = wp$owner[[i]], tabs = wp$tabs[[i]],
+                        updated = as.numeric(wp$updated[[i]]), live = wp$live[[i]],
+                        open = wp$open[[i]], mine = wp$mine[[i]])))
+                },
                 projects = {
                     recent <- .recent_projects()
                     list(data = list(
@@ -3217,9 +3403,9 @@ LensViewer <- R6::R6Class("LensViewer",
             private$saved_sig <- private$work_sig()
         },
 
-        # The work, as state.json holds it. Comparison tables are in de/ and
-        # a workflow's result tables in workflow/; here only what tells them
-        # apart.
+        # The work, as state.json holds it. Comparison tables are in de/; here
+        # only what tells them apart. Workflows are not part of it: they are
+        # their workflow project's (adr/0043).
         state_list = function() list(
             rules = private$rule_set, combine = private$combine,
             annotations = .annotations_rows(self$annotations), registration = private$registration_msg,
@@ -3228,9 +3414,7 @@ LensViewer <- R6::R6Class("LensViewer",
             col_types = private$col_types, added = unname(private$added_args),
             de = lapply(names(private$de), function(id) c(list(id = id,
                 file = paste0("de/", id, ".parquet")),
-                private$de[[id]][setdiff(names(private$de[[id]]), "table")])),
-            workflow = if (!is.null(private$lens_workflows) && private$lens_workflows$has_work())
-                private$lens_workflows$snapshot()),
+                private$de[[id]][setdiff(names(private$de[[id]]), "table")]))),
         work_sig = function() .bundle_json(private$state_list()),
 
         bundle_info = function(kind) list(format = .bundle_format, kind = kind,
@@ -3254,13 +3438,6 @@ LensViewer <- R6::R6Class("LensViewer",
             for (d in st$de) {
                 f <- file.path(w, d$file)
                 if (!file.exists(f)) arrow::write_parquet(private$de[[d$id]]$table, f)
-            }
-            # Named by their result's key: written once
-            if (!is.null(st$workflow)) for (t in private$lens_workflows$result_tables()) {
-                f <- file.path(w, t$file)
-                if (file.exists(f)) next
-                dir.create(dirname(f), showWarnings = FALSE)
-                arrow::write_parquet(t$table, f)
             }
             .write_json_atomic(st, file.path(w, "state.json"))
             if (!is.null(private$config_json))
@@ -3292,6 +3469,12 @@ LensViewer <- R6::R6Class("LensViewer",
                 # changes or passes: this runs every second
                 tryCatch({
                     private$write_state() || private$heartbeat()
+                    # The workflow project, written as it changes (adr/0043)
+                    wf <- private$lens_workflows
+                    if (!is.null(wf)) {
+                        wf$write()
+                        wf$heartbeat()
+                    }
                     private$autosave_error <- NULL
                 }, error = function(e) {
                     msg <- conditionMessage(e)
@@ -3467,17 +3650,12 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             seqs <- suppressWarnings(as.integer(sub("^de-", "", names(private$de))))
             private$de_seq <- max(c(0L, seqs), na.rm = TRUE)
-            # The workflow: its steps, nodes, wires and views, and its results
-            # with their tables; the objects its steps made are rebuilt when a
-            # step needs them
+            # A workflow saved with the work before workflows had projects of
+            # their own (adr/0043): moved into a new workflow project of the
+            # user's, once per save, as its first workflow
             if (is.list(st$workflow)) {
-                ch <- tryCatch(private$start_workflow(site), error = function(e) e)
-                left <- if (inherits(ch, "error")) paste("the workflow:", conditionMessage(ch))
-                    else ch$restore(st$workflow, function(f) {
-                        src <- .bundle_file(w, f)
-                        if (!is.null(src)) tryCatch(as.data.frame(arrow::read_parquet(src)),
-                            error = function(e) NULL)
-                    })
+                left <- tryCatch(private$move_workflow(st$workflow, w, site),
+                    error = function(e) paste("the workflow:", conditionMessage(e)))
                 if (length(left)) dropped <- c(dropped, paste("from the workflow:",
                     paste(left, collapse = ", ")))
             }
@@ -3940,8 +4118,6 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(self$registration)) parts <- c(parts, "image registration")
             if (!is.null(private$lens_analysis) && private$lens_analysis$has_work())
                 parts <- c(parts, "an analysis")
-            if (!is.null(private$lens_workflows) && private$lens_workflows$has_work())
-                parts <- c(parts, "a workflow")
             if (length(parts)) paste(parts, collapse = ", ")
         },
 
@@ -4307,7 +4483,7 @@ LensViewer <- R6::R6Class("LensViewer",
                         workflow_detach = , workflow_attach = , workflow_copy = , workflow_paste = ,
                         workflow_view_add = , workflow_view_remove = , workflow_view_set = ,
                         workflow_view_connect = , workflow_view_disconnect = ,
-                        workflow_groups = , workflow_tab = ,
+                        workflow_groups = , workflow_tab = , workflow_project = ,
                         workflow_pick =
                             priv$workflow_message(ws, parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),

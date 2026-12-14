@@ -10,7 +10,8 @@
 # `.step()` builds one:
 #   id, label     : id (letters, digits, "_") and name
 #   kind          : the Giotto verb family: "filter", "process", "reduce",
-#                   "network", "cluster" or "analyze". Where the step is listed,
+#                   "network", "cluster", "analyze" or "save" (a snapshot other
+#                   workflows continue from, adr/0043). Where the step is listed,
 #                   and what it does in the viewer (`.kind_effects()`): a
 #                   filter's pass column, a cluster column coloured by.
 #   methods       : optional `.methods()`: the methods the verb works by (Giotto
@@ -94,7 +95,7 @@
 # Reports and chunks run in the jobs' daemon (adr/0025) as plain code: they
 # call packages with `::` only.
 
-.step_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze")
+.step_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze", "save")
 
 .step <- function(id, label, chunk, kind, fun = "", brief = "",
                   params = list(), methods = NULL, writes = NULL, reads = NULL,
@@ -374,10 +375,15 @@
         choices = list(), default = "")
 }
 
-# A parameter naming a saved selection of the viewer (adr/0029): the step is
-# keyed by its rules, the code run gets its cell IDs as a variable (`.()` fills
-# in its symbol) and the code shown reads them from the viewer. `<id>_name` is
-# its name ("" for none); a step using it lists it in `derived`
+# The name the code shown gives a selection's cells
+.sel_var <- function(name) make.names(paste0("sel_", name))
+
+# A parameter naming a saved selection of the viewer (adr/0029). Picked, its
+# cells are taken then and kept with the workflow (adr/0043): its value is
+# their key (`sel:<hash>`), the step is keyed by them, the code run gets them
+# as a variable (`.()` fills in its symbol) and the code shown names them
+# (.sel_var()). `<id>_name` is the selection's name ("" for none); a step
+# using it lists it in `derived`
 .selection_param <- function(id, label, optional = FALSE) {
     list(id = id, label = label, type = "selection", optional = optional, choices = list(),
         default = "")
@@ -466,47 +472,24 @@
 
 # The last item of `avail` of `kind` and `name`, or NULL
 .find_item <- function(avail, kind, name) {
-    for (it in rev(avail)) if (is.null(it$ext) && identical(it$kind, kind) &&
-        identical(it$name, name)) return(it)
+    for (it in rev(avail)) if (identical(it$kind, kind) && identical(it$name, name)) return(it)
     NULL
 }
 
-# The value an item parameter takes item `it` by: its name, or for another
-# workflow's output (`it$ext`) wf:<workflow id>:<name>
-.wf_item_key <- function(it) if (is.null(it$ext)) it$name else paste0("wf:", it$ext$wf, ":", it$name)
-# How a menu shows item `it`: its name, or <workflow> > <name>
-.wf_item_label <- function(it) if (is.null(it$ext)) it$name else paste0(it$ext$label, " \u203a ", it$name)
-
-# The item an item parameter takes among `avail`, or NULL. Empty `key`: among
-# the items made above it in the workflow (`by`) when there are any, a
-# preferred one or the last; else the item of key `default` when there is
-# one; else the newest of other workflows' outputs (`ext`, last in `avail`)
-# when there are any; else a preferred one or the last
-.pick_item <- function(avail, par, key, default = NULL) {
+# The item an item parameter takes among `avail`, or NULL
+.pick_item <- function(avail, par, key) {
     of <- Filter(function(it) identical(it$kind, par$kind), avail)
     if (!length(of)) return(NULL)
-    keys <- vapply(of, .wf_item_key, "")
+    names <- vapply(of, `[[`, "", "name")
     if (nzchar(key %||% "")) {
-        i <- match(key, rev(keys))
+        i <- match(key, rev(names))
         return(if (is.na(i)) NULL else rev(of)[[i]])
     }
-    pick <- function(xs) {
-        names <- vapply(xs, `[[`, "", "name")
-        for (pr in par$prefer) {
-            i <- match(pr, rev(names))
-            if (!is.na(i)) return(rev(xs)[[i]])
-        }
-        xs[[length(xs)]]
-    }
-    own <- Filter(function(it) !is.null(it$by), of)
-    if (length(own)) return(pick(own))
-    if (!is.null(default)) {
-        i <- match(default, rev(keys))
+    for (pr in par$prefer) {
+        i <- match(pr, rev(names))
         if (!is.na(i)) return(rev(of)[[i]])
     }
-    ext <- Filter(function(it) !is.null(it$ext), of)
-    if (length(ext)) return(ext[[length(ext)]])
-    pick(of)
+    of[[length(of)]]
 }
 
 # Every step, by id
@@ -623,7 +606,7 @@
 # an item parameter is a menu of the items of its kind in `avail`, after
 # "auto", which names the one it takes
 .step_param_schema <- function(par, value, avail, disk, ops = list(), offered = NULL,
-                               wire = NULL, selections = character(), default = NULL) {
+                               wire = NULL, selections = character(), frozen = NULL) {
     base <- list(id = par$id, label = par$label, help = par$help %||% "",
         help_src = par$help_src, advanced = isTRUE(par$advanced),
         show_if = if (length(par$show_if)) lapply(par$show_if, as.list),
@@ -643,22 +626,26 @@
             list(name = o$name, members = as.list(o$members))), overlap = v$overlap,
             unassigned = v$unassigned)))
     }
+    # A selection is taken as its cells when picked (adr/0043): the menu shows
+    # the cells taken (`frozen`, their label) and the viewer's saved
+    # selections, a pick of which takes their cells now
     if (identical(par$type, "selection")) {
-        names <- union(selections, if (nzchar(value %||% "")) value)
+        cur <- if (nzchar(value %||% "")) list(list(value = value,
+            label = frozen %||% "cells no longer kept"))
         return(c(base, list(type = "choice", value = value %||% "", default = "",
             choices = c(list(list(value = "", label = if (isTRUE(par$optional)) "none"
                 else if (length(selections)) "pick a saved selection" else "no saved selections")),
-                lapply(names, function(n) list(value = n, label = n))))))
+                cur, lapply(setdiff(selections, value), function(n)
+                    list(value = n, label = paste0(n, " (take its cells now)")))))))
     }
     if (identical(par$type, "item")) {
         of <- Filter(function(it) identical(it$kind, par$kind), avail)
-        keys <- vapply(of, .wf_item_key, "")
-        of <- of[!duplicated(keys, fromLast = TRUE)]
-        auto <- .pick_item(avail, par, "", default)
+        names <- unique(vapply(of, `[[`, "", "name"))
+        auto <- .pick_item(avail, par, "")
         return(c(base, list(type = "choice", value = value %||% "", default = "",
             choices = c(list(list(value = "", label = if (is.null(auto)) "auto (none above)"
-                else paste0("auto (", .wf_item_label(auto), ")"))),
-                lapply(of, function(it) list(value = .wf_item_key(it), label = .wf_item_label(it)))))))
+                else paste0("auto (", auto$name, ")"))),
+                lapply(names, function(n) list(value = n, label = n))))))
     }
     choices <- .offered(par$choices, disk)
     # The method menu lists the methods the object's expression has
@@ -684,13 +671,16 @@
 
 # ── Worker side (runs in the jobs' daemon, or in-process for a local runner) ──
 #
-# The workflow's state is the daemon's global `.lens_c`, or `state` when given
-# (the local runner's): the base object (the snapshot's, with the workflow's
-# spatial unit and feature type active), objects by object key, and by key
-# what each step wrote (`taken`), assigned (`vars`) and reported. These
-# functions run in the daemon as plain functions: they call packages with
-# `::`, and the helpers below through the state (`w$items`, `w$take`, `w$put`),
-# which .cw_init() is given.
+# The workflows' state is the daemon's global `.lens_c`, or `state` when given
+# (the local runner's): objects by object key, and by key what each step wrote
+# (`taken`), assigned (`vars`) and reported. A workflow's root key is
+# `snapshot:<tag>`, and the object under it is that snapshot, with the spatial
+# unit and feature type active: the job's `g` when it is that snapshot (or not
+# in a project), else loaded from the project (`.cw_base()`). Roots are kept
+# in the cache like any object, so workflows over several snapshots share the
+# worker and its cap (adr/0043). These functions run in the daemon as plain
+# functions: they call packages with `::`, and the helpers below through the
+# state (`w$items`, `w$take`, `w$put`, `w$base`), which .cw_init() is given.
 
 # The items of `g` for spatial unit `su` and feature type `ft`; `meta = FALSE`
 # leaves out metadata columns
@@ -789,8 +779,9 @@
         GiottoClass::getFeatureMetadata(g, ..., output = "featMetaObj"))
 }
 
-# Set up the state for root key `root`, unless it is set up for it. Returns
-# the items of the base object and whether its raw expression is on disk.
+# The state for the object of job `g` (a new one for another object), with
+# the helpers and settings; then the items of the object of root key `root`,
+# whether its raw expression is on disk, and what its methods dispatch on.
 .cw_init <- function(g, root, spat_unit, feat_type, helpers, cap_mb = 4096, checks = list(),
                      state = NULL) {
     w <- state
@@ -801,24 +792,25 @@
             assign(".lens_c", w, envir = globalenv())
         }
     }
-    if (!identical(w$root, root)) {
-        GiottoClass::instructions(g, "active_spat_unit", initialize = FALSE) <- spat_unit
-        GiottoClass::instructions(g, "active_feat_type", initialize = FALSE) <- feat_type
-        w$root <- root
-        w$base <- g
-        for (k in c("cache", "taken", "vars", "reports", "sizes")) w[[k]] <- list()
+    # Another object (a viewer that switched): nothing held is of use
+    of <- paste(c(tryCatch(g@source@path, error = function(e) ""),
+        GiottoClass::objUID(g) %||% "", spat_unit, feat_type), collapse = "|")
+    if (!identical(w$of, of)) {
+        w$of <- of
+        for (k in c("cache", "taken", "vars", "reports", "sizes", "checkpoints")) w[[k]] <- list()
         w$order <- character()
     }
     for (n in names(helpers)) w[[n]] <- helpers[[n]]
     w$su <- spat_unit
     w$ft <- feat_type
     w$cap <- cap_mb * 2^20
-    raw <- GiottoClass::getExpression(w$base, values = "raw", spat_unit = spat_unit,
+    base <- w$base(g, root, w)
+    raw <- GiottoClass::getExpression(base, values = "raw", spat_unit = spat_unit,
         feat_type = feat_type, output = "exprObj")[]
     disk <- inherits(raw, "parquetExprStore")
-    items <- w$items(w$base, spat_unit, feat_type)
+    items <- w$items(base, spat_unit, feat_type)
     # The values of the object's group columns, for a step grouping them
-    m <- tryCatch(as.data.frame(GiottoClass::pDataDT(w$base, spat_unit = spat_unit,
+    m <- tryCatch(as.data.frame(GiottoClass::pDataDT(base, spat_unit = spat_unit,
         feat_type = feat_type)), error = function(e) NULL)
     levels <- list()
     for (it in items) if (identical(it$kind, "cell_group") && !is.null(m[[it$name]])) {
@@ -826,10 +818,74 @@
         levels[[it$name]] <- if (is.factor(x)) levels(droplevels(x))
             else as.character(sort(unique(x[!is.na(x)])))
     }
-    list(items = items, disk = disk, levels = levels,
-        n_feats = tryCatch(nrow(GiottoClass::fDataDT(w$base, spat_unit = spat_unit,
+    list(root = root, items = items, disk = disk, levels = levels,
+        n_feats = tryCatch(nrow(GiottoClass::fDataDT(base, spat_unit = spat_unit,
             feat_type = feat_type)), error = function(e) NA_integer_),
         dispatch = w$dispatch(checks, class(raw)[[1L]], disk))
+}
+
+# The object of root key `root` (`snapshot:<tag>`), kept in the cache: `g`
+# when it is that snapshot or in no project, else the snapshot loaded from
+# `g`'s project
+.cw_base <- function(g, root, w) {
+    b <- w$cache[[root]]
+    if (!is.null(b)) return(b)
+    tag <- sub("^snapshot:", "", root)
+    path <- tryCatch(g@source@path, error = function(e) NULL)
+    b <- if (is.null(path) || tag %in% unlist(g@versions$snapshot)) g
+        else w$load(path, tag, w)
+    GiottoClass::instructions(b, "active_spat_unit", initialize = FALSE) <- w$su
+    GiottoClass::instructions(b, "active_feat_type", initialize = FALSE) <- w$ft
+    w$cache[[root]] <- b
+    w$sizes[[root]] <- as.numeric(utils::object.size(b))
+    b
+}
+
+# Snapshot `tag` of the project at `path`. Snapshots are loaded by name (a
+# name has one live snapshot): one saved again since `tag` was planned is not
+# the one asked for.
+.cw_load <- function(path, tag, w) {
+    name <- sub("\\.[^.]*$", "", tag)
+    g <- suppressMessages(GiottoClass::loadGiotto(path, name = name, verbose = FALSE))
+    if (!tag %in% unlist(g@versions$snapshot))
+        stop("snapshot '", name, "' was saved again since this step was planned; run it again")
+    GiottoClass::instructions(g, "active_spat_unit", initialize = FALSE) <- w$su
+    GiottoClass::instructions(g, "active_feat_type", initialize = FALSE) <- w$ft
+    g
+}
+
+# What of `g` lives in memory as terra objects (polygons, points): a snapshot
+# of them loads back with dead pointers, so such an object is not saved
+.cw_in_memory <- function(g) {
+    out <- character()
+    for (n in names(g@spatial_info)) if (inherits(g@spatial_info[[n]]@spatVector, "SpatVector"))
+        out <- c(out, paste0("polygons '", n, "'"))
+    for (n in names(g@feat_info)) if (inherits(g@feat_info[[n]]@spatVector, "SpatVector"))
+        out <- c(out, paste0("points '", n, "'"))
+    out
+}
+
+# The live tag of snapshot `name` in `g`'s project, or NA
+.cw_live_tag <- function(g, name) {
+    info <- GiottoDisk::snapshotInfo(g@source)
+    tags <- info$tag[info$name == name & !info$deleted]
+    if (length(tags)) tags[[length(tags)]] else NA_character_
+}
+
+# Why object `g` cannot be saved as `save$name` now: not in a project, in
+# memory, or the name's live tag is not `save$expect` (NA: none) because
+# another wrote it since the step was planned. NULL when it can.
+.cw_save_problem <- function(g, save, w) {
+    if (is.null(tryCatch(g@source@path, error = function(e) NULL)))
+        return("the object is not in a project")
+    mem <- w$in_memory(g)
+    if (length(mem)) return(paste0("its ", paste(mem, collapse = ", "),
+        " are in memory, and a snapshot of them would not load back"))
+    live <- w$live_tag(g, save$name)
+    if (!identical(live, save$expect %||% NA_character_))
+        return(sprintf("the save '%s' changed while the step waited (now %s); run it again",
+            save$name, if (is.na(live)) "deleted" else live))
+    NULL
 }
 
 # Whether each (generic, package, on, cls) check finds a method: the generic
@@ -856,11 +912,25 @@
         paste(ck$generic, ck$on, ck$cls, sep = "|"), ""))
 }
 
-# The object of object key `okey` (the base for the root)
-.cw_object <- function(g, okey, state = NULL) {
+# The object of object key `okey`: a root's snapshot, or an object a step
+# made, loaded from its checkpoint (`checkpoint`, a tag) when the worker no
+# longer holds it
+.cw_get <- function(g, okey, w, checkpoint = NULL) {
+    out <- w$cache[[okey]]
+    if (!is.null(out)) return(out)
+    if (startsWith(okey, "snapshot:")) return(w$base(g, okey, w))
+    if (is.null(checkpoint)) return(NULL)
+    out <- w$load(g@source@path, checkpoint, w)
+    w$cache[[okey]] <- out
+    w$sizes[[okey]] <- as.numeric(utils::object.size(out))
+    out
+}
+
+# The object of object key `okey`
+.cw_object <- function(g, okey, state = NULL, checkpoint = NULL) {
     w <- if (is.null(state)) get0(".lens_c", envir = globalenv(), inherits = FALSE) else state
-    if (is.null(w)) stop("lens_missing_input")
-    out <- if (identical(okey, w$root)) w$base else w$cache[[okey]]
+    if (is.null(w) || is.null(w$get)) stop("lens_missing_input")
+    out <- w$get(g, okey, w, checkpoint)
     if (is.null(out)) stop("lens_missing_input")
     out
 }
@@ -868,9 +938,10 @@
 # One feature's `values` per cell in the object of object key `okey` (the
 # object a step read): an item the viewer reads to colour the cells by a gene
 # of a result
-.cw_item <- function(g, okey, feat, values, spat_unit, feat_type, state = NULL) {
+.cw_item <- function(g, okey, feat, values, spat_unit, feat_type, state = NULL,
+                     checkpoint = NULL) {
     w <- if (is.null(state)) get0(".lens_c", envir = globalenv(), inherits = FALSE) else state
-    obj <- if (is.null(w)) NULL else if (identical(okey, w$root)) w$base else w$cache[[okey]]
+    obj <- if (!is.null(w$get)) w$get(g, okey, w, checkpoint)
     if (is.null(obj)) stop("the step this gene is read from is no longer held; run it again")
     if (!feat %in% GiottoClass::featIDs(obj, feat_type = feat_type))
         stop("'", feat, "' is not a feature of the object")
@@ -887,12 +958,17 @@
 # `how`: "held" (nothing to do), "rebased" or "ran". A step that wrote items
 # it did not list (`undeclared`) is kept under `alt`'s key and object key
 # instead. The state keeps the `keep` keys and drops the least recently used
-# others past its cap.
+# others past its cap. `checkpoint`: the tag of the snapshot of `parent`, read
+# when the worker no longer holds it. `save` (a Save step): list(name,
+# expect), checked just before the code runs (.cw_save_problem()). `cp`: an
+# object step's checkpoint to write once it ran, list(name, session); its tag
+# is returned as `checkpoint` (none for an object with terra objects in memory).
 .cw_card <- function(g, code, object, report, key, okey, parent, p, writes, rebase, alt,
-                     keep, state = NULL, inputs = list(), ext = list()) {
+                     keep, state = NULL, inputs = list(), checkpoint = NULL, save = NULL,
+                     cp = NULL) {
     w <- if (is.null(state)) get0(".lens_c", envir = globalenv(), inherits = FALSE) else state
-    if (is.null(w)) stop("lens_missing_input")
-    before <- if (identical(parent, w$root)) w$base else w$cache[[parent]]
+    if (is.null(w) || is.null(w$get)) stop("lens_missing_input")
+    before <- w$get(g, parent, w, checkpoint)
     if (is.null(before)) stop("lens_missing_input")
     t0 <- proc.time()[["elapsed"]]
     touch <- function(k) w$order <- c(setdiff(w$order, k), k)
@@ -900,14 +976,6 @@
     how <- "held"
     undeclared <- character()
     res <- w$reports[[key]]
-    # Other workflows' outputs it reads, taken from their objects, which the
-    # worker holds, and put on the object it reads. One no longer held stops
-    # the step: its workflow makes it again (`forget_source`)
-    if (length(ext)) for (x in ext) {
-        src <- if (identical(x$okey, w$root)) w$base else w$cache[[x$okey]]
-        if (is.null(src)) stop("lens_missing_source: ", x$wf, " ", x$step)
-        before <- w$put(before, w$take_items(src, list(x), w$su, w$ft), w$su, w$ft)
-    }
     # What the code reads besides `g`: the cell IDs of saved selections
     run_env <- function() {
         env <- new.env(parent = globalenv())
@@ -917,6 +985,10 @@
     }
     kept <- function(env) mget(setdiff(ls(env), "g"), envir = env)
     if (!object && is.null(res)) {
+        if (!is.null(save)) {
+            why <- w$save_problem(before, save, w)
+            if (!is.null(why)) stop(why)
+        }
         env <- run_env()
         eval(code[[1L]], env)
         w$vars[[key]] <- kept(env)
@@ -950,6 +1022,18 @@
         w$cache[[okey]] <- out
         size(okey, out)
     }
+    # Its object kept as a snapshot, for a later session or a worker that
+    # dropped it (adr/0043); the object cached stays the one made, whose
+    # snapshot pointer is still its input's
+    tag <- NULL
+    if (object && how == "ran" && !is.null(cp) &&
+            !is.null(tryCatch(out@source@path, error = function(e) NULL)) && !length(w$in_memory(out))) {
+        saved <- suppressMessages(GiottoDisk::snapshotSave(out@source, out, name = cp$name,
+            overwrite = TRUE, keep = FALSE, creator = "GiottoLens", session = cp$session,
+            method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
+            extra = list(lens_okey = okey), verbose = FALSE))
+        tag <- unlist(saved@versions$snapshot)[[1L]]
+    }
     if (how == "ran") {
         res <- if (is.function(report)) report(if (object) w$cache[[okey]] else before,
             w$vars[[key]], p, before) else list()
@@ -964,46 +1048,14 @@
         w$order <- setdiff(w$order, k)
         old <- old[-1L]
     }
-    list(result = res, how = how, undeclared = undeclared,
+    list(result = res, how = how, undeclared = undeclared, checkpoint = tag, okey = okey,
         secs = proc.time()[["elapsed"]] - t0)
 }
 
 # The helpers .cw_init() gives the state, as the daemon runs them
-# Items `items` of `g` as .cw_put() puts them: their objects, and cell or
-# feature metadata columns
-.cw_take_items <- function(g, items, su, ft) {
-    objs <- list()
-    cm <- NULL
-    fm <- NULL
-    col <- function(m, have, name, id) {
-        m <- as.data.frame(m)
-        if (!name %in% names(m)) stop("no column '", name, "' in the source object")
-        if (is.null(have)) m[c(id, name)] else merge(have, m[c(id, name)], by = id, all = TRUE)
-    }
-    for (it in items) {
-        if (identical(it$kind, "cell_group"))
-            cm <- col(GiottoClass::pDataDT(g, spat_unit = su, feat_type = ft), cm, it$name, "cell_ID")
-        else if (identical(it$kind, "feat_meta"))
-            fm <- col(GiottoClass::fDataDT(g, spat_unit = su, feat_type = ft), fm, it$name, "feat_ID")
-        else objs[[length(objs) + 1L]] <- switch(it$kind,
-            expression = GiottoClass::getExpression(g, values = it$name, spat_unit = su,
-                feat_type = ft, output = "exprObj"),
-            nn_network = GiottoClass::getNearestNetwork(g, spat_unit = su, feat_type = ft,
-                nn_type = it$type, name = it$name, output = "nnNetObj"),
-            spatial_network = GiottoClass::getSpatialNetwork(g, spat_unit = su, name = it$name,
-                output = "spatialNetworkObj"),
-            spatial_locs = GiottoClass::getSpatialLocations(g, spat_unit = su, name = it$name,
-                output = "spatLocsObj"),
-            spat_enrich = GiottoClass::getSpatialEnrichment(g, spat_unit = su, feat_type = ft,
-                name = it$name, output = "spatEnrObj"),
-            GiottoClass::getDimReduction(g, spat_unit = su, feat_type = ft,
-                reduction_method = it$kind, name = it$name, output = "dimObj"))
-    }
-    list(objs = objs, cell_meta = cm, feat_meta = fm)
-}
-
 .cw_helpers <- function() lapply(list(items = .cw_items, take = .cw_take, put = .cw_put,
-    dispatch = .cw_dispatch, take_items = .cw_take_items),
+    dispatch = .cw_dispatch, base = .cw_base, load = .cw_load, get = .cw_get,
+    in_memory = .cw_in_memory, live_tag = .cw_live_tag, save_problem = .cw_save_problem),
     .job_fun)
 
 # ── Runners: how a workflow calls the worker side ──────────────────────────────
@@ -1043,33 +1095,38 @@
 
 # ── The workflow ───────────────────────────────────────────────────────────────
 
-# An ordered list of steps over the object shown. Experimental: not exported,
-# no viewer panel yet; `$run()` waits for the steps it runs. `steps`: steps
-# (`.step()`) to offer besides the library's. In a set of workflows
-# (`.LensWorkflowSet`): `sources()` the other workflows' outputs its item
-# parameters may take, `default_for(kind)` the key a parameter of that kind
-# takes when empty, `source_ready(wf, step)` whether that step is done and its
-# object held, `run_source(wf, step, then)` runs it (`then` NULL: waiting for
-# it), and `forget_source(wf, step)` tells that workflow the worker no longer
-# holds that step's object.
+# An ordered list of steps over a snapshot. Experimental: not exported;
+# `$run()` waits for the steps it runs. `steps`: steps (`.step()`) to offer
+# besides the library's. Its input is `root` (a fixed root key), or `input`, a
+# snapshot of the project by name (list(name, tag)): its root key is
+# `snapshot:<tag>` for the name's live tag, `resolve(name)` (NA: none), so a
+# new snapshot of that name makes every step stale (adr/0043).
+# `selections`: list(names(), freeze(name), frozen(key), ids(key)), the
+# selections steps take as cells (NULL: none). `on_saved(name, tag)`: a Save
+# step wrote; `check_save(name)` errors when a Save step may not write that
+# name (a cycle). `checkpoints`: list(prefix, session) for the snapshots of
+# its objects, or NULL.
 .LensWorkflow <- R6::R6Class(".LensWorkflow",
     public = list(
-        initialize = function(runner, root, spat_unit = "cell", feat_type = "rna",
+        initialize = function(runner, root = NULL, spat_unit = "cell", feat_type = "rna",
                               steps = list(), on_change = NULL,
                               cap_mb = getOption("GiottoLens.analysis_cache_mb", 4096),
-                              selections = function() list(),
-                              sources = function() list(), default_for = function(kind) NULL,
-                              source_ready = function(wf, step) TRUE, run_source = NULL,
-                              forget_source = function(wf, step) NULL) {
+                              selections = NULL, input = NULL, resolve = NULL,
+                              on_saved = NULL, check_save = NULL, checkpoints = NULL,
+                              save_name = NULL, writable = NULL) {
+            if (is.null(root) && is.null(input))
+                stop("[LensWorkflow] a workflow needs a `root` or an `input`", call. = FALSE)
             private$runner <- runner
-            private$sources <- sources
-            private$default_for <- default_for
-            private$source_ready <- source_ready
-            private$run_source <- run_source
-            private$forget_source <- forget_source
             private$on_change <- on_change
             private$selections <- selections
             private$root <- root
+            private$from <- input
+            private$resolve <- resolve %||% function(name) NA_character_
+            private$on_saved <- on_saved
+            private$check_save <- check_save
+            private$save_name <- save_name
+            private$writable <- writable %||% function() invisible()
+            private$checkpoints <- checkpoints
             private$spat_unit <- spat_unit
             private$feat_type <- feat_type
             private$cap_mb <- cap_mb
@@ -1106,6 +1163,7 @@
         # values `params`, or with `group` to the end of that detached group
         # (made if new); returns its id in the workflow
         add = function(step, at = NULL, params = list(), group = NULL, views = TRUE) {
+            private$writable()
             private$init()
             if (!step %in% names(private$lib))
                 stop("[LensWorkflow] no step '", step, "'; steps: ",
@@ -1122,7 +1180,15 @@
                 names(new)[[at]] <- id
                 private$spine <- new
             }
-            if (length(params)) do.call(self$set, c(list(id), params))
+            # A Save step's name: one no snapshot or other Save step has
+            if (identical(private$lib[[step]]$kind, "save") && is.null(params$name) &&
+                    is.function(private$save_name))
+                private[[private$home(id)]][[id]]$values$name <- private$save_name()
+            # A value refused takes the step back out
+            if (length(params)) tryCatch(do.call(self$set, c(list(id), params)), error = function(e) {
+                private[[private$home(id)]][[id]] <- NULL
+                stop(e)
+            })
             if (is.null(group) && is.null(params$name)) private$unique_name(id)
             # Its results drawn: each in its preset's view, else as a table
             if (isTRUE(views)) for (o in .step_results(private$lib[[step]], private$get(id)$values))
@@ -1161,6 +1227,7 @@
 
         # Move step `id` to position `to`
         move = function(id, to) {
+            private$writable()
             i <- private$index(id)
             ids <- names(private$spine)
             to <- min(max(as.integer(to), 1L), length(ids))
@@ -1171,6 +1238,7 @@
         },
 
         remove = function(id) {
+            private$writable()
             private[[private$home(id)]][[id]] <- NULL
             private$wire_list <- Filter(function(w) !identical(w$step, id), private$wire_list)
             private$view_list <- Filter(function(v) !identical(v$step, id), private$view_list)
@@ -1184,6 +1252,7 @@
         # order. A detached step keeps its values and wires but does not run,
         # key or export until attached. Returns the group
         detach = function(ids, group = NULL) {
+            private$writable()
             ids <- private$in_order(ids)
             group <- group %||% private$new_group()
             private$check_group(group, new = TRUE)
@@ -1200,6 +1269,7 @@
         # before the step now at position `at` (default: the end), in workflow
         # order
         attach = function(ids, at = NULL) {
+            private$writable()
             ids <- private$in_order(ids)
             sp <- names(private$spine)
             at <- min(max(as.integer(at %||% (length(sp) + 1L)), 1L), length(sp) + 1L)
@@ -1242,6 +1312,7 @@
         # = new, else <name>_2, ...). Wires among the copies join the copies;
         # wires from a node not copied still come from it. Returns the group
         paste = function(group = NULL, rename = list()) {
+            private$writable()
             cl <- private$clip
             if (is.null(cl)) stop("[LensWorkflow] nothing copied", call. = FALSE)
             renamed <- character()
@@ -1285,6 +1356,7 @@
         # Add operation `op` to the operations of step `id` at position `at`
         # (default: the end), with field values `params`; returns its id
         add_operation = function(id, op, at = NULL, params = list()) {
+            private$writable()
             par <- private$ops_par(id)
             if (!op %in% par$accepts)
                 stop("[LensWorkflow] step '", id, "' takes ", paste(par$accepts, collapse = ", "),
@@ -1306,6 +1378,7 @@
 
         # Move operation `op` of step `id` to position `to`
         move_operation = function(id, op, to) {
+            private$writable()
             par <- private$ops_par(id)
             h <- private$home(id)
             ops <- private[[h]][[id]]$values[[par$id]]
@@ -1318,6 +1391,7 @@
         },
 
         remove_operation = function(id, op) {
+            private$writable()
             par <- private$ops_par(id)
             i <- private$op_index(id, op)
             h <- private$home(id)
@@ -1328,6 +1402,7 @@
 
         # Set field values of operation `op` of step `id`, by field
         set_operation = function(id, op, ...) {
+            private$writable()
             par <- private$ops_par(id)
             i <- private$op_index(id, op)
             h <- private$home(id)
@@ -1348,6 +1423,7 @@
 
         # Set parameter values of step `id`, by parameter id
         set = function(id, ...) {
+            private$writable()
             h <- private$home(id)
             vals <- list(...)
             step <- private$lib[[private[[h]][[id]]$step]]
@@ -1365,6 +1441,14 @@
                             call. = FALSE)
                 } else tryCatch(.param_key(par, v, private$info$disk), error = function(e)
                     stop("[LensWorkflow] ", id, "$", pid, ": ", conditionMessage(e), call. = FALSE))
+                # A saved selection's name takes its cells now; a key, cells taken before
+                if (identical(par$type, "selection") && nzchar(key))
+                    key <- private$take_selection(key, paste0(id, "$", pid))
+                if (identical(step$kind, "save") && identical(pid, "name")) {
+                    if (!nzchar(trimws(key))) stop("[LensWorkflow] ", id, ": a save needs a name",
+                        call. = FALSE)
+                    if (is.function(private$check_save)) private$check_save(key)
+                }
                 private[[h]][[id]]$values[[pid]] <- key
                 w <- private$wire_at(id, pid)
                 if (!is.na(w)) private$wire_list[[w]]$override <- TRUE
@@ -1377,6 +1461,7 @@
         # `value` of `type` ("range", "number" or "text"); both may wait for its
         # first wire. Returns its name
         add_node = function(name = NULL, value = NULL, type = NULL) {
+            private$writable()
             if (is.null(name)) {
                 n <- length(private$value_nodes) + 1L
                 while ((name <- paste0("value_", n)) %in% names(private$value_nodes)) n <- n + 1L
@@ -1395,6 +1480,7 @@
 
         # Set the value of node `name`
         set_node = function(name, value) {
+            private$writable()
             nd <- private$node(name)
             if (is.null(nd$type)) stop("[LensWorkflow] node '", name, "' has no type until it is ",
                 "wired to a parameter", call. = FALSE)
@@ -1405,6 +1491,7 @@
 
         # Rename node `name` to `to`; its wires follow
         rename_node = function(name, to) {
+            private$writable()
             private$node(name)
             if (identical(name, to)) return(invisible(self))
             private$check_node_name(to)
@@ -1421,6 +1508,7 @@
         # with a group column), each shown with its first genes. `id` NULL:
         # from nothing.
         group_from = function(name, id = NULL, result = NULL) {
+            private$writable()
             private$groups_node(name)
             private$value_nodes[[name]]["from"] <- list(if (!is.null(id))
                 list(step = id, result = private$group_result(id, result)))
@@ -1434,6 +1522,7 @@
         # none); without overlap they leave the others. `output` NULL: into
         # none.
         assign = function(name, groups, output = NULL) {
+            private$writable()
             v <- private$grouping(name)
             groups <- unique(as.character(groups))
             if (!length(groups) || anyNA(groups))
@@ -1451,6 +1540,7 @@
         # Take input groups `groups` out of output `output` of groups node
         # `name` only
         take_out = function(name, groups, output) {
+            private$writable()
             v <- private$grouping(name)
             i <- private$output_index(name, v, output)
             v$outputs[[i]]$members <- setdiff(v$outputs[[i]]$members, as.character(groups))
@@ -1459,6 +1549,7 @@
         # Each input group of groups node `name` into an output of its own,
         # named as it is, in place of the outputs it has
         assign_all = function(name) {
+            private$writable()
             gs <- vapply(private$grouping_inputs(name), `[[`, "", "group")
             if (!length(gs)) stop("[LensWorkflow] groups '", name, "' has no input groups yet: ",
                 "take them from a result that has run", call. = FALSE)
@@ -1466,10 +1557,12 @@
         },
         # Add output `output` to groups node `name`, empty
         add_output = function(name, output) {
+            private$writable()
             v <- private$grouping(name)
             private$set_groups(name, c(v$outputs, list(list(name = output, members = character()))))
         },
         rename_output = function(name, output, to) {
+            private$writable()
             v <- private$grouping(name)
             i <- private$output_index(name, v, output)
             v$outputs[[i]]$name <- to
@@ -1478,6 +1571,7 @@
         # Remove output `output` (its groups go unassigned) or, `output` NULL,
         # every output
         remove_output = function(name, output = NULL) {
+            private$writable()
             v <- private$grouping(name)
             outs <- if (is.null(output)) list() else v$outputs[-private$output_index(name, v, output)]
             private$set_groups(name, outs)
@@ -1485,6 +1579,7 @@
         # Whether an input group of groups node `name` may go to several
         # outputs; turned off, each keeps its first
         set_overlap = function(name, on) {
+            private$writable()
             v <- private$grouping(name)
             v$overlap <- isTRUE(on)
             if (!v$overlap) {
@@ -1499,6 +1594,7 @@
         # What an input group of groups node `name` in no output becomes:
         # "na", "keep" (its own name) or "other"
         set_unassigned = function(name, how) {
+            private$writable()
             v <- private$grouping(name)
             v$unassigned <- how
             private$put_grouping(name, v)
@@ -1517,6 +1613,7 @@
 
         # Remove node `name` and its wires
         remove_node = function(name) {
+            private$writable()
             private$node(name)
             private$value_nodes[[name]] <- NULL
             private$wire_list <- Filter(function(w) !identical(w$node, name), private$wire_list)
@@ -1528,6 +1625,7 @@
         # wire there. A node without a type takes the parameter's, and without
         # a value the step's
         connect = function(node, id, param) {
+            private$writable()
             nd <- private$node(node)
             par <- private$port(id, param)
             if (!is.null(nd$type) && !nd$type %in% .bindable(par$type))
@@ -1546,6 +1644,7 @@
 
         # Remove the wire into parameter `param` of step `id`
         disconnect = function(id, param) {
+            private$writable()
             private$port(id, param)
             w <- private$wire_at(id, param)
             if (!is.na(w)) private$wire_list[[w]] <- NULL
@@ -1556,6 +1655,7 @@
         # Override the wire into `param` of step `id` (TRUE: the step takes its
         # own value) or use it again (FALSE)
         override = function(id, param, on = TRUE) {
+            private$writable()
             private$port(id, param)
             w <- private$wire_at(id, param)
             if (is.na(w)) stop("[LensWorkflow] no wire into ", id, "$", param, call. = FALSE)
@@ -1570,6 +1670,7 @@
         # given from the table); without `id`, a view wired to nothing yet.
         # Returns its id
         add_view = function(id = NULL, result = NULL, view = NULL, columns = NULL) {
+            private$writable()
             if (is.null(id)) {
                 view <- view %||% "table"
                 columns <- columns %||% list()
@@ -1596,6 +1697,7 @@
         # Wire result `result` of step `id` (default: its first) into view
         # `view`, in place of what it drew; its kind and columns stay
         connect_view = function(view, id, result = NULL) {
+            private$writable()
             if (is.null(private$view_list[[view]]))
                 stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
             result <- private$view_result(id, result)
@@ -1606,6 +1708,7 @@
 
         # Unwire view `view`: it stays, drawing nothing until wired again
         disconnect_view = function(view) {
+            private$writable()
             if (is.null(private$view_list[[view]]))
                 stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
             private$view_list[[view]]["step"] <- list(NULL)
@@ -1617,6 +1720,7 @@
         # Draw view `view` as `kind` (its columns then start again unless
         # given), or with `columns` by channel over those it has
         set_view = function(view, kind = NULL, columns = NULL) {
+            private$writable()
             v <- private$view_list[[view]]
             if (is.null(v)) stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
             if (!is.null(kind) && !identical(kind, v$view)) {
@@ -1632,6 +1736,7 @@
         },
 
         remove_view = function(view) {
+            private$writable()
             if (is.null(private$view_list[[view]]))
                 stop("[LensWorkflow] no view '", view, "'", call. = FALSE)
             private$view_list[[view]] <- NULL
@@ -1682,7 +1787,7 @@
             if (is.null(ref)) return(NULL)
             list(label = paste("read", ref$feat), fun = .cw_item, args = list(okey = ref$okey,
                 feat = ref$feat, values = ref$values, spat_unit = private$spat_unit,
-                feat_type = private$feat_type))
+                feat_type = private$feat_type, checkpoint = private$checkpoint_of(ref$okey)))
         },
 
         # The value nodes: name, type, value (as code; "" without one), and the
@@ -1706,6 +1811,33 @@
             step = vapply(private$wire_list, `[[`, "", "step"),
             param = vapply(private$wire_list, `[[`, "", "param"),
             override = vapply(private$wire_list, `[[`, NA, "override")),
+
+        # The names its Save steps on the spine write
+        save_names = function() unique(unlist(lapply(private$spine, function(inst)
+            if (identical(private$lib[[inst$step]]$kind, "save") && nzchar(inst$values$name %||% ""))
+                inst$values$name))) %||% character(),
+
+        # The snapshot it continues from: `name`, `tag` the one it was set to,
+        # `live` the name's snapshot now (NA: none) and `moved` whether the
+        # worker is set up for another; NULL for a fixed root
+        input = function() {
+            x <- private$from
+            if (is.null(x)) return(NULL)
+            list(name = x$name, tag = x$tag %||% NA_character_,
+                live = private$resolve(x$name) %||% NA_character_, moved = private$moved())
+        },
+        # Continue from snapshot `name` (its tag now: `tag`); every step is
+        # then stale (the set checks it makes no cycle)
+        set_input = function(name, tag = NULL) {
+            private$writable()
+            if (is.null(private$from))
+                stop("[LensWorkflow] this workflow has a fixed root", call. = FALSE)
+            if (!is.character(name) || length(name) != 1L || !nzchar(name))
+                stop("[LensWorkflow] an input is one snapshot name", call. = FALSE)
+            private$from <- list(name = name, tag = tag %||% private$resolve(name))
+            private$notify()
+            invisible(self)
+        },
 
         # The workflow: per step its id, step, label, object, declared (its key
         # follows what it reads), status and message
@@ -1767,18 +1899,13 @@
         # Run the stale steps down to step `through` (default: all), in order;
         # waits for them
         run = function(through = NULL) {
+            private$writable()
             private$init()
             if (!is.null(through)) private$index(through)
             for (tries in seq_len(3L * (length(private$spine) + 1L))) {
                 private$init()
                 e <- private$next_entry(through)
                 if (is.null(e)) break
-                # What it reads from other workflows, made there first
-                for (x in private$ext_pending(e)) private$run_source(x$wf, x$step, NULL)
-                if (length(bad <- private$ext_pending(e))) {
-                    private$errors[[e$id]] <- list(key = e$key, message = private$ext_text(bad))
-                    next
-                }
                 label <- paste("step:", private$lib[[e$step]]$label)
                 out <- tryCatch(list(result = private$runner$call(.cw_card,
                     private$job_args(e), label = label)), error = function(err) list(error = err))
@@ -1791,6 +1918,7 @@
         # Run as `$run()` does without waiting: one step at a time as jobs,
         # telling `on_change` as each starts and ends
         start = function(through = NULL) {
+            private$writable()
             if (!is.null(through)) private$index(through)
             private$want <- list(through = through, tries = 0L)
             private$pump()
@@ -1807,49 +1935,6 @@
 
         # Whether a step is running or waiting to
         busy = function() !is.null(private$running) || !is.null(private$want),
-
-        # What the steps make that other workflows may read: the items their
-        # object steps write (kind, name, type), with `src` their key, `okey`
-        # their object key, `step`, `done` and `at` (when it ran, done)
-        offers = function() {
-            if (is.null(private$info)) return(list())
-            pl <- private$plan()
-            out <- list()
-            for (id in names(pl)) {
-                e <- pl[[id]]
-                if (!isTRUE(e$object) || !is.null(e$blocked)) next
-                r <- private$results[[id]]
-                done <- identical(r$key, e$key)
-                for (w in e$writes) out[[length(out) + 1L]] <- c(w[c("kind", "name",
-                    if (!is.null(w$type)) "type")], list(src = e$key, okey = e$okey, step = id,
-                    done = done, at = if (done) as.numeric(r$at %||% 0) else NA_real_))
-            }
-            out
-        },
-
-        # Whether step `id` is done at its current key
-        done = function(id) {
-            pl <- private$plan()
-            !is.null(pl[[id]]$key) && identical(private$results[[id]]$key, pl[[id]]$key)
-        },
-
-        # Whether the worker holds the object of step `id` (TRUE for a step
-        # that makes none); forget(id): it does not
-        holds = function(id) {
-            e <- private$plan()[[id]]
-            is.null(e) || !isTRUE(e$object) || identical(private$held[[id]], e$okey)
-        },
-        forget = function(id) {
-            private$held[[id]] <- NULL
-            invisible(self)
-        },
-
-        # The worker's setup, shared by the workflows of a set over one object
-        worker_info = function() private$info,
-        set_info = function(info) {
-            if (is.null(private$info) && !is.null(info)) private$info <- info
-            invisible(self)
-        },
 
         # What step `id` reported at its current key, or NULL
         result = function(id) {
@@ -1878,10 +1963,16 @@
                 methods = if (!is.null(private$info)) private$offered_labels(sb$methods))))
             if (is.null(private$info)) return(list(ready = FALSE, steps = list(),
                 gaps = list(list()), busy = self$busy(), library = lib(FALSE),
-                templates = templates, ops = ops))
+                templates = templates, ops = ops, input = private$from))
+            # Its input has a new snapshot: set up for it without waiting; the
+            # menus show what the last one had meanwhile
+            if (private$moved() && !self$busy()) {
+                private$want <- list(through = NULL, tries = 0L, idle = TRUE)
+                later::later(function() private$pump())
+            }
             pl <- private$plan()
             disk <- private$info$disk
-            sel_names <- names(private$selections()) %||% character()
+            sel_names <- if (!is.null(private$selections)) private$selections$names() else character()
             wire_of <- function(id, pid) {
                 w <- private$wire_at(id, pid)
                 if (is.na(w)) return(NULL)
@@ -1925,11 +2016,8 @@
                             offered = if (identical(par$type, "operations")) op_offered
                                 else if (!is.null(step$methods)) private$offered(step$methods),
                             wire = wire_of(id, par$id), selections = sel_names,
-                            default = if (identical(par$type, "item")) private$default_for(par$kind))
-                        # A name left empty shows the name it writes under
-                        if (identical(par$id, "name") && identical(par$type, "text") &&
-                                !nzchar(inst$values$name %||% "") && is.character(e[["p"]]$name))
-                            sc$placeholder <- e[["p"]]$name
+                            frozen = if (identical(par$type, "selection"))
+                                private$frozen_label(inst$values[[par$id]]))
                         # A grouping's input groups, each with its first genes
                         gi <- e$groups_in[[par$id]]
                         if (identical(par$type, "labels")) sc <- c(sc, list(
@@ -1962,10 +2050,9 @@
             })
             gaps <- c(lapply(pl, function(e) item_list(e$avail)), list(item_list(private$avail_end)))
             list(ready = TRUE, steps = steps, loose = loose, clip = private$clip_size(),
-                gaps = unname(gaps), busy = self$busy(),
+                gaps = unname(gaps), busy = self$busy(), input = self$input(),
                 inputs = lapply(private$inputs_of(pl), function(x)
-                    c(x[c("kind", "name", "filled", "from", "key")], list(used_by = as.list(x$used_by),
-                        uses = x$uses, choices = x$choices %||% list()))),
+                    c(x[c("kind", "name", "filled")], list(used_by = as.list(x$used_by)))),
                 disk = disk, library = lib(disk), templates = templates, ops = ops,
                 nodes = unname(lapply(private$value_nodes, function(nd) c(list(name = nd$name,
                     type = nd$type, value = private$node_text(nd)),
@@ -2010,9 +2097,9 @@
                     result = v$result, view = v$view, columns = v$columns))),
                 view_seq = private$view_seq,
                 results = lapply(private$results, function(r) list(key = r$key, secs = r$secs,
-                    at = r$at,
                     fields = Filter(function(x) is.atomic(x) && length(x) == 1L, r$res),
-                    tables = private$table_files(r))))
+                    tables = private$table_files(r))),
+                input = private$from, checkpoints = private$cps)
         },
         # The results' tables as list(file, table), for snapshot()'s files
         result_tables = function() unlist(unname(lapply(private$results, function(r) {
@@ -2129,8 +2216,16 @@
                 }
                 if (is.null(res)) { lose(paste("the results of", id)); next }
                 private$results[[id]] <- list(key = r$key, res = res,
-                    secs = suppressWarnings(as.numeric(r$secs %||% NA)),
-                    at = suppressWarnings(as.numeric(r$at %||% NA)))
+                    secs = suppressWarnings(as.numeric(r$secs %||% NA)))
+            }
+            if (!is.null(private$from) && is.list(snap$input) && one(snap$input$name))
+                private$from <- list(name = snap$input$name,
+                    tag = if (one(snap$input$tag)) snap$input$tag)
+            private$cps <- list()
+            for (id in intersect(names(snap$checkpoints %||% list()), names(spine))) {
+                cp <- snap$checkpoints[[id]]
+                if (is.list(cp) && one(cp$okey) && one(cp$tag))
+                    private$cps[[id]] <- list(okey = cp$okey, tag = cp$tag)
             }
             private$held <- list()
             private$errors <- list()
@@ -2179,14 +2274,26 @@
         gobject = function() {
             self$run()
             pl <- Filter(function(e) e$object && is.null(e$blocked), private$plan())
-            okey <- if (length(pl)) pl[[length(pl)]]$okey else private$root
-            private$runner$call(.cw_object, list(okey = okey), label = "steps: object")
+            okey <- if (length(pl)) pl[[length(pl)]]$okey else private$root_key()
+            private$runner$call(.cw_object, list(okey = okey, checkpoint = private$checkpoint_of(okey)),
+                label = "steps: object")
         },
 
         # The code of the workflow, as text: each step's filled chunk under its label
         code = function() {
             pl <- private$plan()
-            out <- sprintf("# g: the object of %s", private$root)
+            root <- private$root_key()
+            out <- if (is.null(private$from)) sprintf("# g: the object of %s", root)
+                else sprintf("# g: snapshot '%s' of the project (%s)", private$from$name,
+                    if (is.null(root)) "none now" else sub("^snapshot:", "", root))
+            # The selections' cells, as they were taken
+            sels <- unique(unlist(lapply(pl, function(e) unname(unlist(e$selections)))))
+            for (k in sels) {
+                f <- private$frozen(k)
+                if (!is.null(f)) out <- c(out, sprintf("# %s: the %s cells of saved selection '%s', taken %s",
+                    .sel_var(f$name), format(f$n, big.mark = ","), f$name,
+                    format(as.POSIXct(f$at, origin = "1970-01-01"), "%Y-%m-%d %H:%M")))
+            }
             outs <- lapply(private$value_nodes, function(nd) {
                 v <- private$node_out(nd)
                 if (!is.null(v)) attr(v, "dups") <- NULL
@@ -2210,7 +2317,8 @@
 
         print = function(...) {
             d <- self$steps()
-            cat("<LensWorkflow>", nrow(d), "steps over", private$root, "\n")
+            cat("<LensWorkflow>", nrow(d), "steps over",
+                if (is.null(private$from)) private$root else private$from$name, "\n")
             for (i in seq_len(nrow(d)))
                 cat(sprintf("  %d. %s%s [%s]%s\n", i, if (d$object[[i]]) "" else "  ↳ ",
                     d$label[[i]], d$status[[i]],
@@ -2223,16 +2331,19 @@
 
     private = list(
         runner = NULL, root = NULL, spat_unit = NULL, feat_type = NULL, cap_mb = NULL,
-        sources = NULL, default_for = NULL, source_ready = NULL, run_source = NULL,
-        forget_source = NULL,
+        from = NULL,             # list(name, tag): the snapshot it continues from, by name
+        resolve = NULL,          # function(name): the name's live tag, or NA
+        on_saved = NULL, check_save = NULL, save_name = NULL,
+        writable = NULL,         # function() that errors when it may not change or run
+        checkpoints = NULL,      # list(prefix, session) of its objects' snapshots, or NULL
+        cps = list(),            # by step id: list(okey, tag), its object's checkpoint
         lib = NULL,
         ops = NULL,              # operations (.operation_library())
         info = NULL,             # .cw_init(): items of the base object, disk
         spine = list(),          # by id: list(id, step, values (keys by parameter))
         loose = list(),          # detached steps by id: as spine's, and group; in order
         clip = NULL,             # what $copy() took: list(steps, nodes, wires)
-        selections = NULL,       # function() of the viewer's saved selections, by name:
-                                 # list(key (its rules), cells = function() its cell IDs)
+        selections = NULL,       # list(names(), freeze(name), frozen(key), ids(key))
         value_nodes = list(),    # value nodes by name: list(name, type, value (R))
         view_list = list(),      # view nodes by id: list(id, step, result, view)
         view_seq = 0L,
@@ -2415,7 +2526,9 @@
                 return(ops)
             }
             if (!one(v)) stop("not a key")
-            if (par$type %in% c("item", "selection")) return(v)
+            if (identical(par$type, "selection"))
+                return(if (nzchar(v)) private$take_selection(v, par$id) else v)
+            if (identical(par$type, "item")) return(v)
             .param_key(par, v, disk)
         },
 
@@ -2437,11 +2550,60 @@
             result
         },
 
+        # Set up the worker for the input as it is now (waiting for it). An
+        # input with no snapshot leaves nothing to set up: the steps show why
         init = function() {
-            if (!is.null(private$info)) return(invisible())
-            private$info <- private$runner$call(.cw_init, private$init_args(),
+            if (!is.null(private$info) && !private$moved()) return(invisible())
+            root <- private$root_key()
+            if (is.null(root)) {
+                private$info <- private$info %||% list(root = NULL, items = list(), disk = FALSE,
+                    levels = list(), dispatch = list())
+                return(invisible())
+            }
+            private$info <- private$runner$call(.cw_init, private$init_args(root),
                 label = "steps: set up")
             invisible()
+        },
+        # The root key: `root`, or the input's snapshot as it is now; NULL when
+        # the input's name has no snapshot
+        root_key = function() {
+            if (is.null(private$from)) return(private$root)
+            tag <- private$resolve(private$from$name)
+            if (is.na(tag %||% NA_character_)) NULL else paste0("snapshot:", tag)
+        },
+        # Whether the worker was set up for another snapshot of the input
+        moved = function() {
+            r <- private$root_key()
+            !is.null(r) && !is.null(private$info) && !identical(private$info$root, r)
+        },
+        # The tag of the checkpoint holding object key `okey`, or NULL
+        checkpoint_of = function(okey) {
+            for (cp in private$cps) if (identical(cp$okey, okey)) return(cp$tag)
+            NULL
+        },
+        # How a selection key is shown: its name, cells and when they were taken
+        frozen_label = function(key) {
+            f <- if (nzchar(key %||% "")) private$frozen(key)
+            if (is.null(f)) return(NULL)
+            sprintf("%s: %s cells, taken %s", f$name, format(f$n, big.mark = ","),
+                format(as.POSIXct(f$at, origin = "1970-01-01"), "%b %d %H:%M"))
+        },
+        # The cells taken for selection key `key`: list(name, n, at), or NULL
+        frozen = function(key) {
+            if (is.null(private$selections) || !startsWith(key, "sel:")) return(NULL)
+            private$selections$frozen(key)
+        },
+        # Value `v` of a selection parameter (`where`) as a key: the name of a
+        # saved selection has its cells taken now; a key must be one kept
+        take_selection = function(v, where) {
+            if (startsWith(v, "sel:")) {
+                if (is.null(private$frozen(v)))
+                    stop("[LensWorkflow] ", where, ": no cells are kept for '", v, "'", call. = FALSE)
+                return(v)
+            }
+            if (is.null(private$selections) || !v %in% private$selections$names())
+                stop("[LensWorkflow] ", where, ": no saved selection '", v, "'", call. = FALSE)
+            private$selections$freeze(v)
         },
 
         # Step `id`'s cell metadata from its result `res`, with its kind's names
@@ -2476,11 +2638,11 @@
             i
         },
 
-        init_args = function() {
+        init_args = function(root = private$root_key()) {
             checks <- c(unlist(lapply(private$lib, function(cd) .method_checks(cd$methods)),
                 recursive = FALSE), unlist(lapply(private$ops, function(sb)
                 .method_checks(sb$methods)), recursive = FALSE))
-            list(root = private$root, spat_unit = private$spat_unit,
+            list(root = root, spat_unit = private$spat_unit,
                 feat_type = private$feat_type, helpers = .cw_helpers(), cap_mb = private$cap_mb,
                 checks = unname(checks[!duplicated(vapply(checks, function(ck)
                     .check_key(ck$generic, ck$on, ck$cls), ""))]))
@@ -2559,16 +2721,13 @@
         # object key, the object key it reads (`parent`), the items above it,
         # and why it cannot run (`blocked`)
         plan = function() {
-            private$init()
-            sels <- private$selections()
-            root <- private$root
+            if (is.null(private$info)) private$init()
+            root <- private$root_key()
+            # An input with no snapshot left: nothing can run
+            gone <- if (is.null(root)) sprintf("its input '%s' has no snapshot in the project",
+                private$from$name)
+            root <- root %||% "snapshot:"
             avail <- lapply(private$info$items, function(it) c(it, list(src = root)))
-            # Other workflows' outputs, oldest first: the last is the newest
-            ext <- private$sources()
-            if (length(ext)) {
-                at <- vapply(ext, function(it) it$ext$at %||% NA_real_, 0)
-                avail <- c(avail, ext[order(!is.na(at), at)])
-            }
             parent <- root
             cells <- root
             blocked_above <- NULL
@@ -2580,7 +2739,8 @@
                 declared <- is.function(step$reads) && !length(private$undeclared[[inst$id]])
                 e <- list(step = inst$step, object = step$object, declared = declared,
                     parent = parent, avail = avail)
-                above <- if (!is.null(blocked_above)) paste0("'", blocked_above, "' above cannot run")
+                above <- gone %||% if (!is.null(blocked_above))
+                    paste0("'", blocked_above, "' above cannot run")
                 why <- NULL
                 # What it reads that nothing above it makes and the object does not have
                 needs <- list()
@@ -2599,27 +2759,24 @@
                     }
                     if (identical(par$type, "selection")) {
                         named <- nzchar(key %||% "")
-                        s <- if (named) sels[[key]]
-                        p[[paste0(par$id, "_name")]] <- if (named) key else ""
+                        s <- if (named) private$frozen(key)
+                        p[[paste0(par$id, "_name")]] <- if (!is.null(s)) s$name else ""
                         if (!named) {
                             if (!isTRUE(par$optional))
                                 why <- c(why, sprintf("pick a saved selection for %s", par$label))
                             p[par$id] <- list(NULL)
-                        } else if (is.null(s)) why <- c(why, sprintf("no saved selection '%s'", key))
+                        } else if (is.null(s)) why <- c(why, sprintf(paste("the cells taken for %s",
+                            "are no longer kept; pick the selection again"), par$label))
                         else {
+                            # Keyed by the cells taken; the code shown names them
                             sym <- paste0(".sel_", substr(.key_hash(key), 1L, 10L))
-                            reads[[length(reads) + 1L]] <- .item("selection", key, src = s$key)
+                            reads[[length(reads) + 1L]] <- .item("selection", s$name, src = key)
                             selected[[sym]] <- key
                             p[par$id] <- list(as.name(sym))
-                            shown_as[[par$id]] <- bquote(viewer$selections(.(key)))
+                            shown_as[[par$id]] <- as.name(.sel_var(s$name))
                         }
                     } else if (identical(par$type, "item")) {
-                        it <- .pick_item(avail, par, key, private$default_for(par$kind))
-                        if (!is.null(it) && is.null(it$by))
-                            e$picked[[par$id]] <- list(kind = par$kind, key = .wf_item_key(it))
-                        if (!is.null(it$ext)) e$ext[[length(e$ext) + 1L]] <- c(it[c("kind",
-                            "name", "type")][!vapply(it[c("kind", "name", "type")], is.null, NA)],
-                            it$ext[c("wf", "label", "step", "okey")])
+                        it <- .pick_item(avail, par, key)
                         if (is.null(it) && par$kind %in% blocked_kinds) next
                         if (is.null(it)) {
                             named <- nzchar(key %||% "")
@@ -2775,6 +2932,22 @@
                         # A step that does not declare its reads may drop cells too
                         if (step$changes_cells || !is.function(step$reads)) cells <- e$key
                     }
+                    # A Save step writes over only a save it wrote, unless it
+                    # may replace any (adr/0043); the worker checks the same
+                    # tag just before it saves
+                    if (identical(step$kind, "save")) {
+                        live <- private$resolve(p$name)
+                        mine <- private$results[[inst$id]]$res$tag
+                        e$save <- list(name = p$name, expect = live)
+                        if (!is.na(live) && !identical(live, mine)) {
+                            if (identical(private$results[[inst$id]]$key, e$key))
+                                e$note <- sprintf("'%s' was saved again elsewhere since (%s)",
+                                    p$name, live)
+                            else if (!identical(p$replace, "any")) e$blocked <- sprintf(paste(
+                                "a save '%s' this step did not write is in the project: name it",
+                                "otherwise, or let it replace any save"), p$name)
+                        }
+                    }
                 } else {
                     e$blocked <- why
                     if (step$object) {
@@ -2803,35 +2976,17 @@
         # What the workflow reads from the object, and what its steps need that
         # nothing above them makes and the object does not have (`filled`
         # FALSE): the workflow's inputs, in the order steps first read them
-        # A filled input also has `from` (the workflow it comes from, "" the
-        # object), `key` (the value that takes it), `uses` (the step and
-        # parameter that took it) and `choices` (the items of its kind not made
-        # in this workflow: value and label)
         inputs_of = function(pl) {
             out <- list()
-            add <- function(kind, name, filled, id, it = NULL) {
-                k <- paste(kind, if (!is.null(it)) .wf_item_key(it) else name %||% "", filled)
+            add <- function(kind, name, filled, id) {
+                k <- paste(kind, name %||% "", filled)
                 if (is.null(out[[k]])) out[[k]] <<- list(kind = kind, name = name %||% "",
-                    filled = filled, used_by = character(), from = it$ext$label %||% "",
-                    key = if (!is.null(it)) .wf_item_key(it) else "", uses = list())
+                    filled = filled, used_by = character())
                 out[[k]]$used_by <<- union(out[[k]]$used_by, id)
             }
             for (id in names(pl)) {
-                for (it in pl[[id]]$inputs) add(it$kind, it$name, TRUE, id, it)
+                for (it in pl[[id]]$inputs) add(it$kind, it$name, TRUE, id)
                 for (n in pl[[id]]$needs) if (is.null(n$below)) add(n$kind, n$name, FALSE, id)
-                for (par in names(pl[[id]]$picked)) {
-                    pk <- pl[[id]]$picked[[par]]
-                    k <- paste(pk$kind, pk$key, TRUE)
-                    if (!is.null(out[[k]])) out[[k]]$uses[[length(out[[k]]$uses) + 1L]] <-
-                        list(step = id, param = par)
-                }
-            }
-            first <- if (length(pl)) pl[[1L]]$avail else private$avail_end
-            for (k in names(out)) if (isTRUE(out[[k]]$filled)) {
-                of <- Filter(function(it) identical(it$kind, out[[k]]$kind) && is.null(it$by), first)
-                of <- of[!duplicated(vapply(of, .wf_item_key, ""), fromLast = TRUE)]
-                out[[k]]$choices <- lapply(of, function(it) list(value = .wf_item_key(it),
-                    label = .wf_item_label(it)))
             }
             unname(out)
         },
@@ -2880,7 +3035,8 @@
             if (!is.null(err) && identical(err$key, e$key))
                 return(list(status = "error", message = err$message))
             r <- private$results[[id]]
-            if (identical(r$key, e$key)) return(list(status = "done", message = r$res$summary %||% ""))
+            if (identical(r$key, e$key)) return(list(status = "done",
+                message = paste(c(r$res$summary %||% "", e$note), collapse = "; ")))
             list(status = "stale")
         },
 
@@ -2902,11 +3058,12 @@
                     next
                 }
                 done <- identical(private$results[[id]]$key, e$key)
-                if (done && (!e$object || identical(private$held[[id]], e$okey))) next
+                # An object the worker does not hold but a checkpoint does is
+                # loaded by the step that reads it
+                if (done && (!e$object || identical(private$held[[id]], e$okey) ||
+                    !is.null(private$checkpoint_of(e$okey)))) next
                 e$id <- id
-                # Its steps' objects, and those of other workflows' outputs it reads
-                e$keep <- unname(unlist(c(lapply(pl, function(x) c(x$key, x$okey)),
-                    lapply(e$ext %||% list(), `[[`, "okey"))))
+                e$keep <- c(private$root_key(), unname(unlist(lapply(pl, function(x) c(x$key, x$okey)))))
                 return(e)
             }
             NULL
@@ -2921,8 +3078,12 @@
                 okey = e$okey, parent = e$parent, p = e$p, writes = e$writes,
                 rebase = e$declared && !step$changes_cells, alt = e$alt,
                 keep = unique(c(e$keep, private$recent)),
-                inputs = lapply(e$selections, function(name) private$selections()[[name]]$cells()),
-                ext = e$ext %||% list())
+                inputs = lapply(e$selections, function(key) private$selections$ids(key)),
+                checkpoint = private$checkpoint_of(e$parent), save = e$save,
+                cp = if (e$object && !is.null(private$checkpoints) &&
+                    isTRUE(getOption("GiottoLens.workflow_checkpoints", TRUE)))
+                    list(name = paste0(private$checkpoints$prefix, "_", e$id),
+                        session = private$checkpoints$session))
         },
 
         # Takes a job's end (list(result =) or list(error =)) for entry `e`
@@ -2931,16 +3092,12 @@
             if (!is.null(out$error)) {
                 msg <- conditionMessage(out$error)
                 if (grepl("lens_missing_input", msg, fixed = TRUE)) {
-                    # The worker no longer holds the input: the step that made it again
+                    # The worker no longer holds the input (nor could load its
+                    # checkpoint): the step that made it again
                     pl <- private$plan()
                     up <- Find(function(k) identical(pl[[k]]$okey, e$parent), names(pl))
                     if (is.null(up)) private$info <- NULL
-                    else private$held[[up]] <- NULL
-                } else if (grepl("lens_missing_source: ", msg, fixed = TRUE)) {
-                    # Another workflow's output it reads is no longer held: that
-                    # workflow makes it again before this step runs again
-                    x <- strsplit(sub(".*lens_missing_source: ", "", msg), " ", fixed = TRUE)[[1L]]
-                    private$forget_source(x[[1L]], x[[2L]])
+                    else private$held[[up]] <- private$cps[[up]] <- NULL
                 } else if (!is.null(private$spine[[id]]))
                     private$errors[[id]] <- list(key = e$key, message = msg)
                 return(invisible())
@@ -2958,10 +3115,15 @@
                 return(invisible())
             }
             private$errors[[id]] <- NULL
-            private$results[[id]] <- list(key = e$key, res = r$result, secs = r$secs,
-                at = as.numeric(Sys.time()))
+            before <- private$results[[id]]$res$tag
+            private$results[[id]] <- list(key = e$key, res = r$result, secs = r$secs)
             if (e$object) private$held[[id]] <- e$okey
+            if (!is.null(r$checkpoint)) private$cps[[id]] <- list(okey = r$okey, tag = r$checkpoint)
             kind <- private$lib[[private$spine[[id]]$step]]$kind
+            # A new snapshot of a save: the workflows that take it go on (adr/0043)
+            if (identical(kind, "save") && is.character(r$result$tag) &&
+                    !identical(r$result$tag, before) && is.function(private$on_saved))
+                private$on_saved(r$result$name, r$result$tag)
             if (identical(r$how, "ran") && .kind_effects(kind)$color)
                 private$color_events <- c(private$color_events,
                     private$step_columns(id, r$result))
@@ -2972,7 +3134,14 @@
         # the worker's setup when it is not set up
         pump = function() {
             if (!is.null(private$running) || is.null(private$want)) return(invisible())
-            if (is.null(private$info)) {
+            # Set up for its input as it is now
+            if (is.null(private$info) || private$moved()) {
+                if (is.null(private$root_key())) {
+                    private$init()
+                    private$want <- NULL
+                    private$notify()
+                    return(invisible())
+                }
                 private$running <- list(id = ".init")
                 private$running$job <- private$runner$start(.cw_init, private$init_args(),
                     "steps: set up",
@@ -3000,26 +3169,6 @@
                 return(invisible())
             }
             private$want$tries <- private$want$tries + 1L
-            # What it reads from other workflows, made there first (once per run)
-            pend <- private$ext_pending(e)
-            if (length(pend)) {
-                tried <- vapply(pend, function(x) paste(x$wf, x$step) %in% private$want$sourced, NA)
-                if (all(tried)) {
-                    private$errors[[e$id]] <- list(key = e$key, message = private$ext_text(pend))
-                    private$notify()
-                    return(private$pump())
-                }
-                x <- pend[!tried][[1L]]
-                private$want$sourced <- c(private$want$sourced, paste(x$wf, x$step))
-                private$running <- list(id = ".source", t0 = Sys.time())
-                private$notify()
-                private$run_source(x$wf, x$step, function() {
-                    private$running <- NULL
-                    private$notify()
-                    private$pump()
-                })
-                return(invisible())
-            }
             label <- paste("step:", private$lib[[e$step]]$label)
             private$running <- list(id = e$id, key = e$key, t0 = Sys.time())
             private$notify()
@@ -3033,15 +3182,9 @@
             invisible()
         },
 
-        # The other workflows' steps entry `e` reads from that are not done
-        ext_pending = function(e) Filter(function(x) !isTRUE(private$source_ready(x$wf, x$step)),
-            e$ext %||% list()),
-        ext_text = function(xs) paste0("its input ", paste(vapply(xs, function(x)
-            paste0(x$label, " \u203a ", x$name), ""), collapse = ", "), " could not be made"),
-
         # Name parameter `name` of step `id` set to <name>_2, ... when what it
-        # writes under that name is an item of the same kind the object, another
-        # workflow or another step of this one has
+        # writes under that name is an item of the same kind the object or
+        # another step of this workflow has
         unique_name = function(id) {
             if (!identical(private$home(id), "spine")) return(invisible())
             inst <- private$spine[[id]]

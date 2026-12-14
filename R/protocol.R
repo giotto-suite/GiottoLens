@@ -1,7 +1,7 @@
 # ── Viewer → R messages ──────────────────────────────────────────────────────
 
 # Bump with PROTOCOL in inst/viewer-src/core/comms.js
-.lens_protocol <- 18L
+.lens_protocol <- 19L
 
 # Message types the viewer sends; anything else arriving on the socket is
 # dropped. `on()` callbacks can be registered for the first two. `hello` is
@@ -18,7 +18,7 @@
     "workflow_disconnect", "workflow_override", "workflow_detach", "workflow_attach", "workflow_copy",
     "workflow_paste", "workflow_view_add", "workflow_view_remove", "workflow_view_set",
     "workflow_view_connect", "workflow_view_disconnect", "workflow_groups",
-    "workflow_pick", "workflow_tab",
+    "workflow_pick", "workflow_tab", "workflow_project",
     "preferences_set", "choose_image")
 .lens_callback_types <- c("cell_selection", "annotations_update")
 
@@ -35,12 +35,13 @@
     "workflow_disconnect", "workflow_override", "workflow_detach", "workflow_attach", "workflow_copy",
     "workflow_paste", "workflow_view_add", "workflow_view_remove", "workflow_view_set",
     "workflow_view_connect", "workflow_view_disconnect", "workflow_groups",
-    "workflow_pick", "workflow_tab",
+    "workflow_pick", "workflow_tab", "workflow_project",
     "choose_image")
 
 # `ask` ops about the object a page shows, refused to a page that has not
 # reloaded since the last load
-.lens_object_ops <- c("catalog", "pull", "item", "cell_ids", "selection", "save", "object_info")
+.lens_object_ops <- c("catalog", "pull", "item", "cell_ids", "selection", "save", "object_info",
+    "workflow_projects")
 
 # Parse and validate one WebSocket text frame.
 # Returns list(type, data), or NULL when the frame is invalid, with a warning
