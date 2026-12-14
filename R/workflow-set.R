@@ -25,11 +25,11 @@
 
 .wp_root <- function(path) file.path(path, "lens", "workflows")
 
-# The workflow projects of project `path` (of lineage `object`, when given): a
-# data.frame of id, label, owner, host, object, created, updated, tabs, live
-# (open to change in a running session) and dir, the most recently updated
-# first
-.wp_list <- function(path, object = NULL) {
+# The workflow projects of project `path` (of lineage `object` when given, NULL
+# for an object with none): a data.frame of id, label, owner, host, object,
+# created, updated, tabs, live (open to change in a running session) and dir,
+# the most recently updated first
+.wp_list <- function(path, object) {
     root <- .wp_root(path)
     dirs <- if (dir.exists(root)) list.dirs(root, recursive = FALSE) else character()
     dirs <- dirs[!nzchar(Sys.readlink(dirs))]
@@ -37,7 +37,7 @@
         j <- .read_bundle_json(file.path(d, "workflow.json"))
         if (!is.list(j) || !identical(as.integer(j$version), .wp_format) ||
                 !identical(j$id, basename(d))) return(NULL)
-        if (!is.null(object) && !identical(j$object, object)) return(NULL)
+        if (!missing(object) && !identical(j$object, object)) return(NULL)
         data.frame(id = j$id, label = as.character(j$label %||% j$id),
             owner = as.character(j$owner %||% ""), host = as.character(j$host %||% ""),
             object = as.character(j$object %||% NA), created = as.numeric(j$created %||% NA),
@@ -70,6 +70,16 @@
     if (live) b
 }
 
+# Delete the snapshots of project `src` whose names start with `prefix`
+# (workflows' checkpoints): their objects go, the artifacts only they held are
+# left for sourcePrune()
+.drop_snapshots <- function(src, prefix) {
+    info <- GiottoDisk::snapshotInfo(src)
+    for (n in unique(info$name[startsWith(info$name, prefix)]))
+        suppressMessages(GiottoDisk::snapshotDelete(src, n))
+    invisible()
+}
+
 # A new workflow project id: wp-<date>-<random>
 .wp_new_id <- function() paste0("wp-", format(Sys.time(), "%Y%m%d"), "-", .rand_id(6L))
 
@@ -88,6 +98,7 @@
 #   shown()           list(name, tag) of the snapshot the viewer shows
 #   selections()      the viewer's saved selections' names
 #   cells(name)       a saved selection's cell IDs now
+#   drop(prefix)      delete the snapshots whose names start with `prefix`
 # `meta`: an existing project's (from workflow.json), NULL for a new one.
 .LensWorkflowSet <- R6::R6Class(".LensWorkflowSet",
     public = list(
@@ -132,9 +143,11 @@
                 label <- paste("Workflow", k)
             }
             private$check_label(label)
-            name <- input %||% private$host$shown()$name
+            name <- input %||% private$shown()$name
             private$check_input(id, name)
             ch <- private$make(id, private$hooks(id, list(name = name, tag = private$resolve(name))))
+            # Over the snapshot of one set up already, it takes that setup
+            for (o in private$wfs) ch$set_info(o$wf$worker_info())
             private$wfs[[id]] <- list(id = id, label = trimws(label), wf = ch, auto = auto)
             if (is.null(private$current)) private$current <- id
             private$touch()
@@ -142,12 +155,14 @@
         },
 
         # Remove workflow `id`; the set always keeps one. The snapshots its
-        # Save steps wrote stay.
+        # Save steps wrote stay; its checkpoints go.
         remove = function(id) {
             private$writable()
             private$check(id)
             private$wfs[[id]]$wf$cancel()
             private$wfs[[id]] <- NULL
+            if (is.function(private$host$drop))
+                private$host$drop(paste0("wfc_", private$proj$id, "_", id, "_"))
             if (!length(private$wfs)) self$add()
             if (identical(private$current, id)) private$current <- names(private$wfs)[[1L]]
             private$touch()
@@ -178,6 +193,8 @@
         activate = function(id) {
             private$check(id)
             private$current <- id
+            # The page shows it: its worker is set up without waiting
+            private$wfs[[id]]$wf$open()
             private$touch()
             invisible(self)
         },
@@ -306,7 +323,7 @@
             f <- if (!is.null(private$dir())) file.path(private$dir(), "lock.json")
             b <- if (!is.null(f)) .read_bundle_json(f)
             if (is.list(b) && identical(b$session, private$host$session) &&
-                    identical(b$pid, Sys.getpid())) unlink(f)
+                    isTRUE(b$pid == Sys.getpid())) unlink(f)
             invisible(self)
         },
 
@@ -348,7 +365,7 @@
                     next
                 }
                 name <- if (is.list(w$workflow$input) && one(w$workflow$input$name))
-                    w$workflow$input$name else private$host$shown()$name
+                    w$workflow$input$name else private$shown()$name
                 ch <- private$make(w$id, private$hooks(w$id, list(name = name,
                     tag = private$resolve(name))))
                 private$wfs[[w$id]] <- list(id = w$id, label = trimws(w$label), wf = ch,
@@ -372,7 +389,10 @@
             st <- self$get()$state()
             c(st, list(active = private$current,
                 tabs = unname(lapply(private$wfs, function(x) {
-                    s <- if (isTRUE(st$ready)) x$wf$steps()$status else character()
+                    # A tab not set up yet is not planned here: that would set
+                    # its worker up while the page waits
+                    up <- x$wf$ready() && !x$wf$input()$moved %||% FALSE
+                    s <- if (up) x$wf$steps()$status else rep("stale", x$wf$size())
                     inp <- x$wf$input()
                     list(id = x$id, label = x$label, busy = x$wf$busy(), steps = length(s),
                         status = private$tab_status(x$wf$busy(), s), input = inp$name %||% "",
@@ -381,7 +401,7 @@
                 project = list(id = private$proj$id, label = private$proj$label,
                     owner = private$proj$owner, readonly = private$ro,
                     mine = identical(private$proj$owner, private$host$user)),
-                snapshots = private$lineage()))
+                shown = private$shown()$name, snapshots = private$lineage()))
         },
         # Cell metadata the workflows' done steps reported, joined by cell_ID
         meta = function() {
@@ -428,6 +448,11 @@
         sync = 0L,               # run()s under way: saves queue their followers
         queue = character(),     # workflows to run after the run under way
         snaps = NULL,            # the project's snapshots, cached: list(at, mtime, info)
+
+        # The snapshot the viewer shows, list(name, tag): it does not change
+        # while the set is open (a switch closes it)
+        shown_snap = NULL,
+        shown = function() private$shown_snap %||% (private$shown_snap <- private$host$shown()),
 
         dir = function() {
             p <- private$host$dir
@@ -625,7 +650,13 @@
                 stop("[LensWorkflowSet] a label is one string", call. = FALSE)
         },
 
-        changed = function(id) private$touch(),
+        # A workflow changed: one set up passes its setup to those over the
+        # same snapshot that are not
+        changed = function(id) {
+            info <- private$wfs[[id]]$wf$worker_info()
+            if (!is.null(info)) for (o in private$wfs) o$wf$set_info(info)
+            private$touch()
+        },
         touch = function() {
             private$dirty <- TRUE
             private$notify()

@@ -109,3 +109,7 @@ step_status <- function(a, ids) vapply(a$status[ids], `[[`, "", "status")
 # The fields a Vega-Lite spec encodes: x, y, color and the tooltip's
 .spec_fields <- function(spec) c(spec$encoding$x$field, spec$encoding$y$field,
     spec$encoding$color$field, vapply(spec$encoding$tooltip, `[[`, "", "field"))
+
+# Workflow projects stay in a project between viewers (adr/0043): a test over
+# the shared fixture starts without those earlier tests left there
+lens_fresh_workflows <- function(fx) unlink(.wp_root(fx$g@source@path), recursive = TRUE)

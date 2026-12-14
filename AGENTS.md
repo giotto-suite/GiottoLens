@@ -60,6 +60,9 @@ R/
   analysis.R   LensAnalysis (step keys rooted at the snapshot, the poll loop over jobs through
                .AnalysisWorker, results to the viewer), the daemon side (.aw_*), adr/0021
   analysis-*.R the analysis steps and catalog: parameters, menu choices, run/result (adr/0022)
+  workflow.R   workflows (experimental): steps, keys, the worker side (.cw_*), a tab's input and
+               checkpoints; workflow-library.R the steps, operations and templates;
+               workflow-set.R workflow projects: tabs, saves between them, storage (adr/0043)
   preferences.R lens_preferences(): built-in defaults, the preferences file, broadcast to viewers
   images.R     .image_source() (the file an image is read from), .pick_images(), manifest entries,
                .tiff_info() (a TIFF's size, layout and pyramid from its header, base R)
@@ -249,26 +252,54 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   the work was last written (`written_at`), not the beat.
 - Bundles are JSON and parquet; never `saveRDS()`/`qs2` into one. Read a bundle's files only
   through `.bundle_file()` (a regular file inside it, no link): copies land in the project.
-- A workflow is in `state.json` as `$snapshot()` (steps, values, nodes, wires, views, and each
-  step's last result by key) with its result tables in `workflow/<key hash>-<table>.parquet`,
-  written once. `$restore()` checks every value as `set()` does (values become the code
-  steps run) and never sets up the worker; the objects steps made are not saved, so a step
-  that needs one reruns the steps above it.
-- The viewer holds a set of workflows (`private$lens_workflows`, `.LensWorkflowSet` in
-  R/workflow-set.R): tabs over the same snapshot sharing one worker and its setup; page
-  messages carry `wf` (the tab), `workflow_tab` adds, renames, removes, activates and sets
-  defaults. A workflow's `sources()` are the other workflows' `offers()` (the items their
-  object steps write, with key and object key); a workflow whose plan is being made is left out
-  (no cycles). An item parameter takes another workflow's output by `wf:<id>:<name>`
-  (`.wf_item_key()`); empty, by `.pick_item()`: made above, else the set's default for the
-  kind, else the newest output, else preferred or last. The worker puts such items on the
-  reading step's object (`.cw_take_items()`, from the source object the worker holds; the
-  reading step's `keep` holds it in the cache); their key is in the reading step's key. A step
-  reading one whose source step is not done, or whose object the worker no longer holds
-  (`holds()`), has that workflow run up to it first (`run_source`); a source object the worker
-  dropped stops the step with `lens_missing_source`, which `forget_source` turns into that.
-  `unique_name()` suffixes a step's default output name when another output of its kind has
-  it. state.json's `workflow` is version 3 (`$snapshot()` of the set).
+- Workflows are not part of the Lens work (adr/0043): not in `state.json`, `lens_work()` or
+  the unsaved-work check. A save made before that holds `workflow` version 1 in `state.json`;
+  `restore_state()` moves it once into a new workflow project (`move_workflow()`, id from the
+  bundle's name).
+
+### Workflows (adr/0043)
+
+- The viewer's workflow project (`private$lens_workflows`, `.LensWorkflowSet` in
+  R/workflow-set.R) is the workflow pane's tabs over the lineage shown (`objUID()`), set up by
+  `workflow_open` or `viewer$workflows()` (`start_workflow()`: the user's most recently
+  updated one of the lineage, else a new one) and closed by `clear_object()` and `close()`. It
+  lives in `<project>/lens/workflows/<id>/`: `workflow.json` (version 4, `$snapshot()`),
+  `workflow/<key hash>-<table>.parquet` result tables written once, `selections/<hash>.parquet`
+  and `lock.json`. JSON and parquet only. `write()` (from `autosave()`) writes it when it
+  changed, the first time once it has work; `heartbeat()` beats the lock. Read a file of it
+  through `.bundle_file()`.
+- Only its owner (`Sys.info()[["user"]]`) changes or runs it, from one session at a time
+  (`.wp_holder()`); else `readonly()` gives why, and every changing method of the set and its
+  workflows stops with it (`writable()`, given to each `.LensWorkflow`). Never add a changing
+  method without calling it.
+- A tab (`.LensWorkflow`) continues from a snapshot by name (`input`); its root key is
+  `snapshot:<the name's live tag>` (`root_key()`, through the set's cached `resolve()`), so a
+  new snapshot of the name makes every step stale. A name with no snapshot blocks every step.
+  The worker is set up again when the root moves (`moved()`: async from `state()`, else before
+  the next step). Nothing else passes between tabs: no tab reads another's objects or items.
+- The Save step (kind `save`, `.steplib_save`) is a result step with undeclared reads: its key
+  follows the object above. Its plan is blocked when its name's live tag is not the one its
+  last result wrote (`res$tag`), unless `replace` is `any`; the worker checks the tag again
+  just before saving (`.cw_save_problem()`), and refuses objects with terra objects in memory
+  (`.cw_in_memory()`). A new tag calls `on_saved`, and the set starts the tabs that continue
+  from that name (queued after a waiting `$run()`). `check_save` and `set_input()` refuse a
+  cycle through saves (`check_cycle()`), and a Save step writing its own tab's input.
+- Snapshots load by name (one live per name): `.cw_load()` checks the tag it got.
+- The worker (`.lens_c`) keeps root objects in its cache by root key (`.cw_base()`: the job's
+  `g` when it is that snapshot, else loaded) and starts over for another object (`w$of`).
+- A selection parameter's value is `sel:<hash>`, the cells taken when it was set
+  (`take_selection()`, the set's `freeze()` from the viewer's `saved_ids()`); a name given is
+  taken then. The step is keyed by the hash and the code shown names `sel_<name>`. Steps never
+  read the viewer's live selections.
+- After an object step runs, the worker saves its object as checkpoint
+  `wfc_<project>_<tab>_<step>` (`keep = FALSE`, overwrite), unless option
+  `GiottoLens.workflow_checkpoints` is FALSE or it holds terra objects in memory. The tab keeps
+  okey → tag (`cps`, in `$snapshot()`); a done step whose object is checkpointed counts as held,
+  and `.cw_get()` loads it for the step reading it.
+- Page messages carry `wf` (the tab). `workflow_tab` adds (with `input`), renames, removes,
+  activates and sets a tab's `input`; `workflow_project` opens, makes, copies, renames and
+  deletes workflow projects; the ask `workflow_projects` lists the lineage's for the pane's
+  menu.
 
 ### Cells and selection (adr/0001, adr/0002, adr/0010)
 
@@ -500,7 +531,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 18)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 19)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -720,7 +751,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `delete_save()`, `detect_dataset()`, `import_dataset()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,
-`analysis()`, `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
+`analysis()`, `workflow()`, `workflows()`, `workflow_projects()`, `delete_workflow_project()`,
+`screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
 `lens_bbox()`, `lens_range()`, `lens_categories()`, `lens_compare()`, `lens_cells()`,
 `lens_union()`, `lens_intersect()`. New user-facing capability gets an R method; agent-facing helpers count as
 having a consumer.

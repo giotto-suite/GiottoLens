@@ -57,7 +57,7 @@ import type { PanelCtx, PanelHandle } from './dock.ts';
 import {
   workflowModel, workflowHelpers, workflowDragging, dragKind, draggedNodeType, stepEl, spine, inputsEl, runAllButton,
   stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
-  anyStep, draggedView, viewFits, toR, tabsBar,
+  anyStep, draggedView, viewFits, toR, tabsBar, projectBar,
 } from './workflow.ts';
 import type { ValueNode, Wire, LooseGroup, View } from './workflow.ts';
 import { CHANNELS, KINDS, KIND_ICON, KIND_LABEL, autoColumns, chartRows, choices, fitKinds, viewSpec } from './views.ts';
@@ -277,7 +277,7 @@ function renderBar(): void {
   tools.append(tool('pan', 'hand', 'pan: drag the background to move around (Shift-drag selects)'),
     tool('select', 'square-dashed-mouse-pointer', 'select: drag a box over steps and values to select them'));
   bar.replaceChildren(
-    el('span', 'wf-space-title', 'workflow editor'), tabsBar(), runAllButton(true), stopButton(), libSearch(),
+    el('span', 'wf-space-title', 'workflow editor'), projectBar(), tabsBar(), runAllButton(true), stopButton(), libSearch(),
     tools, selLabel, el('span', 'wf-space-fill'),
     btn('minus', 'zoom out', () => zoomBy(1 / 1.25)), zoomLabel, btn('plus', 'zoom in', () => zoomBy(1.25)),
     btn('scan', 'fit the workflow in view', fit, 'wf-space-fit'),

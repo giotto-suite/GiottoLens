@@ -1928,6 +1928,7 @@ LensViewer <- R6::R6Class("LensViewer",
             else if (row$live) stop("[", site, "] '", id, "' is open in another session",
                 call. = FALSE)
             unlink(file.path(.wp_root(private$project@path), id), recursive = TRUE)
+            .drop_snapshots(private$project, paste0("wfc_", id, "_"))
             invisible(self)
         },
 
@@ -2284,7 +2285,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 set <- private$read_workflows(row$dir[[1L]], site)
             }
             private$lens_workflows <- set
-            if (!length(set$list()$id %||% character())) set$get()
+            if (is.null(set$active())) set$get()
             private$workflow_changed()
             set
         },
@@ -2314,7 +2315,8 @@ LensViewer <- R6::R6Class("LensViewer",
                         tag = private$snapshot)
                 },
                 selections = function() names(private$saved_sel) %||% character(),
-                cells = function(name) private$saved_ids(name, "LensViewer"))
+                cells = function(name) private$saved_ids(name, "LensViewer"),
+                drop = function(prefix) .drop_snapshots(src, prefix))
         },
         # The workflow project in folder `dir`, read
         read_workflows = function(dir, site) {
@@ -2338,14 +2340,15 @@ LensViewer <- R6::R6Class("LensViewer",
                 paste(left, collapse = ", "), call. = FALSE)
             set
         },
-        # A workflow from a Lens save's state.json (version 1), in bundle `w`,
-        # as the first workflow of a new workflow project, continuing from the
-        # snapshot shown. Its id comes from the bundle's, so opening the save
-        # again opens that project. Returns what was left out.
-        move_workflow = function(snap, w, site) {
+        # A workflow from a Lens save's state.json (version 1), its tables in
+        # bundle `w`, as the first workflow of a new workflow project,
+        # continuing from the snapshot shown. Its id comes from the name of the
+        # bundle it was opened from (`from`), so opening that again makes none.
+        # Returns what was left out.
+        move_workflow = function(snap, w, from, site) {
             if (!identical(as.integer(snap$version), 1L))
                 return("the workflow (saved by another version)")
-            id <- paste0("wp-from-", gsub("[^A-Za-z0-9_-]", "_", basename(w)))
+            id <- paste0("wp-from-", gsub("[^A-Za-z0-9_.-]", "_", from))
             path <- private$project@path
             if (dir.exists(file.path(.wp_root(path), id))) return(character())
             private$close_workflow()
@@ -2369,9 +2372,13 @@ LensViewer <- R6::R6Class("LensViewer",
         switch_workflows = function(id, copy, site) {
             cur <- private$lens_workflows
             if (copy) {
-                from <- if (is.null(id)) cur else private$read_workflows(
-                    .wp_list(private$project@path, private$object_uid)$dir[
-                        .wp_list(private$project@path, private$object_uid)$id == id][1L], site)
+                from <- cur
+                if (!is.null(id)) {
+                    wp <- .wp_list(private$project@path, private$object_uid)
+                    if (!id %in% wp$id) stop("[", site, "] no workflow project '", id,
+                        "' of the object shown", call. = FALSE)
+                    from <- private$read_workflows(wp$dir[wp$id == id][[1L]], site)
+                }
                 if (is.null(from)) stop("[", site, "] no workflow project to copy", call. = FALSE)
                 snap <- from$snapshot()
                 dir <- from$info()$dir
@@ -2394,10 +2401,13 @@ LensViewer <- R6::R6Class("LensViewer",
                     })
                 set$rename_project(paste(snap$label, "(copy)"))
                 set$write()
+                set$open()
                 return(invisible(set))
             }
             private$close_workflow()
-            private$start_workflow(site, id)
+            set <- private$start_workflow(site, id)
+            set$open()
+            invisible(set)
         },
         close_workflow = function() {
             ch <- private$lens_workflows
@@ -3654,7 +3664,7 @@ LensViewer <- R6::R6Class("LensViewer",
             # their own (adr/0043): moved into a new workflow project of the
             # user's, once per save, as its first workflow
             if (is.list(st$workflow)) {
-                left <- tryCatch(private$move_workflow(st$workflow, w, site),
+                left <- tryCatch(private$move_workflow(st$workflow, w, basename(dir), site),
                     error = function(e) paste("the workflow:", conditionMessage(e)))
                 if (length(left)) dropped <- c(dropped, paste("from the workflow:",
                     paste(left, collapse = ", ")))

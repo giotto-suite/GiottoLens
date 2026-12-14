@@ -67,7 +67,7 @@ import { setModule } from './modules.ts';
 import type { TrayCtx, TrayHandle } from './tray.ts';
 import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
-import { onMessage, sendToR, isConnected, reportError } from '../core/comms.js';
+import { onMessage, sendToR, isConnected, reportError, askR } from '../core/comms.js';
 import { KINDS as VIEW_KINDS, KIND_ICON as VIEW_ICON, fitKinds } from './views.ts';
 import { groupsSummary, groupingsOpen, showGroupingPopover, hideGroupingPopover, groupingPopoverFor } from './groups.ts';
 import type { Grouping } from './groups.ts';
@@ -128,22 +128,28 @@ interface Step {
 }
 // What the workflow reads from the object; `filled` false: what a step needs
 // that nothing above it makes and the object does not have
-// A filled input: `from` the workflow it comes from ('' the object), `key` the
-// value that takes it, `uses` the parameters that take it, `choices` the
-// items of its kind not made in this workflow
-interface Input {
-  kind: string; name: string; filled: boolean; used_by: string[]; from?: string; key?: string;
-  uses?: { step: string; param: string }[]; choices?: { value: string; label: string }[];
+interface Input { kind: string; name: string; filled: boolean; used_by: string[] }
+// A workflow of the project: a tab, with the snapshot it continues from
+// (`input`) and those its Save steps write (`saves`)
+export interface Tab {
+  id: string; label: string; busy: boolean; steps: number; status?: string; input?: string; saves?: string[];
 }
-// A workflow of the set: a tab
-export interface Tab { id: string; label: string; busy: boolean; steps: number; status?: string }
+// The snapshot the shown workflow continues from (adr/0043): `tag` the one it
+// was set to, `live` the name's snapshot now (null: none), `moved` whether the
+// worker is still set up for an earlier one
+interface From { name: string; tag?: string | null; live?: string | null; moved?: boolean }
+// A snapshot of the lineage a workflow can continue from; `by` the workflow of
+// the project whose Save step writes it
+interface Snap { name: string; tag: string; created: number; creator: string; by: string }
+// The workflow project: `readonly` why it cannot be changed here, or null
+interface Project { id: string; label: string; owner: string; readonly?: string | null; mine: boolean }
 // Detached steps, by group, in order (status `detached`)
 export interface LooseGroup { group: string; steps: Step[] }
 interface WorkflowState {
   ready: boolean; steps: Step[]; gaps: Item[][]; busy: boolean; disk?: boolean; inputs?: Input[];
   library: LibStep[]; templates: Template[]; ops: LibOp[]; nodes?: ValueNode[]; wires?: Wire[];
   loose?: LooseGroup[]; clip?: number; views?: View[];
-  tabs?: Tab[]; active?: string; defaults?: Record<string, string>;
+  tabs?: Tab[]; active?: string; input?: From | null; project?: Project; snapshots?: Snap[]; shown?: string;
 }
 // `move`: steps `ids` (from the spine or detached groups) by the step `id` grabbed
 export type Drag = { kind: 'step'; step: string } | { kind: 'template'; id: string }
@@ -160,10 +166,11 @@ export interface WorkflowHelpers {
 }
 
 const KINDS: [string, string][] = [['filter', 'filter'], ['process', 'process'],
-  ['reduce', 'reduce'], ['network', 'network'], ['cluster', 'cluster'], ['analyze', 'analyze']];
+  ['reduce', 'reduce'], ['network', 'network'], ['cluster', 'cluster'], ['analyze', 'analyze'],
+  ['save', 'save']];
 const KIND_ICON: Record<string, string> = {
   decide: 'variable', filter: 'funnel', process: 'sliders-horizontal', reduce: 'chart-scatter',
-  network: 'waypoints', cluster: 'shapes', analyze: 'microscope',
+  network: 'waypoints', cluster: 'shapes', analyze: 'microscope', save: 'save',
 };
 // The tab mode's layouts
 const LAYOUTS: [WorkflowLayout, string, string][] = [
@@ -673,7 +680,7 @@ function runButton(c: Step): HTMLButtonElement {
   const run = el('button', 'an-btn an-run wf-run') as HTMLButtonElement;
   run.title = 'run this step and the stale steps above it';
   run.append(icon('play'));
-  run.disabled = !isConnected() || wf?.busy || c.status === 'done' || c.status === 'blocked' ||
+  run.disabled = !isConnected() || wf?.busy || isReadonly() || c.status === 'done' || c.status === 'blocked' ||
     c.status === 'detached';
   if (c.status === 'detached') run.title = 'detached: drop it in a gap of the workflow to run it';
   run.addEventListener('click', e => { e.stopPropagation(); toR('workflow_run', { through: c.id }); });
@@ -727,8 +734,13 @@ export function stepEl(c: Step, h: WorkflowHelpers): HTMLElement {
   if (!c.object) hd.append(chip('result', 'wf-chip-result',
     'a result step: it reads the object and passes it on unchanged', 'corner-down-right'));
   if (c.changes_cells) hd.append(chip('cells', 'wf-chip-cells', 'can drop cells: every step below reruns when it does'));
-  if (!c.declared) hd.append(chip('reads all', 'wf-chip-undeclared',
+  if (!c.declared && c.kind !== 'save') hd.append(chip('reads all', 'wf-chip-undeclared',
     'does not declare what it reads: it reruns on any change above it'));
+  // A Save step: the workflows of the project continuing from what it saves
+  const follow = followers(c);
+  if (follow.length) hd.append(chip(`\u2192 ${follow.join(', ')}`, 'wf-chip-follow',
+    `${follow.join(', ')} continue${follow.length === 1 ? 's' : ''} from this save, and run${follow.length === 1 ? 's' : ''} when it saves anew`,
+    'git-branch'));
   hd.append(el('span', 'an-badge', statusText(c)), runButton(c), removeButton(c));
   hd.addEventListener('click', () => {
     if (expanded.has(c.id)) expanded.delete(c.id); else expanded.add(c.id);
@@ -749,6 +761,13 @@ export function stepEl(c: Step, h: WorkflowHelpers): HTMLElement {
     box.append(outs);
   }
   return box;
+}
+
+// The labels of the other workflows continuing from what Save step `c` writes
+function followers(c: Step): string[] {
+  if (c.kind !== 'save') return [];
+  const name = c.params.find(p => p.id === 'name')?.value;
+  return (wf?.tabs ?? []).filter(t => t.id !== wf?.active && name && t.input === name).map(t => t.label);
 }
 
 // Below a step's header: its message, "colour by", its operations, progress, and
@@ -832,53 +851,161 @@ export function inputsEl(): HTMLElement {
   const hd = el('div', 'wf-inputs-hd');
   hd.append(icon('database'), el('span', 'wf-inputs-title', 'Inputs'));
   box.append(hd);
+  const from = fromEl();
+  if (from) box.append(from);
   const xs = wf?.inputs ?? [];
   if (!xs.length) box.append(el('div', 'wf-inputs-none', 'the steps below read nothing from the object or the viewer yet'));
   for (const x of xs) {
     const r = el('div', 'wf-input' + (x.filled ? '' : ' wf-input-missing'));
     r.dataset.kind = x.kind;
     r.title = x.filled ? `read by ${usedBy(x)}` : `not in this object: ${usedBy(x)} wait for it`;
-    r.append(el('span', 'wf-input-what', kindLabel(x.kind)));
-    if (x.filled && (x.choices?.length ?? 0) > 1 && x.uses?.length) r.append(sourceMenu(x));
-    else r.append(el('span', 'wf-input-name', x.filled ? (x.from ? `${x.from} \u203a ${x.name}` : x.name || 'any') : 'missing'));
-    if (x.filled && x.key) r.append(defaultButton(x));
-    r.append(el('span', 'wf-input-by', usedBy(x)));
+    r.append(el('span', 'wf-input-what', kindLabel(x.kind)),
+      el('span', 'wf-input-name', x.filled ? x.name || 'any' : 'missing'), el('span', 'wf-input-by', usedBy(x)));
     box.append(r);
   }
   return box;
 }
-// Where an input comes from: a menu of the items of its kind (the object's and
-// other workflows' outputs); a pick sets each parameter that takes it
-function sourceMenu(x: Input): HTMLElement {
-  const sel = el('select', 'an-sel wf-input-source') as HTMLSelectElement;
-  for (const c of x.choices ?? []) {
-    const o = el('option', '', c.label) as HTMLOptionElement;
-    o.value = c.value;
-    o.selected = c.value === x.key;
+// Where the workflow starts: the snapshot it continues from, by name, with a
+// menu of the lineage's snapshots. A new snapshot of that name makes every
+// step stale (adr/0043).
+const isReadonly = (): boolean => !!wf?.project?.readonly;
+function fromEl(): HTMLElement | null {
+  const x = wf?.input;
+  if (!x) return null;
+  const row = el('div', 'wf-from');
+  row.append(icon('git-commit-horizontal'), el('span', 'wf-from-what', 'continues from'));
+  const sel = el('select', 'an-sel wf-from-sel') as HTMLSelectElement;
+  const snaps = wf?.snapshots ?? [];
+  const names = snaps.some(s => s.name === x.name) ? snaps : [{ name: x.name, tag: '', created: 0, creator: '', by: '' }, ...snaps];
+  for (const s of names) {
+    const o = el('option', '', snapLabel(s)) as HTMLOptionElement;
+    o.value = s.name;
+    o.selected = s.name === x.name;
     sel.append(o);
   }
-  sel.title = 'where this input comes from';
-  sel.disabled = !isConnected();
+  sel.title = 'the snapshot this workflow continues from; a new save of it makes every step stale';
+  sel.disabled = !isConnected() || isReadonly();
   sel.addEventListener('click', e => e.stopPropagation());
-  sel.addEventListener('change', () => {
-    for (const u of x.uses ?? []) toR('workflow_set', { id: u.step, param: u.param, value: sel.value });
-  });
-  return sel;
+  sel.addEventListener('change', () => toR('workflow_tab', { op: 'input', id: wf?.active, name: sel.value }));
+  row.append(sel);
+  if (!x.live) row.append(el('span', 'wf-from-note wf-from-gone', 'no snapshot of this name now'));
+  else if (x.moved) row.append(el('span', 'wf-from-note', 'saved again: setting up\u2026'));
+  return row;
 }
-// The input's source as the default for its kind: what an empty parameter of
-// that kind takes when no step above makes one
-function defaultButton(x: Input): HTMLButtonElement {
-  const on = wf?.defaults?.[x.kind] === x.key;
-  const b = el('button', 'an-btn wf-input-default' + (on ? ' active' : '')) as HTMLButtonElement;
-  b.title = on ? `the default for ${kindLabel(x.kind)}: click to take the newest instead`
-    : `use as the default for ${kindLabel(x.kind)} in every workflow`;
-  b.append(icon('star'));
-  b.disabled = !isConnected();
-  b.addEventListener('click', e => {
-    e.stopPropagation();
-    toR('workflow_tab', { op: 'default', kind: x.kind, key: on ? '' : x.key });
+const snapLabel = (s: Snap): string => s.by ? `${s.name} \u2190 ${s.by}`
+  : s.name === wf?.shown ? `${s.name} (shown)` : s.name;
+
+// The workflow project: its name (double-click renames it), a menu of the
+// lineage's workflow projects (open one, a new one, a copy, delete), and why
+// it cannot be changed here when it cannot
+export function projectBar(): HTMLElement {
+  const bar = el('div', 'wf-project');
+  const p = wf?.project;
+  if (!p) return bar;
+  const name = el('button', 'wf-project-name') as HTMLButtonElement;
+  name.append(icon('folder-git-2'), el('span', '', p.label));
+  name.title = `workflow project ${p.label}, ${p.mine ? 'yours' : `${p.owner}'s`}\nclick for the others of this object` +
+    (p.mine && !p.readonly ? '; double-click to rename' : '');
+  name.disabled = !isConnected();
+  name.addEventListener('click', e => { e.stopPropagation(); projectMenu(name); });
+  name.addEventListener('dblclick', () => {
+    if (!p.mine || p.readonly) return;
+    const v = window.prompt('Name of the workflow project', p.label)?.trim();
+    if (v && v !== p.label) sendToR('workflow_project', { op: 'rename', label: v });
   });
-  return b;
+  bar.append(name);
+  if (p.readonly) {
+    const ro = el('span', 'wf-project-ro', 'read only');
+    ro.title = p.readonly;
+    const copy = el('button', 'an-btn wf-project-copy') as HTMLButtonElement;
+    copy.append(icon('copy'), document.createTextNode('copy to mine'));
+    copy.title = 'a workflow project of yours with these workflows, values and results';
+    copy.disabled = !isConnected();
+    copy.addEventListener('click', () => sendToR('workflow_project', { op: 'copy' }));
+    bar.append(ro, copy);
+  }
+  return bar;
+}
+interface ProjectRow { id: string; label: string; owner: string; tabs: number; updated: number; live: boolean;
+  open: boolean; mine: boolean }
+let menuEl: HTMLElement | null = null;
+function closeProjectMenu(): void {
+  menuEl?.remove();
+  menuEl = null;
+}
+async function projectMenu(anchorEl: HTMLElement): Promise<void> {
+  if (menuEl) { closeProjectMenu(); return; }
+  const m = el('div', 'wf-project-menu');
+  menuEl = m;
+  m.append(el('div', 'wf-project-menu-note', 'loading\u2026'));
+  const r = anchorEl.getBoundingClientRect();
+  m.style.left = `${r.left}px`;
+  m.style.top = `${r.bottom + 2}px`;
+  document.body.append(m);
+  const away = (e: Event) => {
+    if (!m.contains(e.target as Node)) { closeProjectMenu(); document.removeEventListener('pointerdown', away, true); }
+  };
+  document.addEventListener('pointerdown', away, true);
+  let rows: ProjectRow[] = [];
+  try { rows = (await askR('workflow_projects', {})) as ProjectRow[]; } catch (err) {
+    reportError(err);
+  }
+  if (menuEl !== m) return;
+  m.replaceChildren();
+  const item = (label: string, title: string, on: () => void, cls = '') => {
+    const b = el('button', 'wf-project-item' + cls) as HTMLButtonElement;
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener('click', () => { closeProjectMenu(); on(); });
+    m.append(b);
+    return b;
+  };
+  for (const x of rows) {
+    const who = x.mine ? '' : ` \u00b7 ${x.owner}'s, read only`;
+    const b = item(`${x.label} (${x.tabs} workflow${x.tabs === 1 ? '' : 's'})${who}`,
+      `${x.open ? 'open' : 'open this one'}; changed ${new Date(x.updated * 1000).toLocaleString()}` +
+      (x.live && !x.open ? '\nopen in another session: it opens read only' : ''),
+      () => { if (!x.open) sendToR('workflow_project', { op: 'open', id: x.id }); }, x.open ? ' wf-project-open' : '');
+    b.dataset.project = x.id;
+  }
+  m.append(el('div', 'wf-project-sep'));
+  item('new workflow project', 'an empty workflow project of yours over this object',
+    () => sendToR('workflow_project', { op: 'new' }));
+  item('copy to mine', 'a workflow project of yours with these workflows, values and results',
+    () => sendToR('workflow_project', { op: 'copy' }));
+  const cur = rows.find(x => x.open);
+  if (cur?.mine) item('delete this workflow project', 'its workflows, results and selections go; the snapshots its Save steps wrote stay',
+    () => {
+      if (window.confirm(`Delete the workflow project "${cur.label}"? The snapshots its Save steps wrote stay.`))
+        sendToR('workflow_project', { op: 'delete', id: cur.id });
+    }, ' wf-project-del');
+}
+
+// A new workflow continues from a snapshot: the one the viewer shows unless
+// another is picked
+function newTabPicker(anchorEl: HTMLElement): void {
+  if (menuEl) { closeProjectMenu(); return; }
+  const m = el('div', 'wf-project-menu wf-newtab');
+  menuEl = m;
+  m.append(el('div', 'wf-project-menu-note', 'continue from'));
+  const snaps = wf?.snapshots ?? [];
+  const first = snaps.find(s => s.name === wf?.shown) ?? snaps[0];
+  for (const s of [first, ...snaps.filter(x => x !== first)].filter(Boolean) as Snap[]) {
+    const b = el('button', 'wf-project-item' + (s === first ? ' wf-project-open' : '')) as HTMLButtonElement;
+    b.textContent = snapLabel(s);
+    b.title = `${s.tag}, saved ${new Date(s.created * 1000).toLocaleString()} by ${s.by || s.creator}`;
+    b.dataset.snapshot = s.name;
+    b.addEventListener('click', () => { closeProjectMenu(); toR('workflow_tab', { op: 'add', input: s.name }); });
+    m.append(b);
+  }
+  const r = anchorEl.getBoundingClientRect();
+  m.style.left = `${Math.max(4, r.right - 220)}px`;
+  m.style.top = `${r.bottom + 2}px`;
+  document.body.append(m);
+  const away = (e: Event) => {
+    if (!m.contains(e.target as Node)) { closeProjectMenu(); document.removeEventListener('pointerdown', away, true); }
+  };
+  document.addEventListener('pointerdown', away, true);
 }
 
 // The workflows as chips on one line, scrolling sideways when they do not
@@ -898,10 +1025,12 @@ export function tabsBar(): HTMLElement {
     const b = el('button', 'wf-tab' + (on ? ' wf-tab-on' : '')) as HTMLButtonElement;
     b.dataset.wf = tb.id;
     b.title = `${tb.label}: ${tb.steps} step${tb.steps === 1 ? '' : 's'}, ${TAB_STATUS[status] ?? status}` +
-      '\ndouble-click to rename';
+      (tb.input ? `\ncontinues from ${tb.input}` : '') + (tb.saves?.length ? `; saves ${tb.saves.join(', ')}` : '') +
+      (isReadonly() ? '' : '\ndouble-click to rename');
     b.append(el('span', `wf-tab-dot wf-tab-${status}`), el('span', 'wf-tab-label', tb.label));
     b.addEventListener('click', () => { if (!on) toR('workflow_tab', { op: 'activate', id: tb.id }); });
     b.addEventListener('dblclick', () => {
+      if (isReadonly()) return;
       const inp = el('input', 'an-sel wf-tab-name') as HTMLInputElement;
       inp.value = tb.label;
       const done = (keep: boolean) => {
@@ -919,7 +1048,7 @@ export function tabsBar(): HTMLElement {
       inp.focus();
       inp.select();
     });
-    if (tabs.length > 1) {
+    if (tabs.length > 1 && !isReadonly()) {
       const x = el('span', 'wf-tab-x');
       x.append(icon('x'));
       x.title = `remove ${tb.label} and its steps`;
@@ -934,9 +1063,9 @@ export function tabsBar(): HTMLElement {
   }
   const add = el('button', 'wf-tab-add') as HTMLButtonElement;
   add.append(icon('plus'), el('span', '', 'workflow'));
-  add.title = 'a new blank workflow; its inputs can come from the other workflows';
-  add.disabled = !isConnected() || !wf?.ready;
-  add.addEventListener('click', () => toR('workflow_tab', { op: 'add' }));
+  add.title = 'a new workflow, continuing from a snapshot of this object: the one shown, or one a workflow saves';
+  add.disabled = !isConnected() || !wf?.ready || isReadonly();
+  add.addEventListener('click', e => { e.stopPropagation(); newTabPicker(add); });
   bar.append(strip, add);
   // The shown tab in view
   requestAnimationFrame(() => strip.querySelector('.wf-tab-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
@@ -1109,7 +1238,7 @@ export function runAllButton(text: boolean): HTMLButtonElement {
   all.title = 'run every stale step';
   all.append(icon('play'));
   if (text) all.append(document.createTextNode('run all'));
-  all.disabled = !isConnected() || !wf?.ready || !!wf?.busy ||
+  all.disabled = !isConnected() || !wf?.ready || !!wf?.busy || isReadonly() ||
     !wf?.steps.some(c => c.status === 'stale' || c.status === 'error');
   all.addEventListener('click', () => toR('workflow_run', {}));
   return all;
@@ -1211,10 +1340,10 @@ export function workflowView(h: WorkflowHelpers): HTMLElement {
   helpers = h;
   const layout = store.getState().workflowLayout;
   if (layout === 'symbols' || spaceOpen()) return symbolView();
-  const root = el('div', 'wf-root');
+  const root = el('div', 'wf-root' + (isReadonly() ? ' wf-ro' : ''));
   anchor = root;
   openWorkflow();
-  if (wf?.ready) root.append(tabsBar());
+  if (wf?.ready) root.append(projectBar(), tabsBar());
   const bar = el('div', 'an-settings wf-bar');
   bar.append(el('span', 'an-region', wf?.busy ? 'running\u2026' : 'changes wait for Run'),
     runAllButton(true), stopButton(), libButton(true));

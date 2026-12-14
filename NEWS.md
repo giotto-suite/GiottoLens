@@ -59,18 +59,22 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
-* Workflows are tabs of the Analysis panel and the workflow editor (`viewer$workflows()`): "+"
-  adds a blank workflow, a double-click renames one, x removes it. A workflow's item menus offer
-  the object's items and the other workflows' outputs, shown as "<workflow> > <name>"; an empty
-  one takes an item made above it, else the default source set for its kind, else the newest
-  output of another workflow. The Inputs head shows where each input comes from, with a menu
-  to change it and a star to make it the default for its kind. Running a step that reads
-  another workflow's output first runs, in that workflow, the steps up to the one making it;
-  a change there makes the steps reading it stale, and when the worker no longer holds what
-  that step made, the run makes it again there first. A step's output name is shown in its
-  name field and defaults to a name no other output of its kind has (`leiden_clus_2`). A
-  template added to an empty workflow names it. Saved workflows are version 3; an earlier save
-  loads as the first workflow.
+* Workflows are tabs of a workflow project, kept in the object's project and written as they
+  change rather than in Lens saves (`viewer$workflows()`, `viewer$workflow_projects()`). Each
+  workflow continues from a snapshot of the object, and the new Save step writes one that
+  other workflows continue from: saving it again makes them stale and runs the ones in the same
+  workflow project (adr/0043).
+
+* Only a workflow project's owner changes or runs it, from one session at a time; others open it
+  read only and can copy it. A workflow kept in a Lens save is moved into a new workflow project
+  when the save is opened.
+
+* A selection a workflow step reads is taken as its cells when picked and kept with the
+  workflow, so the step no longer changes when the viewer's data does.
+
+* A workflow keeps the object after each step as a snapshot, so a later session, or a worker
+  that dropped it, continues from there instead of running the steps above again. A step's
+  output name defaults to one no other step of the workflow writes (`leiden_clus_2`).
 
 * Workflows group clusters into cell types. The new Cell types step puts the groups of a
   column (the clusters) into named outputs, in a popover from its row: dragged one or several

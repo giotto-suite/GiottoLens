@@ -475,3 +475,10 @@ adr/0043; this is how it is built.
 5. Checkpoints.
 6. Page: new-tab picker, the tab's input line, project menu, read-only, protocol bump.
 7. Tests, AGENTS.md, NEWS.
+
+### Status (2026-12-14)
+
+Built on `feat/workflow-projects` (worktree `GiottoLens-wfproj`, #109 rebased under it): all of
+the order above. Not done: buttons to show a workflow's input or a Save step's snapshot in the
+viewer; a removed step's checkpoint stays until its workflow or project is deleted; the
+editor's header has the project bar but no menu of its own.

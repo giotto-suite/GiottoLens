@@ -99,6 +99,8 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
     \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
     \item \href{#method-LensViewer-workflows}{\code{LensViewer$workflows()}}
+    \item \href{#method-LensViewer-workflow_projects}{\code{LensViewer$workflow_projects()}}
+    \item \href{#method-LensViewer-delete_workflow_project}{\code{LensViewer$delete_workflow_project()}}
     \item \href{#method-LensViewer-push_panel}{\code{LensViewer$push_panel()}}
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
     \item \href{#method-LensViewer-panels}{\code{LensViewer$panels()}}
@@ -1780,15 +1782,14 @@ only. Default: option \code{GiottoLens.network_dir}, else preference
 \if{html}{\out{<a id="method-LensViewer-workflow"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-workflow}{}}}
 \subsection{\code{LensViewer$workflow()}}{
-  Experimental: the workflow over the object shown, made
-by the first call and kept until another object is shown. Each
-step is a chunk of Giotto code with parameters, and value nodes
-wired into their parameters give several steps one value; the
-Analysis panel's workflow view and the workflow editor
-(\code{set_module("workflow")}) show it, and steps are dragged into it
-from the library. Nothing runs until the workflow is run. The
-cell metadata the steps report (QC, clusters, UMAP) is shown as
-columns of the viewer.
+  Experimental: a workflow of the workflow project open
+(see \code{workflows()}). Each step is a chunk of Giotto code with
+parameters, and value nodes wired into their parameters give
+several steps one value; the Analysis panel's workflow view and the
+workflow editor (\code{set_module("workflow")}) show it, and steps are
+dragged into it from the library. Nothing runs until the workflow is
+run. The cell metadata the steps report (QC, clusters, UMAP) is
+shown as columns of the viewer.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$workflow(open = TRUE, id = NULL)}
@@ -1813,19 +1814,74 @@ columns of the viewer.
 \if{html}{\out{<a id="method-LensViewer-workflows"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-workflows}{}}}
 \subsection{\code{LensViewer$workflows()}}{
-  Experimental: the workflows over the object shown (the
-Analysis panel's tabs), made by the first call. A workflow's item
-parameters may take other workflows' outputs; running a step that
-reads one runs the step making it first.
+  Experimental: the workflow project open, set up by the
+first call or when the workflow pane opens: the workflows (the
+pane's tabs) over the lineage of the object shown, kept in its
+project under \verb{lens/workflows/} and written as they change. A
+workflow continues from a snapshot, by name; its Save steps write
+snapshots other workflows continue from, and a new one starts the
+workflows of the project that continue from it. By default the
+one of yours changed last, else a new one. Only its owner changes
+or runs it, from one session at a time; others' open to read.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$workflows()}
+    \preformatted{LensViewer$workflows(open = NULL, copy = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{open}}{The id of a workflow project of the lineage to open in
+place of the one open (see \code{workflow_projects()}), or \code{"new"} for a
+new one}
+      \item{\code{copy}}{Whether to open a copy of yours of it (or of the one
+open): its workflows, values, results and selections' cells}
+    }
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    The set (an internal R6 object: \code{add()}, \code{get()},
-\code{rename()}, \code{remove()}, \code{activate()}, \code{list()}, \code{add_template()},
-\code{set_default()}, \code{run()})
+    The workflow project (an internal R6 object: \code{add()},
+\code{get()}, \code{rename()}, \code{remove()}, \code{set_input()}, \code{activate()},
+\code{list()}, \code{add_template()}, \code{run()}, \code{info()})
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-workflow_projects"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-workflow_projects}{}}}
+\subsection{\code{LensViewer$workflow_projects()}}{
+  Experimental: the workflow projects of the lineage of
+the object shown, the most recently changed first
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$workflow_projects()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A data.frame: id, label, owner, created and updated (as
+times), tabs (the number of workflows), live (open to change in a
+running session), open (the one this viewer has open) and mine
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-delete_workflow_project"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-delete_workflow_project}{}}}
+\subsection{\code{LensViewer$delete_workflow_project()}}{
+  Experimental: delete workflow project \code{id} of yours,
+with its results and selections' cells. The snapshots its Save
+steps wrote stay. Refused for one open to change in a session.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$delete_workflow_project(id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{Its id, as \code{workflow_projects()} lists it}
+    }
+    \if{html}{\out{</div>}}
   }
 }
 

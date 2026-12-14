@@ -26,7 +26,7 @@ test_that("items name what a step reads; an empty one takes a preferred or the l
 # A workflow over the analysis fixture in this session, with steps `steps` besides
 # the library's. `ran()` and `rebased()` list the steps the worker ran or put
 # on a new object since `clear()`.
-lens_workflow_local <- function(steps = list(), selections = function() list()) {
+lens_workflow_local <- function(steps = list(), selections = NULL) {
     fx <- lens_analysis_fixture()
     run <- .local_runner(fx$mem)
     ch <- .LensWorkflow$new(run, root = "snapshot:test", steps = steps, selections = selections)
@@ -144,7 +144,8 @@ test_that("a method's fields come from its Giotto param class", {
 test_that("the method menus list what the object's expression has a method for", {
     fx <- lens_analysis_fixture()
     menus <- function(g) {
-        ch <- .LensWorkflow$new(.local_runner(g), root = "snapshot:test")
+        ch <- .LensWorkflow$new(.local_runner(g), root = paste0("snapshot:",
+            unlist(g@versions$snapshot)[1L] %||% "test"))
         d <- ch$library()
         priv <- get("private", ch$.__enclos_env__)
         c(stats::setNames(strsplit(d$methods, ", "), d$id),
@@ -318,6 +319,7 @@ test_that("steps run as jobs in the viewer's daemon", {
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     priv <- get("private", v$.__enclos_env__)
     ch <- .LensWorkflow$new(.job_runner(priv$analysis_host()),
@@ -347,7 +349,7 @@ test_that("steps run as jobs in the viewer's daemon", {
         "spatial_network:rebased"))
 })
 
-test_that("a workflow is saved with its results, and opens with them; steps make the objects again", {
+test_that("a workflow project is written as it changes and opens with its results; steps load what they need from checkpoints", {
     skip_on_cran()
     skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
         "needs Giotto with processData(ANY, list)")
@@ -356,29 +358,51 @@ test_that("a workflow is saved with its results, and opens with them; steps make
     on.exit(unlink(td, recursive = TRUE), add = TRUE)
     v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
     on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    ws <- v$workflows()
+    # Nothing is written until it changes
+    ws$write()
+    expect_false(ws$info()$written)
+    expect_false(dir.exists(.wp_root(td)))
     ch <- lens_workflow_preprocess(v$workflow())
     ch$set("cluster", resolution = 0.5)
     ch$add_node("n_feats", 25, "number")
     ch$add("hvf", group = "spare")
     vw <- ch$views()$id[ch$views()$step == "markers"]
     ch$set_view(vw, "bar")
-    expect_match(lens_priv(v)$unsaved_work(), "a workflow")
-    ch$run()
+    # Workflows are not the viewer's work: no save keeps them
+    expect_null(lens_priv(v)$unsaved_work())
+    suppressMessages(ch$run())
     expect_true(all(ch$steps()$status == "done"))
     code <- ch$code()
     markers <- ch$result("markers")$markers
+    expect_true(ws$write())
+    dir <- ws$info()$dir
+    expect_identical(normalizePath(dirname(dir)), normalizePath(.wp_root(td)))
+    expect_true(all(file.exists(file.path(dir, c("workflow.json", "lock.json")))))
+    expect_true(any(grepl("^[0-9a-f]{16}-markers\\.parquet$", list.files(file.path(dir, "workflow")))))
+    j <- jsonlite::fromJSON(file.path(dir, "workflow.json"), simplifyVector = FALSE)
+    expect_identical(j$version, 4L)
+    expect_identical(j$owner, Sys.info()[["user"]])
+    expect_identical(j$object, lens_priv(v)$object_uid)
+    # Each object step's object is a snapshot to continue from, not kept
+    info <- GiottoDisk::snapshotInfo(GiottoDisk::gDirSource(td))
+    cps <- info[startsWith(info$name, "wfc_"), , drop = FALSE]
+    expect_setequal(sub(".*_", "", cps$name), c("filter", "process", "hvf", "pca", "network", "cluster", "umap"))
+    expect_false(any(cps$keep))
     tag <- suppressMessages(v$save("wf"))
     st <- jsonlite::fromJSON(file.path(td, "lens", tag, "state.json"), simplifyVector = FALSE)
-    expect_true(all(file.exists(file.path(td, "lens", tag, .bundle_files(st)))))
-    expect_true(any(grepl("^workflow/[0-9a-f]{16}-markers\\.parquet$", .bundle_files(st))))
+    expect_null(st$workflow)
     v$close()
+    expect_false(file.exists(file.path(dir, "lock.json")))
 
     v2 <- suppressMessages(launch_lens(project = td, open = FALSE))
     on.exit(suppressMessages(v2$close(discard = TRUE)), add = TRUE, after = FALSE)
     suppressMessages(v2$open_save("wf"))
-    ch2 <- lens_priv(v2)$lens_workflows$get()
-    expect_false(is.null(ch2))
-    # As it was, with its results, and nothing to save
+    # The workflow pane opens the one of yours changed last
+    expect_identical(v2$workflow_projects()$id, basename(dir))
+    ch2 <- v2$workflow()
+    expect_identical(v2$workflows()$info()$id, basename(dir))
+    expect_null(v2$workflows()$readonly())
     expect_identical(ch2$steps()$id, ch$steps()$id)
     expect_true(all(ch2$steps()$status == "done"))
     expect_identical(ch2$code(), code)
@@ -387,7 +411,6 @@ test_that("a workflow is saved with its results, and opens with them; steps make
     expect_identical(ch2$wires(), ch$wires())
     expect_identical(ch2$views(), ch$views())
     expect_equal(ch2$result("markers")$markers, markers, ignore_attr = TRUE)
-    expect_null(lens_priv(v2)$unsaved_work())
     # A page that connects is sent it, its result tables included
     skip_if_not_installed("websocket")
     a <- ws_client(ws_url(v2), load = lens_priv(v2)$load_seq)
@@ -398,15 +421,16 @@ test_that("a workflow is saved with its results, and opens with them; steps make
     expect_identical(mk$status, "done")
     expect_identical(mk$tables[[1L]]$id, "markers")
     expect_length(sent$views, nrow(ch$views()))
-    # A change below: the worker holds nothing, so the steps above make the
-    # object again first
+    expect_identical(sent$project$id, basename(dir))
+    # A change below: the worker holds nothing, and the step reading the object
+    # above loads it from its checkpoint instead of the steps above running
     p2 <- get("private", ch2$.__enclos_env__)
     n <- length(p2$runs)
     ch2$set("umap", min_dist = 0.2)
-    ch2$run()
+    suppressMessages(ch2$run())
     expect_true(all(ch2$steps()$status == "done"))
     ran <- vapply(p2$runs[seq_along(p2$runs) > n], `[[`, "", "id")
-    expect_true(all(c("filter", "pca", "umap") %in% ran))
+    expect_identical(ran, "umap")
 })
 
 test_that("Cell types groups its column's groups into named outputs; a groups node wired in takes over", {
@@ -506,6 +530,7 @@ test_that("in the editor a groups node takes a result's groups by a wire; groups
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -607,6 +632,7 @@ test_that("the Steps view takes steps dragged in from the library and runs them"
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -619,10 +645,18 @@ test_that("the Steps view takes steps dragged in from the library and runs them"
     br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
     expect_true(pump_until(function() !is.null(priv$lens_workflows) && priv$lens_workflows$ready(), 60))
     expect_true(browser_wait(br, "window.__giottolens.workflow()?.ready === true", 30))
-    # One tab to start with; + adds a blank workflow, shown; a click goes back
+    # The workflow project heads the pane; one tab to start with, continuing
+    # from the snapshot shown
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .wf-project .wf-project-name')", 30))
     expect_true(browser_wait(br, "document.querySelectorAll('[data-panel=analysis] .wf-tabs .wf-tab').length === 1", 30))
+    expect_identical(br$js("document.querySelector('[data-panel=analysis] .wf-from-sel')?.value"),
+        priv$lens_workflows$get()$input()$name)
+    # + asks what to continue from, the snapshot shown first; the new tab is shown; a click goes back
     br$js("document.querySelector('[data-panel=analysis] .wf-tab-add').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-newtab .wf-project-item[data-snapshot]')", 10))
+    br$js("document.querySelector('.wf-newtab .wf-project-item[data-snapshot]').click()")
     expect_true(pump_until(function() nrow(priv$lens_workflows$list()) == 2L, 10))
+    expect_identical(priv$lens_workflows$list()$input[[2L]], priv$lens_workflows$list()$input[[1L]])
     expect_true(browser_wait(br, "window.__giottolens.workflow()?.active === 'wf2'", 10))
     br$js("document.querySelector('[data-panel=analysis] .wf-tab[data-wf=wf1]').click()")
     expect_true(pump_until(function() identical(priv$lens_workflows$active(), "wf1"), 10))
@@ -721,6 +755,7 @@ test_that("steps are dragged into a Process step and run on disk-backed expressi
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -939,6 +974,7 @@ test_that("a value node is wired by dragging in the space, and overridden on the
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -1006,6 +1042,7 @@ test_that("in the editor view nodes draw a step's results, and a gene row colour
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -1163,6 +1200,7 @@ test_that("the steps show as lines, or as glyphs in a narrow tray its edge is dr
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -1215,6 +1253,7 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -1354,6 +1393,7 @@ test_that("in the workflow editor steps are selected, detached together, attache
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
     on.exit(suppressMessages(v$close()), add = TRUE)
     br <- lens_browser(v$url, width = 1600, height = 900)
     on.exit(br$close(), add = TRUE)
@@ -1467,12 +1507,26 @@ test_that("in the workflow editor steps are selected, detached together, attache
     expect_length(br$errors(), 0L)
 })
 
-test_that("steps read saved selections: subset, compare, keyed by their rules", {
+# Saved selections for a workflow, as a workflow project gives them: `get()`
+# the viewer's (cell IDs by name), taken when a step's parameter picks one
+lens_selections <- function(get) {
+    kept <- list()
+    list(names = function() names(get()),
+        freeze = function(name) {
+            ids <- get()[[name]]
+            key <- paste0("sel:", .strings_md5(c(name, ids)))
+            kept[[key]] <<- list(name = name, n = length(ids), at = as.numeric(Sys.time()), ids = ids)
+            key
+        },
+        frozen = function(key) if (!is.null(kept[[key]])) kept[[key]][c("name", "n", "at")],
+        ids = function(key) kept[[key]]$ids)
+}
+
+test_that("steps read saved selections as the cells taken when picked: subset, compare", {
     fx <- lens_analysis_fixture()
     ids <- as.character(GiottoClass::spatIDs(fx$mem))
-    sels <- list(left = list(key = "rules-1", cells = function() ids[seq_len(length(ids) %/% 2)]),
-        right = list(key = "rules-2", cells = function() ids[-seq_len(length(ids) %/% 2)]))
-    r <- lens_workflow_local(selections = function() sels)
+    sels <- list(left = ids[seq_len(length(ids) %/% 2)], right = ids[-seq_len(length(ids) %/% 2)])
+    r <- lens_workflow_local(selections = lens_selections(function() sels))
     ch <- lens_workflow_preprocess(r$ch)
     # A selection is picked from the saved ones; none picked, the step waits
     id <- ch$add("markers", params = list(compare = "selections"))
@@ -1480,12 +1534,15 @@ test_that("steps read saved selections: subset, compare, keyed by their rules", 
     sp <- Filter(function(q) q$id == "a", ch$state()$steps[[length(ch$steps()$id)]]$params)[[1L]]
     expect_identical(vapply(sp$choices, `[[`, "", "value"), c("", "left", "right"))
     ch$set(id, a = "left", b = "right")
-    # The code shown reads the cells from the viewer; the code run gets them as a variable
+    # Picked, its cells are taken: the value is their key, the menu says so
+    sp <- Filter(function(q) q$id == "a", ch$state()$steps[[length(ch$steps()$id)]]$params)[[1L]]
+    expect_match(sp$value, "^sel:[0-9a-f]{32}$")
+    expect_match(sp$choices[[2L]]$label, "^left: 300 cells, taken ")
+    # The code shown names the cells taken; the code run gets them as a variable
     code <- gsub("\\s+", " ", ch$code())
-    expect_match(code, 'viewer$selections("left")', fixed = TRUE)
+    expect_match(code, "# sel_left: the 300 cells of saved selection 'left', taken", fixed = TRUE)
     expect_match(code, 'group_1 = "left", group_2 = "right"', fixed = TRUE)
     expect_false(grepl(".sel_", code, fixed = TRUE))
-    # The Inputs head lists them, from the viewer
     expect_true(all(c("left", "right") %in% ch$inputs()$name[ch$inputs()$kind == "selection"]))
     suppressMessages(ch$run())
     expect_identical(ch$steps()$status[ch$steps()$id == id], "done")
@@ -1493,23 +1550,26 @@ test_that("steps read saved selections: subset, compare, keyed by their rules", 
     # One against the rest
     ch$set(id, b = NULL)
     expect_match(gsub("\\s+", " ", ch$code()), 'group_2 = "rest"', fixed = TRUE)
-    # Back to each group vs the rest: the selections are no longer read
     ch$set(id, compare = "each")
     expect_false("left" %in% ch$inputs()$name)
     ch$remove(id)
     # A subset to a selection drops the other cells for the steps below
     ch$add("subset", at = 1L, params = list(selection = "left"))
-    expect_match(gsub("\\s+", " ", ch$code()), 'cell_ids = intersect(viewer$selections("left"),', fixed = TRUE)
+    expect_match(gsub("\\s+", " ", ch$code()), "cell_ids = intersect(sel_left,", fixed = TRUE)
     r$clear()
     suppressMessages(ch$run(through = "subset"))
     expect_match(ch$steps()$message[[1L]], sprintf("^%d of %d cells", length(ids) %/% 2, length(ids)))
-    # Its rules changed: the step and those below run again
+    # The viewer's selection changing, or going, changes nothing taken
     k <- ch$keys()[["subset"]]
-    sels$left$key <- "rules-3"
+    sels$left <- ids[1:10]
+    expect_identical(ch$keys()[["subset"]], k)
+    expect_identical(ch$steps()$status[[1L]], "done")
+    # Picked again, its cells are taken anew: the step and those below run again
+    ch$set("subset", selection = "left")
     expect_false(identical(ch$keys()[["subset"]], k))
-    # A selection removed blocks the steps reading it
     sels$left <- NULL
-    expect_match(ch$steps()$message[[1L]], "no saved selection 'left'")
+    expect_identical(ch$steps()$status[[1L]], "stale")
+    expect_error(ch$set("subset", selection = "left"), "no saved selection 'left'")
 })
 
 test_that("markers between two groups of a column, or one and the rest", {
@@ -1728,90 +1788,166 @@ test_that("Spatial genes offers its methods on disk-backed expression", {
     expect_identical(.methods_offered(m, ok), c("moran", "geary", "binspect"))
 })
 
-test_that("workflows take other workflows' outputs as inputs, made there first", {
+test_that("workflows continue from saves: a new save makes the ones following it stale and runs them; cycles are refused", {
+    skip_on_cran()
+    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+        "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
-    g <- .fixture_project(fx$mem)
-    src <- g@source
-    withr::local_options(giottodisk.artifact_dump = getOption("giottodisk.artifact_dump"))
-    sw(GiottoDisk::setArtifactDumpDir(src))
-    run <- .local_runner(g)
-    set <- .LensWorkflowSet$new(function(id, hooks)
-        do.call(.LensWorkflow$new, c(list(run, root = "snapshot:test"), hooks)))
-    a <- set$add()
-    expect_identical(set$list()$label, "Workflow 1")
-    pre <- set$get(a)
-    lens_workflow_preprocess(pre)
-    pre$remove("umap")
-    # A template in an empty workflow with an automatic label names it
-    b <- set$add()
-    set$add_template(b, "niches")
-    expect_identical(set$list()$label, c("Workflow 1", "Niches"))
-    ni <- set$get(b)
-    # Its groups come from the other workflow's clusters: '<workflow> > <name>'
-    inp <- ni$inputs()
-    expect_true("Workflow 1" %in% set$state()$tabs[[1L]]$label)
-    st <- set$get(b)$state()
-    comp <- Find(function(s) s$id == "composition", st$steps)
-    groups <- Find(function(q) q$id == "groups", comp$params)
-    expect_true(any(vapply(groups$choices, function(c) identical(c$value, "wf:wf1:leiden_clus"), NA)))
-    expect_match(groups$choices[[1L]]$label, "Workflow 1 \u203a leiden_clus", fixed = TRUE)
-    ins <- Filter(function(x) identical(x$from, "Workflow 1"), st$inputs)
-    expect_identical(vapply(ins, `[[`, "", "name"), "leiden_clus")
-    expect_identical(ins[[1L]]$uses[[1L]], list(step = "composition", param = "groups"))
-    # Run in the Niches workflow runs Preprocessing's steps up to the clusters first
-    expect_false(pre$done("cluster"))
-    suppressMessages(set$run(b))
-    expect_true(pre$done("cluster"))
-    expect_false(pre$done("markers"))
-    expect_true(all(ni$steps()$status == "done"))
-    # The tabs' status: Niches all done, Preprocessing with steps left
-    tabs <- set$state()$tabs
-    expect_identical(vapply(tabs, `[[`, "", "status"), c("stale", "done"))
-    # The worker drops the clusters' object: a run of a step reading them makes
-    # it again in Workflow 1 first, then runs the step
-    ppriv <- get("private", pre$.__enclos_env__)
-    okey <- ppriv$plan()$cluster$okey
-    run$state$cache[[okey]] <- NULL
-    n <- length(ppriv$runs)
-    ni$set("composition", name = "proportions_b")
-    suppressMessages(ni$run("composition"))
-    d <- ni$steps()
-    expect_identical(d$status[d$id == "composition"], "done")
-    expect_true("cluster" %in% vapply(ppriv$runs[seq_along(ppriv$runs) > n], `[[`, "", "id"))
-    expect_false(is.null(run$state$cache[[okey]]))
-    expect_true(pre$done("cluster"))
-    # A change in the source makes the steps reading it stale
-    pre$set("cluster", resolution = 0.3)
-    d <- ni$steps()
-    expect_identical(d$status[d$id == "composition"], "stale")
-    expect_identical(d$status[d$id == "spatial_network"], "done")
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    src <- GiottoDisk::gDirSource(td)
+    ws <- v$workflows()
+    shown <- ws$get()$input()$name
+    a <- ws$active()
+    wa <- ws$get(a)
+    wa$add("filter")
+    wa$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
+    wa$add("process")
+    wa$add_operation("process", "normalize")
+    wa$add_operation("process", "normalize", params = list(method = "log"))
+    # A Save step takes a name no snapshot has, from its workflow's label
+    ws$rename(a, "Prep")
+    wa$add("save")
+    expect_identical(wa$save_names(), "prep")
+    # A workflow continuing from a save not made yet waits for it
+    b <- ws$add("Reduce", input = "prep")
+    wb <- ws$get(b)
+    wb$add("pca")
+    wb$set("pca", feats_to_use = "all", ncp = 10)
+    expect_match(wb$steps()$message, "its input 'prep' has no snapshot")
+    # Running the first saves it, then runs the second over it
+    suppressMessages(ws$run(a))
+    info <- GiottoDisk::snapshotInfo(src)
+    tag <- info$tag[info$name == "prep"]
+    expect_length(tag, 1L)
+    expect_true(info$keep[info$name == "prep"])
+    expect_identical(info$parents[info$name == "prep"][[1L]], info$tag[info$name == shown])
+    expect_identical(wa$result("save")$tag, tag)
+    expect_identical(wb$input()$live, tag)
+    expect_identical(wb$steps()$status, "done")
+    expect_match(wb$code(), sprintf("# g: snapshot 'prep' of the project (%s)", tag), fixed = TRUE)
+    # A change above the save: the save and the workflow after it are stale
+    k <- wb$keys()
+    wa$set("filter", min_det_feats_per_cell = 12)
+    expect_identical(wa$steps()$status, rep("stale", 3L))
+    expect_identical(wb$steps()$status, "done")
+    # Run as jobs: the new save starts the workflow continuing from it
+    ws$start(a)
+    expect_true(pump_until(function() !ws$busy() && identical(wb$steps()$status, "done") &&
+        !identical(wb$keys(), k), 60))
+    tag2 <- GiottoDisk::snapshotInfo(src)$tag[GiottoDisk::snapshotInfo(src)$name == "prep"]
+    expect_false(identical(tag2, tag))
+    expect_identical(wb$input()$live, tag2)
+    # Cycles through saves are refused; so is a save of the workflow's own input
+    expect_error(wb$add("save", params = list(name = shown)), "its own output")
+    expect_identical(wb$steps()$id, "pca")
+    expect_error(wa$set("save", name = shown), "the snapshot its workflow continues from")
+    wb$add("save", params = list(name = "reduced"))
+    expect_error(ws$set_input(a, "reduced"), "its own output")
+    expect_error(wb$set("save", name = "prep"), "the snapshot its workflow continues from")
+    wc <- ws$get(ws$add("Other"))
+    expect_error(wc$add("save", params = list(name = "prep")), "written by a Save step of Prep")
+    expect_identical(wc$size(), 0L)
+    ws$remove(ws$active())
+    # Over a snapshot it did not write, a Save step waits unless it may replace any
+    g0 <- suppressMessages(v$gobject())
+    suppressMessages(GiottoDisk::snapshotSave(g0@source, g0, name = "elsewhere", verbose = FALSE))
+    wb$set("save", name = "elsewhere")
+    expect_match(wb$steps()$message[wb$steps()$id == "save"], "this step did not write")
+    wb$set("save", replace = "any")
+    suppressMessages(ws$run(b))
+    expect_identical(wb$steps()$status, c("done", "done"))
+    # Saved again from elsewhere: the step stays done and says so
+    suppressMessages(GiottoDisk::snapshotSave(g0@source, g0, name = "elsewhere", overwrite = TRUE,
+        verbose = FALSE))
+    ws$refresh()
+    expect_match(wb$steps()$message[wb$steps()$id == "save"], "saved again elsewhere")
+})
 
-    # A third workflow making clusters too: its output is named apart
-    c3 <- set$add("Other clusters")
-    oc <- set$get(c3)
-    oc$add_template("preprocess")
-    for (s in c("cell_types", "umap", "markers")) oc$remove(s)
-    oc$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
-    oc$set("pca", feats_to_use = "all", ncp = 10)
-    expect_identical(get("private", oc$.__enclos_env__)$plan()$cluster$p$name, "leiden_clus_2")
-    suppressMessages(set$run(c3))
-    # Newest by default; a default source set for the kind wins
-    expect_identical(Find(function(q) q$id == "groups", Find(function(s) s$id == "composition",
-        ni$state()$steps)$params)$choices[[1L]]$label, "auto (Other clusters \u203a leiden_clus_2)")
-    set$set_default("cell_group", "wf:wf1:leiden_clus")
-    expect_identical(Find(function(q) q$id == "groups", Find(function(s) s$id == "composition",
-        ni$state()$steps)$params)$choices[[1L]]$label, "auto (Workflow 1 \u203a leiden_clus)")
+test_that("only the owner changes a workflow project, from one session at a time; others read and copy it", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    ws <- v$workflows()
+    shown <- ws$get()$input()$name
+    ws$get()$add("filter")
+    expect_true(ws$write())
+    id <- ws$info()$id
+    # Another session of the same user opens it to read
+    v2 <- suppressMessages(launch_lens(project = td, open = FALSE))
+    on.exit(suppressMessages(v2$close(discard = TRUE)), add = TRUE, after = FALSE)
+    suppressMessages(v2$checkout(shown))
+    ws2 <- v2$workflows()
+    expect_identical(ws2$info()$id, id)
+    expect_match(ws2$readonly(), "open in another session")
+    expect_error(ws2$get()$add("hvf"), "open in another session")
+    expect_error(ws2$get()$run(), "open in another session")
+    expect_identical(ws2$get()$steps()$id, "filter")
+    expect_true(v2$workflow_projects()$live)
+    # Closed there, it opens to change
+    v$close()
+    v2$workflows(open = id)
+    expect_null(v2$workflows()$readonly())
+    v2$workflow()$add("hvf")
+    expect_true(v2$workflows()$write())
+    v2$close()
+    # Another's: read only, and the pane opens a new one of yours
+    f <- file.path(.wp_root(td), id, "workflow.json")
+    j <- jsonlite::fromJSON(f, simplifyVector = FALSE)
+    j$owner <- "someone"
+    .write_json_atomic(j, f)
+    v3 <- suppressMessages(launch_lens(project = td, open = FALSE))
+    on.exit(suppressMessages(v3$close(discard = TRUE)), add = TRUE, after = FALSE)
+    suppressMessages(v3$checkout(shown))
+    expect_false(identical(v3$workflows()$info()$id, id))
+    expect_false(v3$workflow_projects()$mine[v3$workflow_projects()$id == id])
+    ws3 <- v3$workflows(open = id)
+    expect_match(ws3$readonly(), "someone's")
+    expect_error(ws3$rename_project("x"), "someone's")
+    # A copy is yours, with its workflows
+    ws4 <- v3$workflows(copy = TRUE)
+    expect_null(ws4$readonly())
+    expect_false(identical(ws4$info()$id, id))
+    expect_identical(ws4$get()$steps()$id, c("filter", "hvf"))
+    expect_match(ws4$info()$label, "(copy)", fixed = TRUE)
+    expect_true(dir.exists(file.path(.wp_root(td), ws4$info()$id)))
+    expect_error(v3$delete_workflow_project(id), "someone's")
+    v3$delete_workflow_project(ws4$info()$id)
+    expect_false(ws4$info()$id %in% v3$workflow_projects()$id)
+})
 
-    # Saved as version 3 and read back
-    saved <- jsonlite::fromJSON(.bundle_json(set$snapshot()), simplifyVector = FALSE)
-    expect_identical(saved$version, 3L)
-    set2 <- .LensWorkflowSet$new(function(id, hooks)
-        do.call(.LensWorkflow$new, c(list(run, root = "snapshot:test"), hooks)))
-    left <- set2$restore(saved, function(f) NULL)
-    expect_identical(set2$list()$label, c("Workflow 1", "Niches", "Other clusters"))
-    expect_identical(set2$defaults(), list(cell_group = "wf:wf1:leiden_clus"))
-    expect_identical(set2$get("wf2")$steps()$id, ni$steps()$id)
-    # Removing the last workflow leaves an empty one
-    for (id in set2$list()$id) set2$remove(id)
-    expect_identical(nrow(set2$list()), 1L)
+test_that("a workflow a Lens save holds moves into a workflow project when the save is opened", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    tag <- suppressMessages(v$save("old"))
+    # As a save made before workflow projects held it
+    r <- lens_workflow_local()
+    r$ch$add("filter")
+    r$ch$set("filter", min_det_feats_per_cell = 10)
+    f <- file.path(td, "lens", tag, "state.json")
+    st <- jsonlite::fromJSON(f, simplifyVector = FALSE)
+    st$workflow <- r$ch$snapshot()
+    st$workflow$input <- st$workflow$checkpoints <- NULL
+    .write_json_atomic(st, f)
+    v$close()
+    v2 <- suppressMessages(launch_lens(project = td, open = FALSE))
+    on.exit(suppressMessages(v2$close(discard = TRUE)), add = TRUE, after = FALSE)
+    suppressMessages(v2$open_save("old"))
+    wp <- v2$workflow_projects()
+    expect_identical(wp$id, paste0("wp-from-", tag))
+    ch <- v2$workflow()
+    expect_identical(ch$steps()$id, "filter")
+    expect_identical(ch$snapshot()$spine[[1L]]$values$min_det_feats_per_cell, "10")
+    # Once: opening it again does not make another
+    suppressMessages(v2$open_save("old", discard = TRUE))
+    expect_identical(nrow(v2$workflow_projects()), 1L)
 })

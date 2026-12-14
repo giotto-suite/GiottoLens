@@ -1812,6 +1812,16 @@
             param = vapply(private$wire_list, `[[`, "", "param"),
             override = vapply(private$wire_list, `[[`, NA, "override")),
 
+        # The number of steps on its spine
+        size = function() length(private$spine),
+        # The worker's setup, which workflows over the same snapshot share
+        worker_info = function() private$info,
+        set_info = function(info) {
+            if (is.null(private$info) && !is.null(info$root) && identical(info$root, private$root_key()))
+                private$info <- info
+            invisible(self)
+        },
+
         # The names its Save steps on the spine write
         save_names = function() unique(unlist(lapply(private$spine, function(inst)
             if (identical(private$lib[[inst$step]]$kind, "save") && nzchar(inst$values$name %||% ""))
@@ -2247,7 +2257,7 @@
         # Set the worker up without waiting (`$run()` and the others wait for
         # it); `on_change` hears when it is
         open = function() {
-            if (is.null(private$info) && is.null(private$running)) {
+            if ((is.null(private$info) || private$moved()) && is.null(private$running)) {
                 private$want <- private$want %||% list(through = NULL, tries = 0L, idle = TRUE)
                 private$pump()
             } else private$notify()
