@@ -390,3 +390,88 @@ Status (2026-11-25; committed in 6d6d101 and d231eeb):
   running step; workflow not yet in Lens saves or unsaved-work checks; Bluster clustering (input
   depends on method); UMAP has no param class; PC ranges in steps have no upper bound against the
   PCA's components.
+
+## Workflow projects and saves (2026-12-14)
+
+Decided with George on 2026-12-14, replacing the per-item links of the first tabs
+(GiottoLens#109) and their planning memo (#110). The decision and what it rejected is
+adr/0043; this is how it is built.
+
+### The model
+
+- **Tab = one workflow, isolated.** Its input is a snapshot of the lineage, by name; its
+  outputs are the snapshots its Save steps write. Nothing else crosses between tabs. Side
+  outputs (result tables, colours, metadata columns) stay in the tab or go to the viewer.
+- **Input.** `input = list(name, tag)`: the name it follows, and the tag its results were made
+  from. The root key is `snapshot:<live tag of name>`, looked up in the project's snapshots
+  (cached; refreshed when the project's `giottosave/` changes or after a few seconds). A new
+  tag of the name changes the root key, so every step below is stale: the stale check needs
+  no code of its own. A name with no live tag blocks the tab ("its input 'x' was deleted").
+- **New tab.** Asks what to continue from: the lineage's snapshots, newest first, the
+  viewer's shown first and picked. A snapshot a tab's Save step writes is labelled with the tab.
+- **Save step** (kind `save`, `.steplib_save`). Parameters `name` and `replace` ("mine", the
+  default, or "any"). A result step with undeclared reads, so its key is its values and the
+  object above it: it saves again exactly when something above changed. Its code is the
+  `GiottoDisk::snapshotSave()` call (`keep = TRUE`, `creator = "GiottoLens"`, qs2 when
+  installed, `extra$lens_workflow` = project, tab, step). Its report gives `name` and `tag`,
+  kept with its result (scalar fields survive `$snapshot()`): that tag is "the one it wrote".
+  - Ownership: the plan blocks it when the name's live tag is not the one it wrote, unless
+    `replace` is "any"; the worker checks the same just before saving (`expect`), since
+    another writer may come between.
+  - A done Save step whose name now has another tag says so ("replaced by another save").
+  - In-memory polygons or points in the object stop it with that reason.
+- **Trigger.** The set keeps edges name → tabs taking it. When a Save step applies a new tag,
+  the set starts (as jobs) each tab of the project that takes that name; a busy one picks the
+  change up at its next step, since its root moved. Sync `$run()` runs them after, in order.
+- **Cycles.** Setting a tab's input or a Save step's name is refused when a tab would, through
+  saves, take its own output (including a Save step writing its own tab's input).
+- **Frozen selections.** Setting a selection parameter takes the viewer's cells for it at once
+  (`saved_ids()`), writes them as `selections/<hash>.parquet` in the workflow project, and
+  stores `<hash>` as the value; the menu shows the name and cell count. The step is keyed by
+  the hash; the worker gets the IDs read from the file. Picking the same name again freezes
+  again. A step never reads the viewer's live selections.
+- **Checkpoints.** After an object step runs (not rebased), the worker saves its object as
+  `wfc_<project>_<tab>_<step>` (`keep = FALSE`, overwrite: one per step, tombstoning the last;
+  `session` the viewer's; `extra$lens_workflow$okey`). The workflow keeps okey → tag. A step
+  whose input object the worker no longer holds loads its checkpoint (`.cw_card(checkpoint =)`)
+  instead of running the steps above; `next_entry()` takes a done object step with a
+  checkpoint at its object key as held. Objects with in-memory polygons or points are not
+  checkpointed. Option `GiottoLens.workflow_checkpoints` (default TRUE).
+- **Worker.** `.lens_c` holds base objects by root key (the viewer's snapshot is the job's
+  `g`; another tag is loaded with `loadGiotto(path, name = tag)`), in the cache under the cap,
+  with each tab's root in `keep`. `info` (items, disk, dispatch) is per tab and set up again
+  when its root changes (async; the old items serve the menus meanwhile).
+
+### Workflow projects
+
+- **Storage.** `<project>/lens/workflows/<id>/`: `workflow.json` (version 4: id, label, owner
+  `user`/`host`, `object` (the lineage uid), `created`, `updated`, the tabs in order with each
+  tab's `input` and `$snapshot()`, the active tab, checkpoints), `results/<key hash>-<table>
+  .parquet`, `selections/<hash>.parquet`, and `lock.json` (user, host, pid, session, beat).
+  JSON and parquet only.
+- **Lifecycle.** Set up when the workflow pane opens (`workflow_open`) or `viewer$workflows()`
+  is called: the owner's most recently updated workflow project of the shown lineage, else a
+  new one in memory. Written on its first change (`has_work()`), then whenever it changed
+  (the viewer's autosave tick). Unloaded by `set_object()`, `close()`.
+- **Ownership.** `owner == Sys.info()[["user"]]`, as `bundle.json`'s `user`. Another's opens
+  read only: changes and runs are refused with the reason; "copy to mine" makes a new one
+  (same tabs, values and results; frozen selections copied, checkpoints not). The owner's own
+  project, held by a live other session (`lock.json` beat fresher than `.heartbeat_s` × 3),
+  opens read only too.
+- **Switching.** `workflow_project` messages: `list`, `open <id>`, `new`, `copy`, `rename`,
+  `delete` (own only; tabs' saves stay). The pane's header names the project with a menu of the
+  lineage's projects (mine first, others' marked read only).
+- **Viewer.** Workflows leave `state.json`, `lens_work()` and the unsaved-work check. A save
+  made before, with `workflow` version 1 in `state.json`, is moved into a new workflow project
+  (first tab, input = the save's snapshot) when opened, once.
+
+### Order
+
+1. Engine: drop per-item links (`sources`, `offers`, `ext`, `.cw_take_items`, `run_source`,
+   `forget_source`, defaults by kind); tab input and root per tab; worker roots.
+2. Save step, ownership, trigger, cycle check.
+3. Frozen selections.
+4. Workflow projects: storage, lifecycle, ownership, the viewer's side, migration.
+5. Checkpoints.
+6. Page: new-tab picker, the tab's input line, project menu, read-only, protocol bump.
+7. Tests, AGENTS.md, NEWS.
