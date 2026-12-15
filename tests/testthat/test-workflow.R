@@ -351,6 +351,73 @@ test_that("steps run as jobs in the viewer's daemon", {
         "spatial_network:rebased"))
 })
 
+test_that("explore() shows the object a step made, from a kept snapshot, setting the work aside", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    priv <- lens_priv(v)
+    src <- priv$project
+    home <- priv$snapshot
+    ch <- v$workflow()
+    ch$add("filter")
+    ch$add("save", params = list(name = "filtered"))
+    expect_error(v$explore("filter"), "has not run since it last changed")
+    suppressMessages(ch$run())
+    expect_true(isTRUE(ch$state()$steps[[1L]]$explorable))
+    expect_true(isTRUE(ch$state()$steps[[2L]]$explorable))
+    v$annotations <- list(here = "{}")
+
+    # An object step: its checkpoint kept as a snapshot of its own
+    name <- suppressMessages(v$explore("filter"))
+    expect_identical(name, "qc_filter_explored")
+    info <- GiottoDisk::snapshotInfo(src)
+    row <- info[info$name == name, ]
+    expect_true(row$keep)
+    cp <- info$tag[startsWith(info$name, "wfc_") & endsWith(info$name, "_filter") & !info$deleted]
+    expect_identical(row$extra[[1L]]$lens_explore, cp)
+    expect_identical(priv$snapshot, row$tag)
+    expect_length(v$annotations, 0L)
+    # The work left is set aside with its snapshot; exploring again reuses the copy
+    s <- .lens_saves(src, sessions = TRUE)
+    expect_identical(nrow(s[s$kind == "session" & s$snapshot == home & !s$live, ]), 1L)
+    expect_identical(suppressMessages(v$explore("filter")), name)
+    expect_identical(sum(startsWith(GiottoDisk::snapshotInfo(src)$name, "qc_filter_explored")), 1L)
+
+    # A Save step: the snapshot it wrote
+    expect_identical(suppressMessages(v$explore("save")), "filtered")
+    expect_identical(priv$snapshot, ch$result("save")$tag)
+    expect_error(v$explore("nope"), "no step 'nope'")
+})
+
+test_that("a done step's explore button shows its object in the viewer", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$workflow()
+    expect_true(pump_until(function() ch$ready(), 60))
+    ch$add("filter")
+    br$js("document.querySelector('.wf-layouts [data-layout=compact]').click()")
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-line').length === 1", 30))
+    expect_false(br$js("!!document.querySelector('.wf-line[data-step=filter] .wf-explore')"))
+    suppressMessages(ch$run())
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-line[data-step=filter] .wf-explore')", 30))
+    home <- lens_priv(v)$snapshot
+    br$js("document.querySelector('.wf-line[data-step=filter] .wf-explore').click()")
+    expect_true(pump_until(function() !identical(lens_priv(v)$snapshot, home), 60))
+    info <- GiottoDisk::snapshotInfo(lens_priv(v)$project)
+    expect_identical(info$name[info$tag == lens_priv(v)$snapshot], "qc_filter_explored")
+    expect_length(br$errors(), 0L)
+})
+
 test_that("a workflow project is written as it changes and opens with its results; steps load what they need from checkpoints", {
     skip_on_cran()
     skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),

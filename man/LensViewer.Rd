@@ -98,6 +98,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
     \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
     \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
+    \item \href{#method-LensViewer-explore}{\code{LensViewer$explore()}}
     \item \href{#method-LensViewer-workflows}{\code{LensViewer$workflows()}}
     \item \href{#method-LensViewer-workflow_projects}{\code{LensViewer$workflow_projects()}}
     \item \href{#method-LensViewer-delete_workflow_project}{\code{LensViewer$delete_workflow_project()}}
@@ -1811,6 +1812,34 @@ shown as columns of the viewer.
 \code{add_template()}, \code{set()}, \code{note()}, \code{add_code()}, \code{set_code()}, \code{accept()},
 \code{move()}, \code{remove()}, \code{add_node()}, \code{connect()}, \code{run()}, \code{start()}, \code{code()},
 \code{gobject()})
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-explore"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-explore}{}}}
+\subsection{\code{LensViewer$explore()}}{
+  Experimental: show the object a workflow step made, from
+its snapshot: a Save step's, or the checkpoint of an object step,
+kept as a snapshot of its own (\verb{<step>_explored}, \code{keep = TRUE}) so
+that running the step again does not replace it under the viewer;
+exploring the same checkpoint again opens that one. The work on the
+object shown is kept with its snapshot, as \code{set_object()} keeps it.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$explore(step, wf = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{step}}{The step's id in the workflow}
+      \item{\code{wf}}{The workflow's id (see \code{workflows()}); \code{NULL}, the active one}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The name of the snapshot shown, invisibly
   }
 }
 

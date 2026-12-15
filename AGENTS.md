@@ -318,6 +318,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   while the hash of its text is in the R user's accepted list (`.code_accepted()`, option
   `GiottoLens.accepted_code` for the file); `add_code()`, `set_code()` and `accept()` add to
   it; nothing read from a project does.
+- `explore(step, wf)` (page: `workflow_explore`) switches the viewer to the snapshot a done
+  step made (`snapshot_of()`): a Save step's by name, or its checkpoint kept as a snapshot of
+  its own (`explored()`: `<step>_explored`, `keep = TRUE`, `extra$lens_explore` = the
+  checkpoint's tag, reused), since checkpoints are overwritten by reruns. The step state's
+  `explorable` says whether there is one. The switch sets the work aside (adr/0044).
 - Page messages carry `wf` (the tab). `workflow_tab` adds (with `input`), renames, removes,
   activates and sets a tab's `input`; `workflow_project` opens, makes, copies, renames and
   deletes workflow projects; the ask `workflow_projects` lists the lineage's for the pane's
@@ -553,7 +558,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 20)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 21)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -773,7 +778,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `delete_save()`, `detect_dataset()`, `import_dataset()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,
-`analysis()`, `workflow()`, `workflows()`, `workflow_projects()`, `delete_workflow_project()`,
+`analysis()`, `workflow()`, `workflows()`, `workflow_projects()`, `delete_workflow_project()`, `explore()`,
 `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
 `lens_bbox()`, `lens_range()`, `lens_categories()`, `lens_compare()`, `lens_cells()`,
 `lens_union()`, `lens_intersect()`. New user-facing capability gets an R method; agent-facing helpers count as

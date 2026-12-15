@@ -610,9 +610,8 @@ into analysis modules, in a session on one snapshot.
   and reopens the target's (the owner's latest that no running viewer holds), else starts
   one. A switch loses nothing and refuses nothing.
 - **Explore** on a workflow step moves the viewer to that step's snapshot: a Save step's, or
-  its checkpoint. The session keeps its snapshot (`keep = TRUE`), so a checkpoint explored
-  is not replaced or pruned; the step's next run writes a new checkpoint, and the session
-  stays on the one it explored.
+  its checkpoint kept as a snapshot of its own (`<step>_explored`, `keep = TRUE`), since a
+  rerun overwrites the checkpoint's name; the session stays on the copy it explored.
 - A session's tag never changes, so its module results never go stale. A newer run of the
   workflow is another snapshot, explored in its own session.
 - A session goes with its snapshot (adr/0039's delete names it); the start page lists
@@ -729,7 +728,9 @@ into analysis modules, in a session on one snapshot.
    snapshot; delete with the snapshot; start page lists by snapshot; `set_object()` stops
    refusing. **Built (2026-12-15)**, but for listing by snapshot on the start page (its
    Recovered tab lists them as before).
-2. Explore on a workflow step (Save step's snapshot or checkpoint).
+2. Explore on a workflow step (Save step's snapshot or checkpoint). **Built (2026-12-15)**: a
+   checkpoint is not pinned in place (reruns overwrite its name) but kept as a snapshot of its
+   own, `<step>_explored`, reused when explored again (`viewer$explore()`, `explored()`).
 3. Session-owned workflows (the module's engine), results to metadata and tables.
 4. The analyses drawer (icons, counts, swap with the workflow), runs and their switcher,
    `viewer$analyses()`; the two-pane module layout; niches first. Runs reading session
