@@ -164,8 +164,9 @@
     files <- c(vapply(state$meta$columns %||% list(), function(cl) one(cl$url), ""),
         vapply(state$pushed %||% list(), function(p) one(p$data_url), ""),
         vapply(state$de %||% list(), function(d) one(d$file), ""),
-        unlist(lapply(state$workflow$results %||% list(), function(r)
-            vapply(r$tables %||% list(), one, ""))) %||% character())
+        unlist(lapply(c(list(state$workflow), lapply(state$workflow$workflows %||% list(),
+            function(w) w$workflow)), function(w) lapply(w$results %||% list(), function(r)
+            vapply(r$tables %||% list(), one, "")))) %||% character())
     files[nzchar(files) & !grepl("(^|/)\\.\\.?(/|$)|\\\\|^/", files)]
 }
 

@@ -5,8 +5,9 @@
 // `workflow_groups`; R sends the grouping back.
 import { createIcons, icons } from 'lucide';
 // @ts-ignore: plain JS module
-import { sendToR, isConnected } from '../core/comms.js';
+import { isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
+import { toR } from './workflow.ts';
 
 // `name`: a groups node's, or "<step>$<parameter>" (`step` set)
 export interface Grouping {
@@ -53,7 +54,7 @@ export function groupsSummary(n: Grouping): HTMLElement {
 let gDrag: { node: string; groups: string[]; from: string | null } | null = null;
 const gSelected = new Map<string, Set<string>>();   // by node: the inputs picked
 export const gSend = (name: string, op: string, more: Record<string, unknown> = {}) =>
-  sendToR('workflow_groups', { name, op, ...more });
+  toR('workflow_groups', { name, op, ...more });
 function nextOutput(n: Grouping): string {
   const taken = new Set((n.outputs ?? []).map(o => o.name));
   let i = taken.size + 1;

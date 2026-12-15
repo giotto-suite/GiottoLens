@@ -376,7 +376,7 @@ test_that("a workflow is saved with its results, and opens with them; steps make
     v2 <- suppressMessages(launch_lens(project = td, open = FALSE))
     on.exit(suppressMessages(v2$close(discard = TRUE)), add = TRUE, after = FALSE)
     suppressMessages(v2$open_save("wf"))
-    ch2 <- lens_priv(v2)$lens_workflow
+    ch2 <- lens_priv(v2)$lens_workflows$get()
     expect_false(is.null(ch2))
     # As it was, with its results, and nothing to save
     expect_identical(ch2$steps()$id, ch$steps()$id)
@@ -617,8 +617,16 @@ test_that("the Steps view takes steps dragged in from the library and runs them"
     expect_true(browser_wait(br,
         "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=workflow]')", 30))
     br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
-    expect_true(pump_until(function() !is.null(priv$lens_workflow) && priv$lens_workflow$ready(), 60))
+    expect_true(pump_until(function() !is.null(priv$lens_workflows) && priv$lens_workflows$ready(), 60))
     expect_true(browser_wait(br, "window.__giottolens.workflow()?.ready === true", 30))
+    # One tab to start with; + adds a blank workflow, shown; a click goes back
+    expect_true(browser_wait(br, "document.querySelectorAll('[data-panel=analysis] .wf-tabs .wf-tab').length === 1", 30))
+    br$js("document.querySelector('[data-panel=analysis] .wf-tab-add').click()")
+    expect_true(pump_until(function() nrow(priv$lens_workflows$list()) == 2L, 10))
+    expect_true(browser_wait(br, "window.__giottolens.workflow()?.active === 'wf2'", 10))
+    br$js("document.querySelector('[data-panel=analysis] .wf-tab[data-wf=wf1]').click()")
+    expect_true(pump_until(function() identical(priv$lens_workflows$active(), "wf1"), 10))
+    priv$lens_workflows$remove("wf2")
     br$js("document.querySelector('[data-panel=analysis] .wf-libbtn').click()")
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library-flyout] .wf-lib-item')"))
 
@@ -1718,4 +1726,92 @@ test_that("Spatial genes offers its methods on disk-backed expression", {
     m <- .steplib_spatial_genes()$methods
     ok <- .cw_dispatch(.method_checks(m), "parquetExprStore", disk = TRUE)
     expect_identical(.methods_offered(m, ok), c("moran", "geary", "binspect"))
+})
+
+test_that("workflows take other workflows' outputs as inputs, made there first", {
+    fx <- lens_analysis_fixture()
+    g <- .fixture_project(fx$mem)
+    src <- g@source
+    withr::local_options(giottodisk.artifact_dump = getOption("giottodisk.artifact_dump"))
+    sw(GiottoDisk::setArtifactDumpDir(src))
+    run <- .local_runner(g)
+    set <- .LensWorkflowSet$new(function(id, hooks)
+        do.call(.LensWorkflow$new, c(list(run, root = "snapshot:test"), hooks)))
+    a <- set$add()
+    expect_identical(set$list()$label, "Workflow 1")
+    pre <- set$get(a)
+    lens_workflow_preprocess(pre)
+    pre$remove("umap")
+    # A template in an empty workflow with an automatic label names it
+    b <- set$add()
+    set$add_template(b, "niches")
+    expect_identical(set$list()$label, c("Workflow 1", "Niches"))
+    ni <- set$get(b)
+    # Its groups come from the other workflow's clusters: '<workflow> > <name>'
+    inp <- ni$inputs()
+    expect_true("Workflow 1" %in% set$state()$tabs[[1L]]$label)
+    st <- set$get(b)$state()
+    comp <- Find(function(s) s$id == "composition", st$steps)
+    groups <- Find(function(q) q$id == "groups", comp$params)
+    expect_true(any(vapply(groups$choices, function(c) identical(c$value, "wf:wf1:leiden_clus"), NA)))
+    expect_match(groups$choices[[1L]]$label, "Workflow 1 \u203a leiden_clus", fixed = TRUE)
+    ins <- Filter(function(x) identical(x$from, "Workflow 1"), st$inputs)
+    expect_identical(vapply(ins, `[[`, "", "name"), "leiden_clus")
+    expect_identical(ins[[1L]]$uses[[1L]], list(step = "composition", param = "groups"))
+    # Run in the Niches workflow runs Preprocessing's steps up to the clusters first
+    expect_false(pre$done("cluster"))
+    suppressMessages(set$run(b))
+    expect_true(pre$done("cluster"))
+    expect_false(pre$done("markers"))
+    expect_true(all(ni$steps()$status == "done"))
+    # The tabs' status: Niches all done, Preprocessing with steps left
+    tabs <- set$state()$tabs
+    expect_identical(vapply(tabs, `[[`, "", "status"), c("stale", "done"))
+    # The worker drops the clusters' object: a run of a step reading them makes
+    # it again in Workflow 1 first, then runs the step
+    ppriv <- get("private", pre$.__enclos_env__)
+    okey <- ppriv$plan()$cluster$okey
+    run$state$cache[[okey]] <- NULL
+    n <- length(ppriv$runs)
+    ni$set("composition", name = "proportions_b")
+    suppressMessages(ni$run("composition"))
+    d <- ni$steps()
+    expect_identical(d$status[d$id == "composition"], "done")
+    expect_true("cluster" %in% vapply(ppriv$runs[seq_along(ppriv$runs) > n], `[[`, "", "id"))
+    expect_false(is.null(run$state$cache[[okey]]))
+    expect_true(pre$done("cluster"))
+    # A change in the source makes the steps reading it stale
+    pre$set("cluster", resolution = 0.3)
+    d <- ni$steps()
+    expect_identical(d$status[d$id == "composition"], "stale")
+    expect_identical(d$status[d$id == "spatial_network"], "done")
+
+    # A third workflow making clusters too: its output is named apart
+    c3 <- set$add("Other clusters")
+    oc <- set$get(c3)
+    oc$add_template("preprocess")
+    for (s in c("cell_types", "umap", "markers")) oc$remove(s)
+    oc$set("filter", min_det_feats_per_cell = 10, feat_det_in_min_cells = 10)
+    oc$set("pca", feats_to_use = "all", ncp = 10)
+    expect_identical(get("private", oc$.__enclos_env__)$plan()$cluster$p$name, "leiden_clus_2")
+    suppressMessages(set$run(c3))
+    # Newest by default; a default source set for the kind wins
+    expect_identical(Find(function(q) q$id == "groups", Find(function(s) s$id == "composition",
+        ni$state()$steps)$params)$choices[[1L]]$label, "auto (Other clusters \u203a leiden_clus_2)")
+    set$set_default("cell_group", "wf:wf1:leiden_clus")
+    expect_identical(Find(function(q) q$id == "groups", Find(function(s) s$id == "composition",
+        ni$state()$steps)$params)$choices[[1L]]$label, "auto (Workflow 1 \u203a leiden_clus)")
+
+    # Saved as version 3 and read back
+    saved <- jsonlite::fromJSON(.bundle_json(set$snapshot()), simplifyVector = FALSE)
+    expect_identical(saved$version, 3L)
+    set2 <- .LensWorkflowSet$new(function(id, hooks)
+        do.call(.LensWorkflow$new, c(list(run, root = "snapshot:test"), hooks)))
+    left <- set2$restore(saved, function(f) NULL)
+    expect_identical(set2$list()$label, c("Workflow 1", "Niches", "Other clusters"))
+    expect_identical(set2$defaults(), list(cell_group = "wf:wf1:leiden_clus"))
+    expect_identical(set2$get("wf2")$steps()$id, ni$steps()$id)
+    # Removing the last workflow leaves an empty one
+    for (id in set2$list()$id) set2$remove(id)
+    expect_identical(nrow(set2$list()), 1L)
 })
