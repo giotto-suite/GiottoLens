@@ -55,7 +55,7 @@ import { editName } from '../ui/rename.ts';
 import { groupsSummary, groupsBody, gSend } from './groups.ts';
 import type { PanelCtx, PanelHandle } from './dock.ts';
 import {
-  workflowModel, workflowHelpers, workflowDragging, dragKind, draggedNodeType, stepEl, spine, inputsEl, runAllButton,
+  workflowModel, workflowHelpers, workflowDragging, workflowHeld, dragKind, draggedNodeType, stepEl, spine, inputsEl, runAllButton,
   stopButton, gapProblem, dropAt, takeDrag, nextNodeName, closeLibrary, openWorkflow, libSearch, refreshTray,
   anyStep, draggedView, viewFits, toR, tabsBar, projectBar,
 } from './workflow.ts';
@@ -187,7 +187,7 @@ export function focusNode(name: string): void {
 function renderSpace(h: NonNullable<ReturnType<typeof workflowHelpers>>): void {
   // A redraw during a drag would drop what is dragged; workflow.ts redraws when
   // it ends. Keep the box being typed in.
-  if (!host || !world || workflowDragging()) return;
+  if (!host || !world || workflowHeld()) return;
   if (typing(document.activeElement) && host.contains(document.activeElement)) return;
   const ch = workflowModel();
   renderBar();

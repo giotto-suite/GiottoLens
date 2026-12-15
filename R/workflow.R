@@ -97,6 +97,23 @@
 
 .step_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze", "save")
 
+# A step's note: why the step is there or why its values. Kept with the step
+# and shown with its code, never part of its key. Text with control characters
+# other than newlines and tabs dropped, trimmed; NULL when empty.
+.note_max <- 2000L
+.note_text <- function(x, site) {
+    if (is.null(x)) return(NULL)
+    if (!is.character(x) || length(x) != 1L || is.na(x))
+        stop("[", site, "] a note must be one string", call. = FALSE)
+    x <- trimws(gsub("[\\x01-\\x08\\x0B-\\x1F\\x7F]", "", x, perl = TRUE))
+    if (nchar(x) > .note_max)
+        stop("[", site, "] a note is at most ", format(.note_max, big.mark = ","), " characters",
+            call. = FALSE)
+    if (nzchar(x)) x
+}
+# What a step instance keeps besides its id, step and values
+.inst_extra <- function(i) i[intersect(c("note", "note_at"), names(i))]
+
 .step <- function(id, label, chunk, kind, fun = "", brief = "",
                   params = list(), methods = NULL, writes = NULL, reads = NULL,
                   prepare = NULL, report = NULL, changes_cells = FALSE, check = NULL,
@@ -1160,16 +1177,18 @@
         },
 
         # Add step `step` at position `at` (default: the end) with parameter
-        # values `params`, or with `group` to the end of that detached group
-        # (made if new); returns its id in the workflow
-        add = function(step, at = NULL, params = list(), group = NULL, views = TRUE) {
+        # values `params` and `note` (see note()), or with `group` to the end
+        # of that detached group (made if new); returns its id in the workflow
+        add = function(step, at = NULL, params = list(), group = NULL, views = TRUE, note = NULL) {
             private$writable()
             private$init()
             if (!step %in% names(private$lib))
                 stop("[LensWorkflow] no step '", step, "'; steps: ",
                     paste(names(private$lib), collapse = ", "), call. = FALSE)
+            note <- .note_text(note, "LensWorkflow$add")
             id <- private$new_id(step)
             inst <- list(id = id, step = step, values = private$defaults(private$lib[[step]]))
+            if (!is.null(note)) inst <- c(inst, list(note = note, note_at = as.numeric(Sys.time())))
             if (!is.null(group)) {
                 private$check_group(group, new = FALSE)
                 private$loose[[id]] <- c(inst, list(group = group))
@@ -1299,7 +1318,10 @@
             for (nm in nodes) private$node(nm)
             if (!length(ids) && !length(nodes))
                 stop("[LensWorkflow] nothing to copy", call. = FALSE)
-            private$clip <- list(steps = lapply(ids, function(id) private$get(id)[c("id", "step", "values")]),
+            private$clip <- list(steps = lapply(ids, function(id) {
+                    i <- private$get(id)
+                    c(i[c("id", "step", "values")], .inst_extra(i))
+                }),
                 nodes = unname(private$value_nodes[nodes]),
                 wires = Filter(function(w) w$step %in% ids, private$wire_list),
                 views = unname(Filter(function(v) isTRUE(v$step %in% ids), private$view_list)))
@@ -1333,8 +1355,8 @@
                 for (inst in cl$steps) {
                     id <- private$new_id(inst$step)
                     ids[[inst$id]] <- id
-                    private$loose[[id]] <- list(id = id, step = inst$step, values = inst$values,
-                        group = group)
+                    private$loose[[id]] <- c(list(id = id, step = inst$step, values = inst$values),
+                        .inst_extra(inst), list(group = group))
                 }
             } else group <- NULL
             for (v in cl$views) private$new_view(ids[[v$step]], v$result, v$view, v$columns)
@@ -1417,6 +1439,19 @@
                         conditionMessage(e), call. = FALSE))
             }
             private[[h]][[id]]$values[[par$id]][[i]] <- st
+            private$notify()
+            invisible(self)
+        },
+
+        # Set the note of step `id` (`text`; NULL or "" clears it): why the
+        # step is there or why its values. Shown with the step and its code,
+        # saved with the workflow, never part of its key
+        note = function(id, text) {
+            private$writable()
+            h <- private$home(id)
+            text <- .note_text(text, "LensWorkflow$note")
+            private[[h]][[id]]$note <- text
+            private[[h]][[id]]$note_at <- if (!is.null(text)) as.numeric(Sys.time())
             private$notify()
             invisible(self)
         },
@@ -1862,6 +1897,7 @@
                 declared = vapply(pl, `[[`, NA, "declared"),
                 status = vapply(st, `[[`, "", "status"),
                 message = vapply(st, function(s) s$message %||% "", ""),
+                note = vapply(names(pl), function(id) private$get(id)$note %||% "", "", USE.NAMES = FALSE),
                 row.names = NULL)
         },
 
@@ -2010,6 +2046,7 @@
                 cols <- private$step_columns(id, res)
                 list(id = id, step = e$step, label = step$label, fun = step$fun,
                     kind = step$kind, object = step$object, declared = e$declared,
+                    note = inst$note, note_at = inst$note_at,
                     method = if (!is.null(step$methods)) {
                         m <- step$methods$list[[inst$values$method]]
                         m$label %||% m$id
@@ -2093,8 +2130,8 @@
         # held are not kept, so a step that needs one runs the steps above it
         # again.
         snapshot = function() {
-            inst <- function(i) list(id = i$id, step = i$step, values = i$values)
-            list(version = 1L,
+            inst <- function(i) c(list(id = i$id, step = i$step, values = i$values), .inst_extra(i))
+            list(version = 2L,
                 spine = unname(lapply(private$spine, inst)),
                 loose = unname(lapply(private$loose, function(i) c(inst(i), list(group = i$group)))),
                 nodes = unname(lapply(private$value_nodes, function(n)
@@ -2128,7 +2165,8 @@
             lose <- function(what) left <<- c(left, what)
             one <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
             disk <- isTRUE(private$info$disk)
-            if (!is.list(snap) || !identical(as.integer(snap$version), 1L))
+            # Version 2 added steps' notes
+            if (!is.list(snap) || !isTRUE(as.integer(snap$version) %in% 1:2))
                 return("the workflow (saved by another version)")
             inst <- function(s) {
                 if (!is.list(s) || !one(s$id) || !grepl("^[A-Za-z][A-Za-z0-9_]*$", s$id) ||
@@ -2144,7 +2182,17 @@
                     key <- tryCatch(private$checked_value(par, v, disk), error = function(e) NULL)
                     if (is.null(key)) lose(paste0(s$id, "$", par$id)) else vals[par$id] <- list(key)
                 }
-                list(id = s$id, step = s$step, values = vals)
+                out <- list(id = s$id, step = s$step, values = vals)
+                if (!is.null(s$note)) {
+                    if (!is.character(s$note) || length(s$note) != 1L || is.na(s$note)) {
+                        lose(paste0(s$id, "'s note"))
+                    } else if (!is.null(nt <- .note_text(substr(s$note, 1L, .note_max), "restore"))) {
+                        out$note <- nt
+                        if (is.numeric(s$note_at) && length(s$note_at) == 1L && is.finite(s$note_at))
+                            out$note_at <- s$note_at
+                    }
+                }
+                out
             }
             spine <- list()
             loose <- list()
@@ -2318,9 +2366,12 @@
                 over <- vapply(Filter(function(w) identical(w$step, id) && w$override,
                     private$wire_list), function(w) sprintf("# %s: its own value, over %s",
                         w$param, w$node), "")
+                # Its note under its label, indented
+                nt <- private$get(id)$note
+                why <- if (!is.null(nt)) paste0("#   ", strsplit(nt, "\n", fixed = TRUE)[[1L]])
                 out <- c(out, "", if (!is.null(e$blocked))
-                    paste0("# ", lab, ": blocked (", paste(e$blocked, collapse = "; "), ")")
-                    else c(paste0("# ", lab), over, .chunk_text(e$show %||% e$code)))
+                    c(paste0("# ", lab, ": blocked (", paste(e$blocked, collapse = "; "), ")"), why)
+                    else c(paste0("# ", lab), why, over, .chunk_text(e$show %||% e$code)))
             }
             paste(out, collapse = "\n")
         },

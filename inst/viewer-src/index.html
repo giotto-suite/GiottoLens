@@ -299,6 +299,16 @@
     .wf-hd .an-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wf-hd .wf-method { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .wf-sub { padding: 0 8px 5px 24px; margin-top: 0; overflow-wrap: anywhere; }
+    /* A step's note (workflow.ts noteEl()): why it is there */
+    .wf-note { padding: 0 8px 5px 24px; color: var(--fg-2); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .wf-note-line { padding: 0 6px 4px 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wf-note-edit {
+      display: block; box-sizing: border-box; width: calc(100% - 32px); margin: 0 8px 5px 24px; padding: 3px 5px;
+      background: var(--bg-2); border: 1px solid var(--fg-4); border-radius: 3px; color: var(--fg-0);
+      font: inherit; resize: vertical; outline: none;
+    }
+    .wf-note-add { margin: 2px 0 6px; padding: 0; background: none; border: none; color: var(--fg-3); font: inherit; font-size: 11px; cursor: pointer; }
+    .wf-note-add:hover { color: var(--fg-1); text-decoration: underline; }
     .wf-step .an-progress { padding: 0 8px 5px 24px; }
     .wf-run, .wf-remove { display: inline-flex; align-items: center; padding: 2px 4px; }
     .wf-run svg, .wf-remove svg { width: 10px; height: 10px; }

@@ -482,3 +482,102 @@ Built on `feat/workflow-projects` (worktree `GiottoLens-wfproj`, #109 rebased un
 the order above. Not done: buttons to show a workflow's input or a Save step's snapshot in the
 viewer; a removed step's checkpoint stays until its workflow or project is deleted; the
 editor's header has the project bar but no menu of its own.
+
+## The record: code steps and step notes (2026-12-14)
+
+Agreed with George on 2026-12-14: the workflow's main use is a glanceable record of what was
+done to the data and why, mostly written by agents through R; editing by hand in the editor
+is secondary. Over a chat with inline plots it gives what is true now (the chat keeps how we
+got there; the snapshot tree the long history). A record is worth having only if it is
+complete, since it looks authoritative: today anything an agent runs outside the library's
+steps is missing from it, and the reasons for a step stay in the chat. Code steps close the
+first gap, step notes the second. Later, not here: marks for what changed since you last
+looked and who changed it.
+
+### Code steps
+
+- **What.** A step whose chunk is code given to it rather than taken from the library: the
+  agent's fallback (and the R user's) for whatever no library step does. Kind `code`
+  (`.step_kinds`), no viewer effect, a glyph of its own. Not in the library or templates.
+- **Written from R only.** `wf$add_code(code, label, at = NULL, note = NULL, writes = NULL,
+  results = NULL)`, `wf$set_code(id, code)`. The page shows the code read-only and never sends
+  code: SECURITY.md's "the server cannot run R code sent from the browser" stays true. Copy and
+  paste of a code step already go through R (`$copy()`, `$paste()`), which holds the code; no
+  code crosses the socket.
+- **The code.** Text, kept as given (comments are part of the record). It must parse, and
+  must not call `library()` or `require()` (jobs rule); nothing else can be checked, and a
+  failure is the step's error. It runs in the daemon as any chunk does, so it calls packages
+  with `::`. Keyed by the deparsed parse, so comments and spacing do not rerun it.
+- **Always an object step.** Whether code changes `g` cannot be read from its text, so the
+  instance is an object step whatever it does; code that leaves `g` alone passes the same
+  object on (no copy). `g` left as something else is the existing error.
+- **Reads: undeclared.** Its key is its code and the object key above it: anything above that
+  changes reruns it, and the steps below that read its object. That is the honest cost of code
+  that says nothing about what it reads; declared `reads` for code steps can come later.
+- **Writes.** `writes` (items, as `.item()` takes them) lists what it adds, so menus below
+  offer them before it runs. Without it, what `.cw_take()` finds when it runs (metadata
+  columns, and `undeclared` items) is offered to the steps below from then on, kept with its
+  result.
+- **Results and summary.** Data frames the code assigns besides `g` are its results, an output
+  each, named by variable; `results` gives their roles (`list(markers = list(feat = "gene",
+  group = "cluster"))`), else none (a table view). Its one-line summary is what it changed, from
+  `.cw_take()` ("added cell columns: a, b; items: pca/pca_2; 1,204 cells removed"), so a code
+  step reads as well at a glance as a library step.
+- **Export.** `$code()` gives its code verbatim under its label, so the exported script reruns.
+
+### Trust: code read back from the project
+
+Library steps' code is the package's, and `restore()` checks only values. A code step's code
+*is* its value, read back from `lens/workflows/<id>/workflow.json` (and old `state.json`
+saves), where others may write.
+
+- Code is run only when its hash is in the R user's accepted list:
+  `tools::R_user_dir("GiottoLens", "data")/accepted_code.json`, outside every project. A file
+  in the project could claim anything, so nothing there marks code accepted (`owner` in
+  `workflow.json` is in the same file).
+- `add_code()` and `set_code()` add the hash: your own code reads back with no question, in any
+  session.
+- Other code is blocked ("code from the project, not accepted yet") and the steps below wait,
+  as under any blocked step. Its saved results still show: they are tables read as data.
+  `wf$accept(id)` prints the code and accepts it; `wf$accept()` does so for each.
+- The page shows the code and the reason but has no accept button: an accept from the page
+  would let a page run code from the project.
+
+### Step notes
+
+- **What.** Any step has a `note`: why it is there, or why its values ("resolution 0.4: at 1
+  the T-cell subsets merged"). Set by `add(note =)`, `add_code(note =)`, `wf$note(id, text)`,
+  or typed on the page (text only, so the page may edit it). Kept with the time it was set.
+- **Not in the key.** A note changes no result.
+- **Saved** in `$snapshot()` with the step, read back as a string (capped at 2,000 characters,
+  control characters dropped) and drawn as text, never HTML.
+- **Shown** under the step's line in the tray's compact layout and in the editor's step;
+  `$code()` puts it as comment lines under the label; `steps()` and `describe()` list it.
+
+### Formats
+
+`$snapshot()` version 2 (steps carry `note`, code steps `code`, `writes`, `results`); version 1
+still reads. An older GiottoLens refuses version 2 whole ("saved by another version") rather
+than dropping its code steps, which would leave a record with gaps.
+
+### Order
+
+1. Notes: engine field, snapshot version 2, `note()`, `$code()`, page line and editing.
+2. Code steps: kind, code carried by the instance, `add_code()` / `set_code()`, key, summary
+   from `.cw_take()`, results from data frames, export.
+3. Trust: the accepted list, blocked on restore, `accept()`.
+4. Page: code shown read-only, the kind's glyph.
+5. Tests; AGENTS.md (no code from the page; code steps' trust), SECURITY.md (code read from a
+   project runs only once accepted), NEWS; an ADR for code steps and their trust.
+
+Status (2026-12-15): 1 built (`note()`, `add(note =)`, `workflow_note`, protocol 20).
+
+### Decided (2026-12-15)
+
+- Code steps, their trust and step notes as above: agreed.
+- Code is accepted in R only; the page has no accept.
+- The accepted list is kept across sessions, outside every project.
+
+### Open
+
+- Value nodes wired into code steps (`.(name)` in their code): later.
