@@ -1858,8 +1858,9 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @param open Whether the page shows the workflow view
         #' @param id The id of a workflow of the set; `NULL`, the active one
         #' @returns The workflow (an internal R6 object: `add()`,
-        #'   `add_template()`, `set()`, `note()`, `move()`, `remove()`, `add_node()`,
-        #'   `connect()`, `run()`, `start()`, `code()`, `gobject()`)
+        #'   `add_template()`, `set()`, `note()`, `add_code()`, `set_code()`, `accept()`,
+        #'   `move()`, `remove()`, `add_node()`, `connect()`, `run()`, `start()`, `code()`,
+        #'   `gobject()`)
         workflow = function(open = TRUE, id = NULL) {
             if (is.null(private$lens_workflows)) private$start_workflow("LensViewer$workflow")
             ch <- private$lens_workflows$get(id)

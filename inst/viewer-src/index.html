@@ -309,6 +309,13 @@
     }
     .wf-note-add { margin: 2px 0 6px; padding: 0; background: none; border: none; color: var(--fg-3); font: inherit; font-size: 11px; cursor: pointer; }
     .wf-note-add:hover { color: var(--fg-1); text-decoration: underline; }
+    /* A code step's code (workflow.ts stepDetail()): read only, set from R */
+    .wf-code {
+      margin: 0 0 6px; padding: 5px 7px; max-height: 240px; overflow: auto; background: var(--bg-2);
+      border: 1px solid var(--bg-3); border-radius: 3px; color: var(--fg-1);
+      font-family: monospace; font-size: 11px; white-space: pre; user-select: text;
+    }
+    .wf-code-new { border-style: dashed; border-color: var(--fg-4); }
     .wf-step .an-progress { padding: 0 8px 5px 24px; }
     .wf-run, .wf-remove { display: inline-flex; align-items: center; padding: 2px 4px; }
     .wf-run svg, .wf-remove svg { width: 10px; height: 10px; }

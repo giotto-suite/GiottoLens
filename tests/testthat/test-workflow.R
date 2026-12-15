@@ -1295,6 +1295,40 @@ test_that("a step's note shows on its line and is edited in place, R's updates w
     expect_length(br$errors(), 0L)
 })
 
+test_that("a code step's code shows read only on the page, marked until it is accepted", {
+    skip_on_cran()
+    old <- options(GiottoLens.accepted_code = tempfile(fileext = ".json"))
+    on.exit(options(old), add = TRUE)
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$workflow()
+    expect_true(pump_until(function() ch$ready(), 60))
+    ch$add_code("# nothing yet\ng <- g", label = "Mine")
+    br$js("document.querySelector('.wf-layouts [data-layout=compact]').click()")
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-line').length === 1", 30))
+    expect_identical(br$js("document.querySelector('.wf-line[data-step=code] .wf-line-label').textContent"), "Mine")
+    expect_true(br$js("!!document.querySelector('.wf-line[data-step=code] .wf-kind[data-lucide=code], .wf-line[data-step=code] svg.lucide-code')"))
+    br$js("document.querySelector('.wf-line[data-step=code] .wf-line-hd').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-line[data-step=code] .wf-code')", 30))
+    expect_identical(br$js("document.querySelector('.wf-code').textContent"), "# nothing yet\ng <- g")
+    expect_false(br$js("document.querySelector('.wf-code').classList.contains('wf-code-new')"))
+    # Nothing on the page edits code
+    expect_false(br$js("!!document.querySelector('.wf-line[data-step=code] textarea:not(.wf-note-edit), .wf-line[data-step=code] input')"))
+
+    # The same code no longer accepted (another user's list): marked, and the step blocked
+    options(GiottoLens.accepted_code = tempfile(fileext = ".json"))
+    ch$note("code", "touch")
+    expect_true(browser_wait(br, "document.querySelector('.wf-code')?.classList.contains('wf-code-new')", 30))
+    expect_match(br$js("document.querySelector('.wf-line[data-step=code] .wf-sub')?.textContent ?? ''"),
+        "not accepted yet")
+    expect_length(br$errors(), 0L)
+})
+
 test_that("the workflow editor is a module: pans and zooms, the library in the tray, steps dropped beside the spine", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
@@ -2048,4 +2082,92 @@ test_that("a step's note is kept with it, its code, copies and saves, never in i
     old$version <- 3L
     expect_identical(lens_workflow_local()$ch$restore(old, function(f) NULL),
         "the workflow (saved by another version)")
+})
+
+test_that("a code step runs code set from R, says what it changed and offers what it made below", {
+    accepted <- tempfile(fileext = ".json")
+    old <- options(GiottoLens.accepted_code = accepted)
+    on.exit(options(old), add = TRUE)
+    r <- lens_workflow_local()
+    ch <- r$ch
+    expect_false("code" %in% ch$library()$id)
+    expect_error(ch$add("code"), "add code with add_code()")
+    expect_error(ch$add_code("g <- f("), "does not parse")
+    expect_error(ch$add_code("library(Giotto)"), "calls library\\(\\)")
+    expect_error(ch$add_code("g", label = ""), "`label` must be one string")
+    expect_error(ch$add_code("g", results = list(1)), "`results` must name")
+    expect_error(ch$add_code("g", writes = list("x")), "list\\(kind, name\\)")
+    ch$add("filter")
+    code <- '
+# every other cell
+m <- GiottoClass::pDataDT(g)
+g <- GiottoClass::addCellMetadata(g, new_metadata = data.frame(cell_ID = m$cell_ID,
+    half = ifelse(seq_len(nrow(m)) %% 2L == 0L, "a", "b")),
+    by_column = TRUE, column_cell_ID = "cell_ID")
+counts <- as.data.frame(table(half = GiottoClass::pDataDT(g)$half))
+'
+    id <- ch$add_code(code, label = "Halves", results = list(counts = list(group = "half")),
+        note = "a split to compare")
+    expect_identical(id, "code")
+    expect_true(file.exists(accepted))
+    expect_error(ch$set(id, code = "g"), "has no parameter 'code'")
+    expect_error(ch$set_code("filter", code = "g"), "not a code step")
+    suppressMessages(ch$run())
+    st <- ch$steps()
+    expect_identical(st$label[st$id == id], "Halves")
+    expect_identical(st$status[st$id == id], "done")
+    expect_identical(st$message[st$id == id], "cell columns: half")
+    expect_identical(as.character(ch$result(id)$counts$half), c("a", "b"))
+    expect_identical(names(ch$result(id)$meta), c("cell_ID", "half"))
+    it <- ch$items()
+    expect_identical(it$by[it$kind == "cell_group" & it$name == "half"], id)
+    # Exported as written, under its label and note
+    expect_match(ch$code(), "# Halves\n#   a split to compare\n# every other cell\nm <- GiottoClass::pDataDT(g)",
+        fixed = TRUE)
+    # Comments and spacing do not change its key; code does
+    key <- r$priv$plan()[[id]]$key
+    ch$set_code(id, code = sub("# every other cell", "# alternate cells", code))
+    expect_identical(r$priv$plan()[[id]]$key, key)
+    ch$set_code(id, code = sub("2L == 0L", "2L == 1L", code))
+    expect_false(identical(r$priv$plan()[[id]]$key, key))
+    # Copies carry the code
+    ch$copy(id)
+    grp <- ch$paste()
+    expect_identical(Filter(function(i) identical(i$group, grp), r$priv$loose)[[1L]]$code,
+        r$priv$spine[[id]]$code)
+})
+
+test_that("code read back from a project runs only once accepted in R", {
+    mine <- tempfile(fileext = ".json")
+    old <- options(GiottoLens.accepted_code = mine)
+    on.exit(options(old), add = TRUE)
+    r <- lens_workflow_local()
+    r$ch$add_code("g <- g", label = "Nothing")
+    snap <- jsonlite::fromJSON(.bundle_json(r$ch$snapshot()), simplifyVector = FALSE)
+    expect_identical(snap$spine[[1L]]$code, "g <- g")
+    # My own code reads back with no question
+    r2 <- lens_workflow_local()
+    r2$ch$restore(snap, function(f) NULL)
+    expect_identical(r2$ch$steps()$status, "stale")
+
+    # Another user's (or edited) code waits; nothing in the project accepts it
+    other <- snap
+    other$spine[[1L]]$code <- "g <- g  ;  x <- 1"
+    other$spine[[1L]]$accepted <- TRUE
+    r3 <- lens_workflow_local()
+    r3$ch$restore(other, function(f) NULL)
+    st <- r3$ch$steps()
+    expect_identical(st$status, "blocked")
+    expect_match(st$message, 'not accepted yet: wf$accept("code")', fixed = TRUE)
+    expect_false(r3$ch$state()$steps[[1L]]$accepted)
+    expect_output(expect_identical(r3$ch$accept(), "code"), "# Nothing (code)\ng <- g  ;  x <- 1",
+        fixed = TRUE)
+    expect_identical(r3$ch$steps()$status, "stale")
+    expect_true(.code_hash("g <- g  ;  x <- 1") %in% unlist(jsonlite::read_json(mine)))
+    expect_error(r3$ch$accept("nope"), "no code step 'nope'")
+
+    # Code that would not be taken from R is left out
+    bad <- snap
+    bad$spine[[1L]]$code <- "library(evil)"
+    expect_true("code step code" %in% lens_workflow_local()$ch$restore(bad, function(f) NULL))
 })

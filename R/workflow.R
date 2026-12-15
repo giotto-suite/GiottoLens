@@ -95,7 +95,7 @@
 # Reports and chunks run in the jobs' daemon (adr/0025) as plain code: they
 # call packages with `::` only.
 
-.step_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze", "save")
+.step_kinds <- c("filter", "process", "reduce", "network", "cluster", "analyze", "save", "code")
 
 # A step's note: why the step is there or why its values. Kept with the step
 # and shown with its code, never part of its key. Text with control characters
@@ -111,8 +111,10 @@
             call. = FALSE)
     if (nzchar(x)) x
 }
-# What a step instance keeps besides its id, step and values
-.inst_extra <- function(i) i[intersect(c("note", "note_at"), names(i))]
+# What a step instance keeps besides its id, step and values: its note, and a
+# code step's code, label, writes and results (R/workflow-code.R)
+.inst_extra <- function(i)
+    i[intersect(c("note", "note_at", "code", "label", "writes", "results"), names(i))]
 
 .step <- function(id, label, chunk, kind, fun = "", brief = "",
                   params = list(), methods = NULL, writes = NULL, reads = NULL,
@@ -1149,6 +1151,8 @@
             private$cap_mb <- cap_mb
             private$lib <- .step_library()
             for (cd in steps) private$lib[[cd$id]] <- cd
+            # Not offered in the library: code steps come from add_code() only
+            private$lib$code <- .code_step()
             private$lib <- lapply(private$lib, .step_help)
             private$ops <- .operation_library()
         },
@@ -1157,15 +1161,16 @@
         # and the methods offered on the object shown
         library = function() {
             private$init()
+            lib <- private$offered_steps()
             data.frame(
-            id = names(private$lib),
-            label = vapply(private$lib, `[[`, "", "label"),
-            kind = vapply(private$lib, `[[`, "", "kind"),
-            methods = vapply(private$lib, function(cd) if (is.null(cd$methods)) ""
+            id = names(lib),
+            label = vapply(lib, `[[`, "", "label"),
+            kind = vapply(lib, `[[`, "", "kind"),
+            methods = vapply(lib, function(cd) if (is.null(cd$methods)) ""
                 else paste(private$offered(cd$methods), collapse = ", "), ""),
-            object = vapply(private$lib, `[[`, NA, "object"),
-            declared = vapply(private$lib, function(cd) is.function(cd$reads), NA),
-            brief = vapply(private$lib, `[[`, "", "brief"),
+            object = vapply(lib, `[[`, NA, "object"),
+            declared = vapply(lib, function(cd) is.function(cd$reads), NA),
+            brief = vapply(lib, `[[`, "", "brief"),
             row.names = NULL)
         },
 
@@ -1182,9 +1187,10 @@
         add = function(step, at = NULL, params = list(), group = NULL, views = TRUE, note = NULL) {
             private$writable()
             private$init()
-            if (!step %in% names(private$lib))
+            if (!step %in% names(private$offered_steps()))
                 stop("[LensWorkflow] no step '", step, "'; steps: ",
-                    paste(names(private$lib), collapse = ", "), call. = FALSE)
+                    paste(names(private$offered_steps()), collapse = ", "),
+                    if (identical(step, "code")) "; add code with add_code()", call. = FALSE)
             note <- .note_text(note, "LensWorkflow$add")
             id <- private$new_id(step)
             inst <- list(id = id, step = step, values = private$defaults(private$lib[[step]]))
@@ -1308,7 +1314,7 @@
             ls <- unname(private$loose)
             data.frame(group = vapply(ls, `[[`, "", "group"), id = vapply(ls, `[[`, "", "id"),
                 step = vapply(ls, `[[`, "", "step"),
-                label = vapply(ls, function(e) private$lib[[e$step]]$label, ""))
+                label = vapply(ls, function(e) private$step_of(e)$label, ""))
         },
 
         # Copy steps `ids` and value nodes `nodes`, as they are now, for
@@ -1454,6 +1460,75 @@
             private[[h]][[id]]$note_at <- if (!is.null(text)) as.numeric(Sys.time())
             private$notify()
             invisible(self)
+        },
+
+        # Add a code step: `code` (text) run over `g` where a library step's
+        # chunk would be, at position `at` (default: the end), named `label`.
+        # `writes` lists the items it makes (list(kind, name), `type` for an
+        # nn_network) for the menus below before it runs; `results` names the
+        # data frames it makes to show, with their columns' roles
+        # (list(<name> = list(feat = "gene", group = "cluster"))). Code set
+        # here is added to the R user's accepted list. Returns its id
+        add_code = function(code, label = "Code", at = NULL, note = NULL, writes = NULL,
+                            results = NULL) {
+            site <- "LensWorkflow$add_code"
+            private$writable()
+            private$init()
+            inst <- list(id = private$new_id("code"), step = "code", values = list(),
+                code = .code_text(code, site), label = .code_label(label, site))
+            writes <- .code_writes(writes, site)
+            results <- .code_results(results, site)
+            note <- .note_text(note, site)
+            if (length(writes)) inst$writes <- writes
+            if (length(results)) inst$results <- results
+            if (!is.null(note)) inst <- c(inst, list(note = note, note_at = as.numeric(Sys.time())))
+            .accept_code(inst$code)
+            n <- length(private$spine)
+            at <- min(max(as.integer(at %||% (n + 1L)), 1L), n + 1L)
+            new <- append(private$spine, list(inst), after = at - 1L)
+            names(new)[[at]] <- inst$id
+            private$spine <- new
+            for (o in .step_results(private$step_of(inst), list()))
+                private$new_view(inst$id, o$id, "table", list())
+            private$notify()
+            invisible(inst$id)
+        },
+
+        # Change code step `id`: its `code`, `label`, `writes` or `results`
+        # (see add_code()); those not given stay
+        set_code = function(id, code = NULL, label = NULL, writes = NULL, results = NULL) {
+            site <- "LensWorkflow$set_code"
+            private$writable()
+            h <- private$home(id)
+            if (!identical(private[[h]][[id]]$step, "code"))
+                stop("[", site, "] '", id, "' is not a code step", call. = FALSE)
+            if (!is.null(code)) {
+                code <- .code_text(code, site)
+                .accept_code(code)
+                private[[h]][[id]]$code <- code
+            }
+            if (!is.null(label)) private[[h]][[id]]$label <- .code_label(label, site)
+            if (!is.null(writes)) private[[h]][[id]]$writes <- .code_writes(writes, site)
+            if (!is.null(results)) private[[h]][[id]]$results <- .code_results(results, site)
+            private$notify()
+            invisible(self)
+        },
+
+        # Accept the code of code step `id` (NULL: each not accepted yet), read
+        # back from the project, after printing it: it runs from then on, in
+        # this session and later ones. Code is accepted only here, in R.
+        accept = function(id = NULL) {
+            all <- c(private$spine, private$loose)
+            code <- Filter(function(i) identical(i$step, "code"), all)
+            ids <- id %||% names(Filter(function(i) !.code_accepted(i$code), code))
+            for (k in ids) {
+                i <- code[[k]]
+                if (is.null(i)) stop("[LensWorkflow$accept] no code step '", k, "'", call. = FALSE)
+                cat("# ", i$label, " (", k, ")\n", i$code, "\n\n", sep = "")
+                .accept_code(i$code)
+            }
+            private$notify()
+            invisible(ids)
         },
 
         # Set parameter values of step `id`, by parameter id
@@ -1715,7 +1790,7 @@
                 return(invisible(vid))
             }
             result <- private$view_result(id, result)
-            step <- private$lib[[private$get(id)$step]]
+            step <- private$step_of(private$get(id))
             outs <- .step_results(step, private$get(id)$values)
             pre <- outs[[match(result, vapply(outs, `[[`, "", "id"))]]$preset
             if (is.null(view)) {
@@ -1891,7 +1966,7 @@
             st <- lapply(names(pl), private$status_of, pl = pl)
             data.frame(id = names(pl),
                 step = vapply(pl, `[[`, "", "step"),
-                label = vapply(pl, function(e) private$lib[[e$step]]$label, ""),
+                label = vapply(names(pl), private$step_label, "", USE.NAMES = FALSE),
                 kind = vapply(pl, function(e) private$lib[[e$step]]$kind, ""),
                 object = vapply(pl, `[[`, NA, "object"),
                 declared = vapply(pl, `[[`, NA, "declared"),
@@ -1952,7 +2027,7 @@
                 private$init()
                 e <- private$next_entry(through)
                 if (is.null(e)) break
-                label <- paste("step:", private$lib[[e$step]]$label)
+                label <- paste("step:", private$step_label(e$id))
                 out <- tryCatch(list(result = private$runner$call(.cw_card,
                     private$job_args(e), label = label)), error = function(err) list(error = err))
                 private$apply(e, out)
@@ -1993,7 +2068,7 @@
         # result tables; the library and templates; per gap between steps (and
         # below the last) the items the object has there
         state = function() {
-            lib <- function(disk) unname(lapply(private$lib, function(cd) list(id = cd$id,
+            lib <- function(disk) unname(lapply(private$offered_steps(), function(cd) list(id = cd$id,
                 label = cd$label, kind = cd$kind, fun = cd$fun, brief = cd$brief,
                 object = cd$object, declared = is.function(cd$reads),
                 changes_cells = cd$changes_cells, requires = .step_requires(cd, disk, private$info),
@@ -2030,8 +2105,8 @@
                 list(kind = it$kind, name = it$name, by = it$by %||% "")))
             op_offered <- lapply(private$ops, function(sb) private$offered(sb$methods))
             step_out <- function(id, e, st) {
-                step <- private$lib[[e$step]]
                 inst <- private$get(id)
+                step <- private$step_of(inst)
                 r <- private$results[[id]]
                 res <- if (!is.null(e$key) && identical(r$key, e$key)) r$res
                 roles <- function(o) lapply(o$roles, as.list)
@@ -2047,6 +2122,7 @@
                 list(id = id, step = e$step, label = step$label, fun = step$fun,
                     kind = step$kind, object = step$object, declared = e$declared,
                     note = inst$note, note_at = inst$note_at,
+                    code = inst$code, accepted = if (!is.null(inst$code)) .code_accepted(inst$code),
                     method = if (!is.null(step$methods)) {
                         m <- step$methods$list[[inst$values$method]]
                         m$label %||% m$id
@@ -2088,7 +2164,7 @@
             loose <- lapply(private$groups(), function(g) {
                 ids <- names(Filter(function(x) identical(x$group, g), private$loose))
                 list(group = g, steps = unname(lapply(ids, function(id) {
-                    step <- private$lib[[private$loose[[id]]$step]]
+                    step <- private$step_of(private$loose[[id]])
                     step_out(id, list(step = step$id, declared = is.function(step$reads),
                         avail = private$avail_end, from = character(), needs = list(),
                         results = .step_results(step, private$loose[[id]]$values)),
@@ -2183,6 +2259,24 @@
                     if (is.null(key)) lose(paste0(s$id, "$", par$id)) else vals[par$id] <- list(key)
                 }
                 out <- list(id = s$id, step = s$step, values = vals)
+                # A code step's code as add_code() checks it; whether it runs is
+                # the accepted list's call, never the project's
+                if (identical(s$step, "code")) {
+                    site <- "LensWorkflow$restore"
+                    ok <- tryCatch({
+                        out$code <- .code_text(s$code, site)
+                        out$label <- .code_label(s$label %||% "Code", site)
+                        w <- .code_writes(s$writes, site)
+                        r <- .code_results(s$results, site)
+                        if (length(w)) out$writes <- w
+                        if (length(r)) out$results <- r
+                        TRUE
+                    }, error = function(e) FALSE)
+                    if (!ok) {
+                        lose(paste("code step", s$id))
+                        return(NULL)
+                    }
+                }
                 if (!is.null(s$note)) {
                     if (!is.character(s$note) || length(s$note) != 1L || is.na(s$note)) {
                         lose(paste0(s$id, "'s note"))
@@ -2362,7 +2456,7 @@
                 paste(n, "<-", .value_text(set[[n]])), ""))
             for (id in names(pl)) {
                 e <- pl[[id]]
-                lab <- private$lib[[e$step]]$label
+                lab <- private$step_label(id)
                 over <- vapply(Filter(function(w) identical(w$step, id) && w$override,
                     private$wire_list), function(w) sprintf("# %s: its own value, over %s",
                         w$param, w$node), "")
@@ -2371,7 +2465,8 @@
                 why <- if (!is.null(nt)) paste0("#   ", strsplit(nt, "\n", fixed = TRUE)[[1L]])
                 out <- c(out, "", if (!is.null(e$blocked))
                     c(paste0("# ", lab, ": blocked (", paste(e$blocked, collapse = "; "), ")"), why)
-                    else c(paste0("# ", lab), why, over, .chunk_text(e$show %||% e$code)))
+                    else c(paste0("# ", lab), why, over, if (identical(e$step, "code"))
+                        private$get(id)$code else .chunk_text(e$show %||% e$code)))
             }
             paste(out, collapse = "\n")
         },
@@ -2427,7 +2522,7 @@
         # Result `result` of step `id` (default: its first with a group
         # column), checked to have one
         group_result = function(id, result = NULL) {
-            outs <- .step_results(private$lib[[private$get(id)$step]], private$get(id)$values)
+            outs <- .step_results(private$step_of(private$get(id)), private$get(id)$values)
             grouped <- Filter(function(o) length(o$roles$group) > 0L, outs)
             ids <- vapply(grouped, `[[`, "", "id")
             if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no result with groups",
@@ -2518,7 +2613,7 @@
             inst <- tryCatch(private$get(from$step), error = function(e) NULL)
             if (is.null(inst)) return(list())
             o <- Find(function(o) identical(o$id, from$result),
-                .step_results(private$lib[[inst$step]], inst$values))
+                .step_results(private$step_of(inst), inst$values))
             gcol <- o$roles$group[1L]
             fcol <- o$roles$feat[1L]
             if (is.null(gcol) || !gcol %in% names(t)) return(list())
@@ -2602,7 +2697,7 @@
         },
         # Result `result` of step `id` (default: its first), checked
         view_result = function(id, result) {
-            step <- private$lib[[private$get(id)$step]]
+            step <- private$step_of(private$get(id))
             ids <- vapply(.step_results(step, private$get(id)$values), `[[`, "", "id")
             if (!length(ids)) stop("[LensWorkflow] step '", id, "' gives no results", call. = FALSE)
             result <- result %||% ids[[1L]]
@@ -2742,6 +2837,28 @@
         },
 
         # Which list holds step `id`: "spine" or "loose" (detached)
+        # The library's steps that can be added by id: all but `code`
+        offered_steps = function() private$lib[names(private$lib) != "code"],
+
+        # The step definition instance `inst` runs: the library's, or for a
+        # code step that with the instance's code, label, writes (those it
+        # lists, and those its last run made) and results (R/workflow-code.R)
+        step_of = function(inst) {
+            step <- private$lib[[inst$step]]
+            if (!identical(inst$step, "code")) return(step)
+            step$label <- inst$label %||% step$label
+            step$chunk <- .code_chunk(inst$code)
+            w <- c(inst$writes %||% list(), .code_made(private$results[[inst$id]]$res$made))
+            w <- w[!duplicated(vapply(w, function(it) paste(it$kind, it$name), ""))]
+            step$writes <- function(p) w
+            step$results <- lapply(names(inst$results), function(r) {
+                ro <- inst$results[[r]]
+                .result(r, r, cell = ro$cell, feat = ro$feat, group = ro$group)
+            })
+            step
+        },
+        step_label = function(id) private$step_of(private$get(id))$label,
+
         home = function(id) {
             if (!is.character(id) || length(id) != 1L) stop("[LensWorkflow] a step id is one string",
                 call. = FALSE)
@@ -2796,7 +2913,7 @@
             makes <- function(step) unlist(.step_makes(step, private$info$disk))
             out <- list()
             for (inst in private$spine) {
-                step <- private$lib[[inst$step]]
+                step <- private$step_of(inst)
                 declared <- is.function(step$reads) && !length(private$undeclared[[inst$id]])
                 e <- list(step = inst$step, object = step$object, declared = declared,
                     parent = parent, avail = avail)
@@ -2938,6 +3055,14 @@
                         why <- c(why, sprintf("needs %s '%s' above it", .kind_label(r$kind), r$name))
                     } else reads[[length(reads) + 1L]] <- it
                 }
+                # A code step: the tables its report gives; code read back from
+                # the project runs once accepted in R (R/workflow-code.R)
+                if (identical(inst$step, "code")) {
+                    p$results <- names(inst$results)
+                    if (!.code_accepted(inst$code)) why <- c(why, sprintf(paste(
+                        "its code came from the project and is not accepted yet:",
+                        "wf$accept(\"%s\") in R shows it and accepts it"), inst$id))
+                }
                 why <- c(above, why)
                 e$results <- .step_results(step, p)
                 e$needs <- needs
@@ -3026,7 +3151,7 @@
                 for (k in seq_along(out)[-seq_len(i)]) if (if (!is.null(out[[k]]$writes))
                     any(vapply(out[[k]]$writes, function(w) identical(w$kind, n$kind) &&
                         (is.null(n$name) || identical(w$name, n$name)), NA))
-                    else n$kind %in% makes(private$lib[[out[[k]]$step]])) {
+                    else n$kind %in% makes(private$step_of(private$get(ids[[k]])))) {
                     out[[i]]$needs[[j]]$below <- ids[[k]]
                     break
                 }
@@ -3131,7 +3256,7 @@
         },
 
         job_args = function(e) {
-            step <- private$lib[[e$step]]
+            step <- private$step_of(private$get(e$id))
             report <- step$report
             if (is.function(report)) environment(report) <- globalenv()
             private$recent <- utils::tail(unique(c(private$recent, e$keep)), 80L)
@@ -3230,7 +3355,7 @@
                 return(invisible())
             }
             private$want$tries <- private$want$tries + 1L
-            label <- paste("step:", private$lib[[e$step]]$label)
+            label <- paste("step:", private$step_label(e$id))
             private$running <- list(id = e$id, key = e$key, t0 = Sys.time())
             private$notify()
             private$running$job <- private$runner$start(.cw_card, private$job_args(e), label,

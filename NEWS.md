@@ -59,6 +59,13 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* Code steps: `add_code()` adds R code to a workflow as a step of its own, for what no
+  library step does, so the workflow stays a record of everything done to the object. Its
+  summary says what the code changed, and what it made is offered to the steps below; it is
+  exported as written. The page shows its code and never edits it. Code read back from a
+  project runs only once accepted in R with `accept()`; code you set from R is accepted for
+  you, in this session and later ones.
+
 * A workflow step can carry a note saying why it is there or why its values: set from R
   (`note()`, or `add(note =)`) or typed under the step, shown on its line and in the exported
   code. Notes never make a step rerun.

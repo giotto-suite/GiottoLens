@@ -515,14 +515,15 @@ looked and who changed it.
   changes reruns it, and the steps below that read its object. That is the honest cost of code
   that says nothing about what it reads; declared `reads` for code steps can come later.
 - **Writes.** `writes` (items, as `.item()` takes them) lists what it adds, so menus below
-  offer them before it runs. Without it, what `.cw_take()` finds when it runs (metadata
-  columns, and `undeclared` items) is offered to the steps below from then on, kept with its
-  result.
-- **Results and summary.** Data frames the code assigns besides `g` are its results, an output
-  each, named by variable; `results` gives their roles (`list(markers = list(feat = "gene",
-  group = "cluster"))`), else none (a table view). Its one-line summary is what it changed, from
-  `.cw_take()` ("added cell columns: a, b; items: pca/pca_2; 1,204 cells removed"), so a code
-  step reads as well at a glance as a library step.
+  offer them before it runs. Besides, what its report finds it made (items, categorical
+  cell columns, feature columns; `.code_report()`, `made`) is offered to the steps below from
+  then on, kept with its result. (`.cw_take()` runs only for steps that declare their reads.)
+- **Results and summary.** `results` names the data frames the code assigns that are its
+  results, an output each, with their roles (`list(markers = list(feat = "gene", group =
+  "cluster"))`; a character vector for none). Declared before it runs, as a library step's
+  are; other data frames stay in the worker. Its one-line summary is what it changed, from its
+  report ("600 of 640 cells; cell columns: a, b; made: pca pca_2"), so a code step reads as
+  well at a glance as a library step. The cell columns it added or changed show in the viewer.
 - **Export.** `$code()` gives its code verbatim under its label, so the exported script reruns.
 
 ### Trust: code read back from the project
@@ -564,13 +565,15 @@ than dropping its code steps, which would leave a record with gaps.
 
 1. Notes: engine field, snapshot version 2, `note()`, `$code()`, page line and editing.
 2. Code steps: kind, code carried by the instance, `add_code()` / `set_code()`, key, summary
-   from `.cw_take()`, results from data frames, export.
+   from its report, declared results, export.
 3. Trust: the accepted list, blocked on restore, `accept()`.
 4. Page: code shown read-only, the kind's glyph.
 5. Tests; AGENTS.md (no code from the page; code steps' trust), SECURITY.md (code read from a
    project runs only once accepted), NEWS; an ADR for code steps and their trust.
 
-Status (2026-12-15): 1 built (`note()`, `add(note =)`, `workflow_note`, protocol 20).
+Status (2026-12-15): 1 built (`note()`, `add(note =)`, `workflow_note`, protocol 20); 2-4
+built (R/workflow-code.R: `add_code()`, `set_code()`, `accept()`, `step_of()`; the page shows
+the code read only).
 
 ### Decided (2026-12-15)
 

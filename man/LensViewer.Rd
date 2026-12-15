@@ -1805,8 +1805,9 @@ shown as columns of the viewer.
   }
   \subsection{Returns}{
     The workflow (an internal R6 object: \code{add()},
-\code{add_template()}, \code{set()}, \code{note()}, \code{move()}, \code{remove()}, \code{add_node()},
-\code{connect()}, \code{run()}, \code{start()}, \code{code()}, \code{gobject()})
+\code{add_template()}, \code{set()}, \code{note()}, \code{add_code()}, \code{set_code()}, \code{accept()},
+\code{move()}, \code{remove()}, \code{add_node()}, \code{connect()}, \code{run()}, \code{start()}, \code{code()},
+\code{gobject()})
   }
 }
 
