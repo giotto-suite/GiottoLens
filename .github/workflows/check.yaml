@@ -97,7 +97,7 @@ jobs:
         with:
           extra-packages: |
             any::rcmdcheck
-            github::giotto-suite/GiottoClass@gsource
+            github::giotto-suite/GiottoClass@dev
             github::giotto-suite/GiottoDisk@dev
       - uses: r-lib/actions/check-r-package@v2
         with:
