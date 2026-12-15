@@ -94,3 +94,4 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0041](0041-dots-thinned-to-a-density-tooltip-found-when-the-pointer-rests.md) | Dots are thinned to a density, and their tooltip is found when the pointer rests | Proposed | 2026-12-11 |
 | [0042](0042-polygon-render-distance-optional-off-by-default.md) | The polygon render distance is optional, off by default | Proposed | 2026-12-11 |
 | [0043](0043-workflows-connect-through-saves-in-workflow-projects.md) | Workflows connect only through saves, and live in workflow projects per lineage | Proposed | 2026-12-14 |
+| [0044](0044-each-snapshot-has-its-own-session-kept-across-switches.md) | Each snapshot has its own session, kept when the viewer switches away | Proposed | 2026-12-15 |

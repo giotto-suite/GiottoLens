@@ -114,23 +114,27 @@ test_that("a snapshot without a manifest is shown as it is, without a new save",
     expect_identical(nrow(GiottoDisk::snapshotInfo(src)), 1L)
 })
 
-test_that("Lens work is not dropped by opening without discard", {
+test_that("Lens work is set aside by opening another object, and dropped only with discard", {
     bx <- lens_bins_fixture()
+    proj <- bx$g@source@path
+    left <- .lens_saves(bx$g@source, sessions = TRUE)
+    unlink(left$dir[left$kind == "session"], recursive = TRUE)
     v <- launch_lens(bx$g, spat_unit = "bin", feat_type = NULL, open = FALSE)
     on.exit(v$close(), add = TRUE)
     v$annotations <- list(x = "{}")
-    proj <- bx$g@source@path
-    expect_error(v$open_project(proj), "1 annotation; save it with save\\(name\\), or pass `discard = TRUE`")
-    expect_error(v$checkout("fixture"), "1 annotation")
-    res <- lens_ask(v, op = "open", path = proj, name = "fixture")
-    expect_identical(res$code, "work")
-    expect_match(res$error, "1 annotation")
+    # The start page: the work is set aside, and comes back with its snapshot
+    expect_no_error(v$open_project(proj))
+    expect_false(lens_priv(v)$loaded)
+    v$checkout("fixture", spat_unit = "bin", feat_type = NULL)
+    expect_identical(v$annotations, list(x = "{}"))
+    # From the page too; with discard it goes
+    res <- suppressMessages(lens_ask(v, op = "open", path = proj, name = "fixture"))
+    expect_null(res$error)
+    expect_identical(v$annotations, list(x = "{}"))
     expect_message(res <- lens_ask(v, op = "open", path = proj, name = "fixture", discard = TRUE),
         "opened snapshot 'fixture'")
     expect_null(res$error)
     expect_identical(v$annotations, list())
-    v$open_project(proj)
-    expect_false(lens_priv(v)$loaded)
 })
 
 test_that("the page asks R over the socket and gets answers back", {

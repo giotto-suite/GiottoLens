@@ -93,6 +93,8 @@
 # than four heartbeats ago. The file's time comes from the file system, the
 # margin covers clocks a little apart.
 .session_live <- function(b, dir) {
+    # Set aside when its viewer switched to another snapshot (adr/0044)
+    if (isTRUE(b$aside)) return(FALSE)
     if (identical(b$host, Sys.info()[["nodename"]]) && is.numeric(b$pid)) {
         if (b$pid == Sys.getpid())
             return(any(vapply(as.list(.lens_registry), function(v)
@@ -120,7 +122,7 @@
         if (is.null(b) || !identical(as.integer(b$format), .bundle_format)) return(NULL)
         base <- basename(d)
         save <- identical(b$kind, "save") && identical(base, paste0(b$name, ".", b$id))
-        work <- identical(b$kind, "session") && identical(base, .work_name(b$session))
+        work <- identical(b$kind, "session") && identical(base, .work_name(b$work %||% b$session))
         if (!save && !work) return(NULL)
         data.frame(name = if (save) b$name else base, kind = b$kind,
             created = as.numeric(b$created %||% NA), updated = as.numeric(b$updated %||% NA),

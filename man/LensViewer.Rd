@@ -151,9 +151,11 @@ page to show}
 \if{latex}{\out{\hypertarget{method-LensViewer-set_object}{}}}
 \subsection{\code{LensViewer$set_object()}}{
   Show another object in this viewer. The server and its
-URL stay; open tabs reload. Nothing of the current object is kept:
-its settings, rules, annotations, pushed panels and metadata are
-dropped. Returns before the tabs have reloaded.
+URL stay; open tabs reload. The current object's work (settings,
+rules, annotations, pushed panels, metadata) is kept in its project
+as its snapshot's session, and comes back when that snapshot is
+shown again (adr/0044); the new object starts with its own. Returns
+before the tabs have reloaded.
 
 The viewer shows a snapshot of the object, in the object's project:
 the snapshot it was loaded from or saved as, or another of the same
@@ -185,9 +187,10 @@ with \code{keep = TRUE}.
       \item{\code{x, gpolygons, feat_type, spat_unit, images, image_files, mark, project}}{As in \code{\link[=launch_lens]{launch_lens()}}}
       \item{\code{discard}}{Whether to drop the current object's work not saved
 (rules, annotations, saved selections, pushed panels, added images, an image
-registration, an analysis). With any and \code{discard = FALSE}
-(default), nothing changes and an error names them; save them
-first with \code{save()}.}
+registration, an analysis). With \code{discard = FALSE} (default) it is
+kept in the project, and comes back when its snapshot is shown
+again (adr/0044); work on an object outside a project cannot be
+kept, and stops the switch with an error naming it.}
     }
     \if{html}{\out{</div>}}
   }

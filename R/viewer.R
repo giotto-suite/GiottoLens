@@ -491,9 +491,11 @@ LensViewer <- R6::R6Class("LensViewer",
         },
 
         #' @description Show another object in this viewer. The server and its
-        #'   URL stay; open tabs reload. Nothing of the current object is kept:
-        #'   its settings, rules, annotations, pushed panels and metadata are
-        #'   dropped. Returns before the tabs have reloaded.
+        #'   URL stay; open tabs reload. The current object's work (settings,
+        #'   rules, annotations, pushed panels, metadata) is kept in its project
+        #'   as its snapshot's session, and comes back when that snapshot is
+        #'   shown again (adr/0044); the new object starts with its own. Returns
+        #'   before the tabs have reloaded.
         #'
         #'   The viewer shows a snapshot of the object, in the object's project:
         #'   the snapshot it was loaded from or saved as, or another of the same
@@ -508,13 +510,15 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   As in [launch_lens()]
         #' @param discard Whether to drop the current object's work not saved
         #'   (rules, annotations, saved selections, pushed panels, added images, an image
-        #'   registration, an analysis). With any and `discard = FALSE`
-        #'   (default), nothing changes and an error names them; save them
-        #'   first with `save()`.
+        #'   registration, an analysis). With `discard = FALSE` (default) it is
+        #'   kept in the project, and comes back when its snapshot is shown
+        #'   again (adr/0044); work on an object outside a project cannot be
+        #'   kept, and stops the switch with an error naming it.
         set_object = function(x, gpolygons = NULL, feat_type = "rna", spat_unit = "cell",
                               images = NULL, image_files = NULL, mark = NULL,
                               project = NULL, discard = FALSE) {
             private$check_work("LensViewer$set_object", discard)
+            on.exit(private$discard_next <- FALSE, add = TRUE)
             private$load(.resolve_object(x, gpolygons = gpolygons, feat_type = feat_type,
                 spat_unit = spat_unit, images = images, image_files = image_files,
                 mark = mark, project = project))
@@ -546,6 +550,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 stop("[LensViewer$checkout] no project open; call open_project() or ",
                     "set_object(g) first", call. = FALSE)
             private$check_work("LensViewer$checkout", discard)
+            on.exit(private$discard_next <- FALSE, add = TRUE)
             private$open_snapshot(private$project, name,
                 spat_unit = if (missing(spat_unit)) NA else spat_unit,
                 feat_type = if (missing(feat_type)) NA else feat_type,
@@ -562,6 +567,7 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @param spat_unit,feat_type,discard As in `checkout()`
         open_project = function(path, name = NULL, spat_unit, feat_type, discard = FALSE) {
             private$check_work("LensViewer$open_project", discard)
+            on.exit(private$discard_next <- FALSE, add = TRUE)
             src <- .project_source(path, "LensViewer$open_project")
             if (is.null(name)) private$load_empty(project = src)
             else private$open_snapshot(src, name,
@@ -639,7 +645,10 @@ LensViewer <- R6::R6Class("LensViewer",
                     .import_sample(spec$platform, dir)$name)
                 private$make_default_base(project)
             }
-            if (isTRUE(open) && isTRUE(wait)) private$check_work(site, discard)
+            if (isTRUE(open) && isTRUE(wait)) {
+                private$check_work(site, discard)
+                private$discard_next <- FALSE   # the switch is open_project()'s, which checks again
+            }
             snapshot <- snapshot %||% .import_snapshot_default(project)
             out <- NULL
             id <- private$start_import(spec, dir, list(...), project, snapshot, description,
@@ -1316,7 +1325,8 @@ LensViewer <- R6::R6Class("LensViewer",
             entry <- imgs$entries[[1L]]
             k <- names(imgs$files)[[1L]]
             private$routes$images[[k]] <- normalizePath(imgs$files[[k]], mustWork = TRUE)
-            if (self$connected()) {
+            # A tab still reloading opens it from images_added.json instead
+            if (any(vapply(as.list(private$conns), private$conn_current, NA))) {
                 r <- tryCatch(private$request("add_image", list(entry = entry), timeout = timeout),
                     error = function(e) e)
                 if (inherits(r, "error")) {
@@ -2131,7 +2141,12 @@ LensViewer <- R6::R6Class("LensViewer",
             # An analysis alone is not in the working bundle: nothing to keep
             unsaved <- if (!is.null(private$server) && !is.null(private$project) &&
                     private$loaded && private$work_changed()) private$lens_work()
-            if (!is.null(unsaved) && !discard) private$write_state(force = TRUE)
+            if (!is.null(unsaved) && !discard) {
+                private$write_state(force = TRUE)
+                # Kept with its snapshot, as a session set aside is (adr/0044)
+                private$set_aside(list(work = private$work, project = private$project,
+                    snapshot = private$snapshot))
+            }
             private$stop_jobs()
             private$close_analysis()
             if (!is.null(private$server)) {
@@ -2979,7 +2994,9 @@ LensViewer <- R6::R6Class("LensViewer",
         # table, serve its stores and images, start its state empty, and make
         # open tabs reload. A tab still on the previous object is ignored until
         # it has (adr/0017).
-        load = function(object) {
+        load = function(object, reopen = TRUE) {
+            # Written before the hand-over moves the project and snapshot shown
+            aside <- private$leaving()
             if (!is.null(object$x)) object <- private$handover(object)
             # Their results would land on the next object; the daemon keeps
             # the old object until a job asks for another
@@ -2997,7 +3014,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 catalog = !is.null(catalog))
             old <- setdiff(list.files(private$session, "^cells-[0-9]+\\.parquet$"), cells_file)
             unlink(file.path(private$session, old))
-            private$clear_object()
+            private$clear_object(aside)
             private$set_routes(.layer_mounts(object$layers$gpoints, object$layers$gpolygons),
                 imgs$files)
             private$cells_file  <- cells_file
@@ -3012,14 +3029,70 @@ LensViewer <- R6::R6Class("LensViewer",
             private$set_work()
             if (!is.null(private$project)) .add_recent(private$project@path)
             private$reload_tabs()
+            # After the reload: what it restores reaches the tabs on their `ready`
+            if (reopen) private$reopen_session()
+        },
+
+        # Each snapshot has its own session (adr/0044). The working bundle of
+        # the object leaving, written, with what keeps it when it holds work
+        # and the switch keeps it; NULL when it goes (no work, `discard`, or
+        # work outside a project)
+        leaving = function() {
+            discard <- isTRUE(private$discard_next)
+            private$discard_next <- FALSE
+            if (discard || !private$loaded || !private$can_set_aside() || is.null(private$lens_work()))
+                return(NULL)
+            private$write_state(force = TRUE)
+            list(work = private$work, project = private$project, snapshot = private$snapshot)
+        },
+        can_set_aside = function() !is.null(private$project) && !is.null(private$snapshot) &&
+            !is.null(private$work) &&
+            startsWith(private$work, normalizePath(.lens_dir(private$project), mustWork = FALSE)),
+        # Set working bundle `a$work` aside: marked as left, so no viewer holds
+        # it (.session_live()), and its snapshot kept, as a save keeps its own
+        set_aside = function(a) {
+            f <- file.path(a$work, "bundle.json")
+            b <- .read_bundle_json(f)
+            if (is.null(b)) return(invisible())
+            b$aside <- TRUE
+            .write_json_atomic(b, f)
+            info <- GiottoDisk::snapshotInfo(a$project)
+            snap <- info$name[info$tag == a$snapshot]
+            if (length(snap))
+                suppressMessages(GiottoDisk::snapshotMetadata(a$project, snap[[1L]], keep = TRUE))
+            private$add_log("set_aside", basename(a$work))
+        },
+        # The R user's latest session on the snapshot shown (same spatial unit
+        # and feature type) that no viewer holds, opened as a save is, then
+        # removed: its work goes on in this viewer's working bundle
+        reopen_session = function() {
+            if (!private$can_set_aside()) return(invisible())
+            all <- .lens_saves(private$project, sessions = TRUE)
+            mine <- all[all$kind == "session" & all$snapshot %in% private$snapshot &
+                all$user %in% Sys.info()[["user"]] & !all$live, , drop = FALSE]
+            for (i in seq_len(nrow(mine))) {
+                dir <- mine$dir[[i]]
+                b <- .read_bundle_json(file.path(dir, "bundle.json"))
+                st <- .read_bundle_json(file.path(dir, "state.json"))
+                if (is.null(b) || is.null(st) || !identical(b$spat_unit, private$spat_unit) ||
+                        !identical(b$feat_type, private$feat_type)) next
+                cfg <- .bundle_file(dir, "config.json")
+                config <- if (!is.null(cfg)) paste(readLines(cfg, warn = FALSE, encoding = "UTF-8"),
+                    collapse = "\n")
+                private$restore_state(dir, st, b, config, "LensViewer")
+                unlink(dir, recursive = TRUE)
+                private$add_log("reopen", mine$name[[i]])
+                break
+            }
         },
 
         # No object: the page says so and waits, or with `project` (a
         # gDirSource) lists its snapshots to open (adr/0019)
         load_empty = function(project = NULL) {
+            aside <- private$leaving()
             .export_empty(file.path(private$session, "manifest.json"),
                 load = private$load_seq + 1L, project = if (!is.null(project)) project@path)
-            private$clear_object()
+            private$clear_object(aside)
             private$set_routes(list(), list())
             private$image_names <- character()
             private$image_files <- character()
@@ -3076,7 +3149,7 @@ LensViewer <- R6::R6Class("LensViewer",
 
         # Show snapshot `name` of project `src`. NA spat_unit / feat_type: the
         # current ones if it has them, else .default_keys()'s.
-        open_snapshot = function(src, name, spat_unit = NA, feat_type = NA, site) {
+        open_snapshot = function(src, name, spat_unit = NA, feat_type = NA, site, reopen = TRUE) {
             if (!is.character(name) || length(name) != 1L || is.na(name))
                 stop("[", site, "] `name` must be a snapshot name", call. = FALSE)
             info <- GiottoDisk::snapshotInfo(src)
@@ -3091,7 +3164,7 @@ LensViewer <- R6::R6Class("LensViewer",
             object <- .resolve_object(x, spat_unit = keys$spat_unit,
                 feat_type = keys$feat_type)
             object$snapshot <- tag
-            private$load(object)
+            private$load(object, reopen = reopen)
             nxt <- private$analyze_next
             private$analyze_next <- NULL
             if (!is.null(nxt) && identical(nxt$path, src@path) && identical(nxt$name, name))
@@ -3099,12 +3172,14 @@ LensViewer <- R6::R6Class("LensViewer",
                     message("[LensViewer] Preprocessing did not start: ", conditionMessage(e))))
         },
 
-        # Stops when the object shown has Lens work and `discard` is FALSE:
-        # what set_object(), checkout() and open_project() will not drop
+        # A switch sets the work aside in the project (adr/0044); with
+        # `discard`, the next switch drops it. Only work outside a project,
+        # which a switch would lose, stops it.
         check_work = function(site, discard) {
             if (!isTRUE(discard) && !isFALSE(discard))
                 stop("[", site, "] `discard` must be TRUE or FALSE", call. = FALSE)
-            work <- if (private$loaded && !discard) private$unsaved_work()
+            private$discard_next <- discard
+            work <- if (private$loaded && !discard && !private$can_set_aside()) private$unsaved_work()
             if (!is.null(work))
                 stop("[", site, "] the current object has work not saved: ", work,
                     "; save it with save(name), or pass `discard = TRUE` to drop it",
@@ -3221,6 +3296,10 @@ LensViewer <- R6::R6Class("LensViewer",
                     if (shown)
                         return(list(error = paste0("'", name, "' is shown: open another object first")))
                     GiottoDisk::snapshotDelete(src, name)
+                    # Its sessions go with it; saves stay (adr/0044)
+                    s <- .lens_saves(src, sessions = TRUE)
+                    unlink(s$dir[s$kind == "session" & s$snapshot %in% tag[[1L]] & !s$live],
+                        recursive = TRUE)
                     private$add_log("delete_snapshot", name)
                     list(data = list())
                 },
@@ -3268,10 +3347,14 @@ LensViewer <- R6::R6Class("LensViewer",
                     list(data = list(save = tag))
                 },
                 open = {
-                    work <- if (private$loaded && !isTRUE(dat$discard)) private$unsaved_work()
+                    # As check_work(): only work a switch cannot set aside stops it
+                    work <- if (private$loaded && !isTRUE(dat$discard) && !private$can_set_aside())
+                        private$unsaved_work()
                     if (!is.null(work))
                         return(list(error = paste0("the current object has work not saved: ", work),
                             code = "work"))
+                    private$discard_next <- isTRUE(dat$discard)
+                    on.exit(private$discard_next <- FALSE, add = TRUE)
                     src  <- .project_source(str1(dat$path), "LensViewer")
                     name <- str1(dat$name)
                     private$open_snapshot(src, name, spat_unit = str1(dat$spat_unit) %||% NA,
@@ -3383,7 +3466,9 @@ LensViewer <- R6::R6Class("LensViewer",
 
         # ── The working bundle and saves (R/bundle.R, adr/0026) ──
         work         = NULL,     # the working bundle's directory, normalized
+        work_id      = NULL,     # its own id: one working bundle per object shown (adr/0044)
         work_created = NULL,
+        discard_next = FALSE,    # check_work(discard = TRUE): the next switch drops the work
         object_uid   = NULL,     # objUID() of the snapshot shown
         cells_fp     = NULL,     # .cells_fingerprint() of the cells shown
         saved_sig    = NULL,     # work_sig() as last saved or opened
@@ -3397,8 +3482,9 @@ LensViewer <- R6::R6Class("LensViewer",
         # The working bundle: lens/session-<session id>/ in the project of the
         # object shown, else a folder in the temp dir. Served as work/.
         set_work = function() {
+            private$work_id <- tolower(.rand_id(8L))
             dir <- if (!is.null(private$project) && private$loaded)
-                file.path(.lens_dir(private$project), .work_name(private$session_id))
+                file.path(.lens_dir(private$project), .work_name(private$work_id))
             else file.path(private$session, "work")
             for (d in c("metadata", "panels"))
                 dir.create(file.path(dir, d), recursive = TRUE, showWarnings = FALSE)
@@ -3431,7 +3517,7 @@ LensViewer <- R6::R6Class("LensViewer",
 
         bundle_info = function(kind) list(format = .bundle_format, kind = kind,
             created = private$work_created, updated = private$written_at %||% as.numeric(Sys.time()),
-            creator = "GiottoLens", session = private$session_id,
+            creator = "GiottoLens", session = private$session_id, work = private$work_id,
             user = Sys.info()[["user"]], host = Sys.info()[["nodename"]], pid = Sys.getpid(),
             snapshot = private$snapshot, object = private$object_uid,
             spat_unit = private$spat_unit, feat_type = private$feat_type,
@@ -3530,6 +3616,7 @@ LensViewer <- R6::R6Class("LensViewer",
         open_save_in = function(src, name, discard, site) {
             hit <- private$find_bundle(src, name, site)
             private$check_work(site, discard)
+            on.exit(private$discard_next <- FALSE, add = TRUE)
             private$open_bundle(src, hit, site)
         },
 
@@ -3562,7 +3649,7 @@ LensViewer <- R6::R6Class("LensViewer",
             config <- if (!is.null(cfg)) paste(readLines(cfg, warn = FALSE, encoding = "UTF-8"),
                 collapse = "\n")
             str1 <- function(v) if (is.character(v) && length(v) == 1L) v else NA
-            private$open_snapshot(src, snap[[1L]], spat_unit = str1(b$spat_unit),
+            private$open_snapshot(src, snap[[1L]], reopen = FALSE, spat_unit = str1(b$spat_unit),
                 feat_type = str1(b$feat_type), site = site)
             private$restore_state(dir, st, b, config, site)
             if (hit$kind == "save") {
@@ -4084,13 +4171,14 @@ LensViewer <- R6::R6Class("LensViewer",
         # Drop what belonged to the object shown: nothing is kept for when it
         # is shown again (adr/0017). Keeping Lens work is a save's job;
         # set_object() refuses to drop work unless told to.
-        clear_object = function() {
+        clear_object = function(aside = NULL) {
             private$close_analysis()
             private$added_images <- list()
             private$added_args   <- list()
             unlink(file.path(private$session, "images_added.json"))
-            # Its working bundle: saved, or dropped by choice (check_work())
-            if (!is.null(private$work)) unlink(private$work, recursive = TRUE)
+            # Its working bundle: set aside with its work (adr/0044), else dropped
+            if (!is.null(aside) && identical(aside$work, private$work)) private$set_aside(aside)
+            else if (!is.null(private$work)) unlink(private$work, recursive = TRUE)
             private$work <- NULL
             .prune_meta_files(private$items_dir(), character())
             private$item_files   <- list()

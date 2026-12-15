@@ -40,7 +40,7 @@ left_work <- function(r, host = Sys.info()[["nodename"]], user = Sys.info()[["us
     dir.create(dir)
     file.copy(list.files(r$priv$work, full.names = TRUE), dir, recursive = TRUE)
     b <- jsonlite::fromJSON(file.path(dir, "bundle.json"), simplifyVector = FALSE)
-    b$session <- id
+    b$session <- b$work <- id
     b$host <- host
     b$user <- user
     b$pid <- pid
@@ -57,7 +57,7 @@ test_that("work goes to the working bundle in the project and is served under wo
     on.exit(r$done(), add = TRUE)
     w <- r$priv$work
     expect_identical(w, normalizePath(file.path(r$td, "lens",
-        paste0("session-", r$priv$session_id))))
+        paste0("session-", r$priv$work_id))))
     expect_false(grepl(r$priv$token, w, fixed = TRUE))
     add_work(r)
     url <- r$priv$cached_meta$columns[[1L]]$url
@@ -400,4 +400,63 @@ test_that("a link in lens/ named like a bundle is neither opened nor deleted", {
     expect_error(r$v$delete_save("evil"), "no save 'evil'")
     expect_error(r$v$open_save("evil", discard = TRUE), "no save 'evil'")
     expect_true(file.exists(file.path(elsewhere, "precious.txt")))
+})
+
+# ── Sessions per snapshot (adr/0044) ─────────────────────────────────────────
+
+test_that("each snapshot has its own session: set aside on a switch, reopened with it, deleted with it", {
+    r <- bundle_viewer()
+    on.exit(r$done(), add = TRUE)
+    src <- r$priv$project
+    first <- r$priv$snapshot
+    name1 <- GiottoDisk::snapshotInfo(src)$name[GiottoDisk::snapshotInfo(src)$tag == first]
+    sw(GiottoDisk::snapshotSave(src, r$v$gobject(), name = "other", verbose = FALSE))
+    add_work(r)
+    sw(r$v$checkout("other", spat_unit = "bin", feat_type = NULL))
+    expect_length(r$v$selections()$name, 0L)
+    # Sessions set aside (the viewer's own working bundle is live)
+    sessions <- function() {
+        s <- .lens_saves(src, sessions = TRUE)
+        s[s$kind == "session" & !s$live, , drop = FALSE]
+    }
+    mine <- sessions()[sessions()$snapshot == first, ]
+    expect_identical(nrow(mine), 1L)
+    expect_false(mine$live)
+    # Another user's work on it, set aside too: never reopened here
+    theirs <- file.path(src@path, "lens", "session-theirs01")
+    dir.create(theirs)
+    file.copy(list.files(mine$dir, full.names = TRUE), theirs, recursive = TRUE)
+    b <- jsonlite::read_json(file.path(theirs, "bundle.json"))
+    b$work <- "theirs01"
+    b$user <- "someone"
+    writeLines(.bundle_json(b), file.path(theirs, "bundle.json"))
+
+    # Back to it: my work, which goes on in this load's bundle
+    sw(r$v$checkout(name1, spat_unit = "bin", feat_type = NULL))
+    expect_identical(r$v$selections()$name, "top")
+    expect_identical(r$priv$config_json, '{"version":3,"colorBy":"half"}')
+    expect_false(dir.exists(mine$dir))
+    expect_true(dir.exists(theirs))
+
+    # open_save() shows the save's work, and leaves the session on its snapshot be
+    sw(r$v$save("kept"))
+    r$v$annotations <- list(q = "{}")
+    sw(r$v$checkout("other", spat_unit = "bin", feat_type = NULL))
+    expect_identical(nrow(sessions()[sessions()$snapshot == first & sessions()$user == Sys.info()[["user"]], ]), 1L)
+    sw(r$v$open_save("kept"))
+    expect_identical(r$v$annotations, list())
+    expect_identical(nrow(sessions()[sessions()$snapshot == first & sessions()$user == Sys.info()[["user"]], ]), 1L)
+
+    # Deleting a snapshot deletes its sessions; saves stay
+    r$v$annotations <- list(z = "{}")
+    sw(r$v$checkout("other", spat_unit = "bin", feat_type = NULL))
+    r$v$annotations <- list(o = "{}")
+    sw(r$v$checkout(name1, spat_unit = "bin", feat_type = NULL))
+    tag2 <- GiottoDisk::snapshotInfo(src)$tag[GiottoDisk::snapshotInfo(src)$name == "other"]
+    expect_identical(nrow(sessions()[sessions()$snapshot == tag2, ]), 1L)
+    res <- lens_ask(r$v, op = "delete_snapshot", path = src@path, name = "other")
+    expect_null(res$error)
+    expect_identical(nrow(sessions()[sessions()$snapshot == tag2, ]), 0L)
+    expect_true(dir.exists(theirs))
+    expect_true("kept" %in% r$v$saves()$name)
 })

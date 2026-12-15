@@ -59,6 +59,11 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* Each snapshot has its own session. Switching the viewer to another snapshot or object no
+  longer refuses or drops the work on the one shown: it is kept in the project and comes back
+  when that snapshot is opened again, and the snapshot is kept from pruning. `discard = TRUE`
+  drops it instead. Deleting a snapshot deletes the work kept on it (adr/0044).
+
 * Code steps: `add_code()` adds R code to a workflow as a step of its own, for what no
   library step does, so the workflow stays a record of everything done to the object. Its
   summary says what the code changed, and what it made is offered to the steps below; it is

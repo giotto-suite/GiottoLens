@@ -77,6 +77,11 @@ describe('start page snapshot tree', () => {
     expect(deleteSnapshotText({ ...s, own_bytes: 0 }, [])).not.toMatch(/frees/);
     expect(deleteSnapshotText(s, [save('qc', 'clustered')])).toMatch(/The save qc is on it/);
     expect(deleteSnapshotText(s, [save('a', 'clustered'), save('b', 'clustered')])).toMatch(/2 saves are on it/);
+    // Sessions go with it (adr/0044)
+    const work: Save = { ...save('session-ab12cd34', 'clustered'), kind: 'session' };
+    const t = deleteSnapshotText(s, [save('qc', 'clustered'), work]);
+    expect(t).toMatch(/The save qc is on it/);
+    expect(t).toMatch(/Work not saved on it \(one session\) is deleted with it\.$/);
   });
 
   it('warns that recent work no object holds may be in use', () => {
