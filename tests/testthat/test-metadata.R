@@ -194,3 +194,47 @@ test_that("a type given to push_metadata() replaces a kept one", {
     expect_identical(kind("array_row"), "continuous")
     expect_null(priv$col_types$array_row)
 })
+
+# The fixture's 100 cell polygons with expression for `n` of them, in a project
+retained_object <- function(n, meta = NULL) {
+    own <- .fixture_layers()
+    ids <- sprintf("cell_%03d", 1:100)
+    m <- matrix(1, 2L, n, dimnames = list(c("g1", "g2"), ids[seq_len(n)]))
+    g <- sw(GiottoClass::giotto())
+    g <- sw(GiottoClass::setGiotto(g, own$gpolygons, verbose = FALSE))
+    g <- sw(GiottoClass::setGiotto(g, GiottoClass::createExprObj(m, spat_unit = "cell",
+        feat_type = "rna", name = "raw"), verbose = FALSE))
+    if (!is.null(meta)) g <- sw(GiottoClass::addCellMetadata(g, spat_unit = "cell",
+        feat_type = "rna", new_metadata = meta[seq_len(n), , drop = FALSE],
+        by_column = TRUE, column_cell_ID = "cell_ID"))
+    list(g = .fixture_project(g), ids = ids)
+}
+
+test_that("cells drawn that the object does not have are marked in a retained column", {
+    skip_if_not_installed("GiottoDisk")
+    o <- retained_object(90L)
+    v <- sw(launch_lens(o$g, spat_unit = "cell", feat_type = NULL, open = FALSE))
+    on.exit(v$close(), add = TRUE)
+    priv <- lens_priv(v)
+    expect_length(priv$cell_ids, 100L)
+    r <- priv$meta_column("retained")
+    expect_identical(levels(r), c("removed", "retained"))
+    expect_identical(as.character(r[match(o$ids, priv$cell_ids)]),
+        rep(c("retained", "removed"), c(90L, 10L)))
+    # Made again from the object on each load, not kept with the work
+    expect_null(priv$lens_work())
+    sw(v$set_object(retained_object(100L)$g, spat_unit = "cell", feat_type = NULL))
+    expect_null(priv$meta_entry("retained"))
+    expect_null(priv$retained)
+})
+
+test_that("an object whose metadata has a retained column keeps its own", {
+    skip_if_not_installed("GiottoDisk")
+    meta <- data.frame(cell_ID = sprintf("cell_%03d", 1:100), retained = "mine")
+    o <- retained_object(90L, meta)
+    v <- sw(launch_lens(o$g, spat_unit = "cell", feat_type = NULL, open = FALSE))
+    on.exit(v$close(), add = TRUE)
+    priv <- lens_priv(v)
+    expect_null(priv$retained)
+    expect_null(priv$meta_entry("retained"))
+})

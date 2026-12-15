@@ -1,5 +1,9 @@
 # GiottoLens (development version)
 
+* Cells the viewer draws that the object no longer has, such as cells a filter removed whose
+  polygons remain, are marked in a `retained` metadata column ("retained" or "removed"),
+  unless the object's metadata already has one.
+
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and
