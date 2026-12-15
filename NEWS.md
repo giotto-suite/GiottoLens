@@ -1,5 +1,7 @@
 # GiottoLens (development version)
 
+* Preprocessing is the first of the workflow's templates.
+
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and
