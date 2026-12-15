@@ -584,3 +584,166 @@ the code read only).
 ### Open
 
 - Value nodes wired into code steps (`.(name)` in their code): later.
+
+## Sessions, analysis modules and keeping results (2026-12-15)
+
+Agreed with George on 2026-12-15. Workflows stay what adr/0043 made them: projects on the
+lineage, ordered, the record. Analyses that ask a question of one state move out of them
+into analysis modules, in a session on one snapshot.
+
+### The split
+
+- **Workflows** hold what later work builds on: preprocessing, and anything kept from a
+  module. Ordered, keyed, recorded, on the lineage.
+- **Analysis modules** hold exploration of one snapshot: niches, spatial interactions,
+  spatial genes, co-expression. Tried, looked at beside the tissue, tried again; most of it
+  never belongs in the lineage's record.
+- The line is whether later work builds on a result, not preprocessing against analysis. An
+  analysis whose output is built on (niche labels for markers per niche) is kept from its
+  module (below); exploratory work inside preprocessing (labelling cell types) stays a
+  workflow step, its editor possibly a module.
+
+### Sessions (adr/0044)
+
+- A viewer shows one session: the work on one snapshot (its tag, spatial unit, feature type),
+  in one working bundle. Moving to another snapshot sets the session aside in the project
+  and reopens the target's (the owner's latest that no running viewer holds), else starts
+  one. A switch loses nothing and refuses nothing.
+- **Explore** on a workflow step moves the viewer to that step's snapshot: a Save step's, or
+  its checkpoint. The session keeps its snapshot (`keep = TRUE`), so a checkpoint explored
+  is not replaced or pruned; the step's next run writes a new checkpoint, and the session
+  stays on the one it explored.
+- A session's tag never changes, so its module results never go stale. A newer run of the
+  workflow is another snapshot, explored in its own session.
+- A session goes with its snapshot (adr/0039's delete names it); the start page lists
+  sessions by snapshot.
+
+### Analysis modules
+
+- **Same engine as workflows.** A module analysis is a short workflow (spatial network,
+  composition, niches) owned by the session and rooted at `snapshot:<tag>`, shown in a
+  module's layout rather than the editor. Keys, jobs, results, views and `$code()` come with
+  it; no second runner (LensAnalysis is being retired).
+- **Results in the session.** Per-cell results go to the viewer's metadata
+  (`own_columns()`); tables (genes, groups, pairs) are parquet in the working bundle, as
+  workflow result tables are (`<key hash>-<table>.parquet`).
+- **Live selections.** A module reads the viewer's selections as they are (exploration:
+  "again on what I just drew"), keyed by their rules; a workflow freezes them. Kept to the
+  lineage, they are frozen then.
+- **Modules by result kind**, not one per analysis: group assignment with composition
+  (niches; clusters and cell types too), pair enrichment (proximity; ligand-receptor
+  later), feature list (spatial genes, co-expression).
+- **Two panes.** adr/0031 maximizes one pane; an analysis module needs the spatial view and
+  its result charts together. Settle the layout (a module creating the views it needs, as
+  0031 foresaw) before the first one.
+
+### The analyses drawer (2026-12-15)
+
+- **A second drawer.** Analyses are an entry in `DRAWERS` beside the workflow; the tools
+  rail swaps between them, one shown at a time (adr/0032). The two are on different levels,
+  the workflow the lineage's and the analyses the viewer session's, and the swap shows it.
+  Narrow, the drawer is a rail of icons; dragged wider, it expands, as the workflow's does.
+- **Icons are the analyses offered**, one per analysis (niches, spatial interactions,
+  spatial genes, co-expression, later DE and gene ontology), each with a count of its runs
+  in this session. An icon enters its module. Their layouts are by result kind (above), so
+  analyses of the same kind share views.
+- **Left computes, right displays.** Expanded, the drawer shows the selected run's steps and
+  parameters in the workflow's compact step lines; the module's views take the main area;
+  the right tray holds its display controls only (colour by, legend, layers).
+- **Task modules stay apart.** Registration and the workflow editor stay under the tools
+  rail's modules button (`MODULES`); the drawer holds analysis modules only. Keep the two
+  lists apart in code.
+
+### Runs and their outputs
+
+- **A run** is one session-owned short workflow of an analysis. It has a label made from its
+  analysis and key parameters ("Niches k = 8"), renamed at will; its outputs are named from
+  it.
+- **Runs live under their analysis**, not in one pile: a module shows a run switcher at its
+  top, and its views show the selected run. Opening an analysis with none starts one.
+- **Columns are the viewer's metadata.** Per-cell outputs (clusterings, niche labels, module
+  scores) are metadata columns as now (colour by, picker, table, rules): two clusterings are
+  two columns, with no list of their own. A column made by a run names it in its info, with
+  "open in its module". `own_columns()` is per run, so removing a run removes its columns
+  with its tables.
+- **Reports are what the switcher is for**: DE with its volcano and tables, gene ontology,
+  curated sets of plots.
+- **Side by side by pinning.** "Pin to dock" docks a run's view as a tab, as pushed panels
+  are, still tied to its run: results of different analyses can be compared without
+  switching modules. Nothing is docked unless pinned; runs do not pile up as tabs on their
+  own.
+- **R:** `viewer$analyses()` lists runs by analysis with label, outputs and status, and
+  starts, runs, enters and removes them; a run an agent starts shows on the rail like any.
+- **A run whose outputs were saved** to the lineage (a child snapshot) stays listed, marked
+  with the snapshot it went to (agreed 2026-12-15).
+
+### Runs read session columns (2026-12-15)
+
+- **Placement.** An analysis whose output later object-building work needs (the clustering
+  markers, cell types and niches start from) is a workflow step: preprocessing already has
+  it. Exploration of the same verb (a resolution sweep, subclustering a selection) is a
+  session run, and its output a metadata column.
+- **A session is the snapshot plus columns and tables.** Session runs only add those; never
+  a chain of changed objects. What a run builds inside its short workflow (a spatial network,
+  a PCA of a subset) stays in that run; the worker's network cache (`.lens_network()`, keyed
+  by settings) already shares networks between runs. A follow-up that needs a changed object
+  (cells filtered, a new expression, an embedding later work builds on) is object-building:
+  it goes to the workflow, or is kept as a child snapshot and explored there.
+- **No snapshot per run.** Saving and reloading would make a snapshot, so a session, per run,
+  filling the lineage with snapshots nobody kept. Saving happens on keep only.
+- **Columns into the worker.** A run's group (or value) parameter may name a session column,
+  with its source: the run that made it, or pushed, pulled or named from a selection. Before
+  the chunk, the worker puts the column on the session's object (`addCellMetadata()`, joined
+  by cell ID, never row order), as frozen selections are passed in now (`.cw_card()`
+  `inputs`); only the metadata is new, the rest is shared. Read from the session's parquet,
+  which is the lasting copy, when the worker no longer holds it: never recomputed for that.
+- **Keys and staleness.** A run reading a run's column includes that run's key, so it goes
+  stale when that run reruns; a pushed or pulled column is keyed by its content hash.
+  Removing a run that others read blocks them, naming it.
+- "Label these cells, then DE by that label" needs nothing more: a selection named into a
+  column is a session column like any.
+
+### Keeping results
+
+- **To the lineage: a child snapshot.** A job in the viewer's worker, which holds the
+  session's object, puts the session's results on it and calls `snapshotSave()` under a new
+  name with the session's snapshot as parent (`sourceContains()` first, as for any
+  hand-over). A snapshot serializes the object's in-memory part and pins the vault's stores,
+  so it costs about the new columns. Where results go on the object:
+  - per cell: cell metadata;
+  - per feature: feature metadata;
+  - composition: a spatial enrichment (`spatEnrObj`);
+  - tables that fit no slot by what they are (pair tables): `@misc$lens[[<result id>]]`,
+    the table and its column roles, when those results are specified for export. Later.
+- **As a module's steps: a workflow tab.** Its short workflow moved into the workflow project
+  as a tab continuing from the session's snapshot, ending with a Save step: the same child
+  snapshot, with the steps on the record.
+- **As session work: a named save** (adr/0026), a frozen copy of the session.
+- **As a file for the user:** written to a path they pick, outside the project, in any
+  format.
+- Never RDS or qs2 inside `lens/`: bundles are JSON and parquet.
+
+### Order
+
+1. Sessions: `load()` sets aside instead of deleting; reopening by tag; `keep` on the
+   snapshot; delete with the snapshot; start page lists by snapshot; `set_object()` stops
+   refusing. **Built (2026-12-15)**, but for listing by snapshot on the start page (its
+   Recovered tab lists them as before).
+2. Explore on a workflow step (Save step's snapshot or checkpoint).
+3. Session-owned workflows (the module's engine), results to metadata and tables.
+4. The analyses drawer (icons, counts, swap with the workflow), runs and their switcher,
+   `viewer$analyses()`; the two-pane module layout; niches first. Runs reading session
+   columns with it.
+5. Keep: child snapshot from a session; module steps to a workflow tab.
+6. Then the pair-enrichment and feature-list modules; pair tables into `@misc`.
+
+### Decided (2026-12-15)
+
+- Module analyses on the workflow engine, sessions kept across switches (adr/0044), runs
+  under their analysis with pinning to compare, runs reading session columns, and session
+  runs adding only columns and tables: agreed.
+- A kept child snapshot is offered to open, not opened on its own.
+- A module's short workflow holds no code steps at first. Custom code belongs in the
+  workflow; custom analysis is a custom module, later. If a module ever holds code, the
+  trust rule above applies, since session bundles are in the project.
+- The two-pane layout for analysis modules is needed: settle it before the first module.

@@ -186,14 +186,19 @@ function graphCell(r: TreeRow, width: number, current: boolean, auto: boolean): 
   return cell;
 }
 
-// What deleting snapshot `s` does, for the confirm box. `on`: the saves
-// made on it, which stay but cannot be opened without it.
+// What deleting snapshot `s` does, for the confirm box. `on`: the saves and
+// sessions made on it: saves stay but cannot be opened without it, sessions
+// go with it (adr/0044).
 export function deleteSnapshotText(s: Snapshot, on: Save[]): string {
   const frees = s.own_bytes ? `; a prune after that frees ${bytesText(s.own_bytes)}` : '';
-  const saves = on.length ? ` ${on.length === 1 ? `The save ${on[0].name} is` : `${on.length} saves are`} on it` +
+  const kept = on.filter(v => v.kind === 'save');
+  const work = on.filter(v => v.kind === 'session');
+  const saves = kept.length ? ` ${kept.length === 1 ? `The save ${kept[0].name} is` : `${kept.length} saves are`} on it` +
     ` and cannot be opened once it is gone.` : '';
+  const sessions = work.length ? ` Work not saved on it (${work.length === 1 ? 'one session' : `${work.length} sessions`})` +
+    ` is deleted with it.` : '';
   return `Delete ${s.name}? Its object goes now. What it holds is kept for a day for anyone still` +
-    ` using it${frees}. Objects made from it stay.${saves}`;
+    ` using it${frees}. Objects made from it stay.${saves}${sessions}`;
 }
 
 // `from`: parents in other lineages (a join's other objects), as links to
@@ -239,7 +244,7 @@ function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: stri
   })));
   // The box goes in the row, under its name, so the tree's lines run past it
   const del = button('Delete', () => confirmBox(main.lastElementChild as HTMLElement,
-    deleteSnapshotText(s, saves.filter(v => v.kind === 'save' && v.snapshot === s.name)), 'Delete', async () => {
+    deleteSnapshotText(s, saves.filter(v => v.snapshot === s.name)), 'Delete', async () => {
       await askR('delete_snapshot', { path, name: s.name });
       done();
     }), 'start-btn danger');

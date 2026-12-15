@@ -311,7 +311,7 @@ test_that("the styling methods check their arguments before sending", {
 
 # ── set_object() ─────────────────────────────────────────────────────────────
 
-test_that("set_object() serves another object from a clean slate", {
+test_that("set_object() serves another object from a clean slate, setting the first one's work aside", {
     skip_if_not_installed("websocket")
     fx <- lens_image_fixture()
     bx <- lens_bins_fixture()
@@ -338,18 +338,25 @@ test_that("set_object() serves another object from a clean slate", {
     a$ws$send(annot)
     expect_true(pump_until(function() identical(priv$config_json, cfg) && length(v$annotations) == 1L))
 
-    # With work on the object, nothing changes unless it is discarded
-    expect_error(v$set_object(bx$g, spat_unit = "bin", feat_type = NULL),
-        paste("work not saved: 1 rule, 1 annotation, 1 saved selection, 1 pushed panel, 1 added image;",
-            "save it with save\\(name\\), or pass `discard = TRUE`"))
-    expect_identical(manifest()$load, 1L)
-    expect_identical(v$rules()$source, "r")
-    expect_identical(priv$config_json, cfg)
     expect_error(v$set_object(bx$g, discard = NA), "TRUE or FALSE")
+    # Work other tests' viewers left on the bins would reopen with them
+    left <- .lens_saves(bx$g@source, sessions = TRUE)
+    unlink(left$dir[left$kind == "session"], recursive = TRUE)
+    first <- priv$work
+    tag <- priv$snapshot
+    src <- priv$project
 
     # Another object: a new manifest and stores, the tab told to reload, and
-    # nothing of the first object
-    expect_no_warning(v$set_object(bx$g, spat_unit = "bin", feat_type = NULL, discard = TRUE))
+    # nothing of the first object, whose work is set aside in its project with
+    # its snapshot kept (adr/0044)
+    expect_no_warning(v$set_object(bx$g, spat_unit = "bin", feat_type = NULL))
+    b <- jsonlite::read_json(file.path(first, "bundle.json"))
+    expect_true(b$aside)
+    expect_identical(b$snapshot, tag)
+    info <- GiottoDisk::snapshotInfo(src)
+    expect_true(info$keep[info$tag == tag])
+    s <- .lens_saves(src, sessions = TRUE)
+    expect_false(s$live[s$dir == first])
     expect_true(pump_until(function() length(ws_msgs(a, "reload")) > 0L))
     expect_identical(manifest()$load, 2L)
     expect_identical(c(status(tile$url), status(tile$file)), c(404L, 404L))
@@ -378,13 +385,25 @@ test_that("set_object() serves another object from a clean slate", {
     expect_true(pump_until(function() length(b$state$msgs) > 0))
     expect_identical(b$state$msgs[[1]]$type, "reload")
 
-    # Back to the first object: served again, from a clean slate; without
-    # work there is nothing to discard
+    # Back to the first object: served again, with its work, which goes on in
+    # this load's working bundle
     expect_no_error(v$set_object(fx$g))
     expect_identical(manifest()$load, 3L)
+    expect_identical(priv$config_json, cfg)
+    expect_identical(v$rules()$source, "r")
+    expect_length(v$annotations, 1L)
+    expect_identical(v$selections()$name, "s")
+    expect_false(dir.exists(first))
+    expect_false(identical(priv$work, first))
+    expect_identical(c(status(tile$url), status(tile$file)), c(200L, 200L))
+
+    # Discarded, its work goes: back again, the first object starts clean
+    expect_no_warning(v$set_object(bx$g, spat_unit = "bin", feat_type = NULL, discard = TRUE))
+    s <- .lens_saves(src, sessions = TRUE)
+    expect_false(any(s$kind == "session" & s$snapshot %in% tag))
+    v$set_object(fx$g)
     expect_null(priv$config_json)
     expect_identical(nrow(v$rules()), 0L)
-    expect_identical(c(status(tile$url), status(tile$file)), c(200L, 200L))
     for (cl in list(a, b)) cl$ws$close()
 })
 

@@ -211,7 +211,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   types, annotations, registration, `cells_xy`, added images) or set by it (cell IDs, cell table, routes,
   the catalog).
   A new per-object field goes there, or a switch leaks it into the next object. Nothing is
-  kept for an object not shown: keeping Lens work is a save's job.
+  kept in memory for an object not shown; its work is in its session, on disk (below).
 - A giotto object is shown from a snapshot in its project (adr/0018): `handover()` runs
   first in `load()`, so a refusal changes nothing. The project follows the object
   (`g@source`); `project` is only for an object not in one. Never let a hand-over save move
@@ -219,19 +219,25 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   images are worked out again from the object as saved.
 - Untiled geometry stores are one tile (`.store_tiles()`); `.check_tile_store()` caps them
   (`.lens_untiled_max`, measured; update the comment when re-measuring).
-- `set_object()` refuses to drop work not saved (`unsaved_work()`: `lens_work()` — rules,
-  annotations, saved selections, pushed panels, added images, registration, an analysis, a workflow; settings alone
-  are not counted — when `work_sig()` differs from the last save or opening) without
-  `discard = TRUE`, and checks before changing anything. A switch from the page goes through
-  the same argument after the page's own confirmation (`open`, `open_save` asks, code
-  `work`); never add a second rule there.
+- Each snapshot has its own session (adr/0044). A switch (`load()`, `load_empty()`) sets the
+  working bundle with work (`lens_work()`: rules, annotations, saved selections, pushed
+  panels, added images, registration, an analysis; settings alone are not counted) aside in
+  the project: written before `handover()` moves the project and snapshot (`leaving()`),
+  marked `aside` in `bundle.json`, its snapshot kept (`set_aside()`). After the tabs are told
+  to reload, `reopen_session()` restores the R user's latest aside session on the new
+  snapshot (tag, spatial unit, feature type) and removes it; `open_bundle()` passes
+  `reopen = FALSE`. `check_work()` refuses only work outside a project; with `discard` it
+  sets `discard_next`, which the next `leaving()` takes, and every caller resets on exit. The
+  page's `open` ask follows the same rule (code `work`); never add a second rule there.
 
 ### Saves (adr/0026)
 
-- The viewer's work lives in its working bundle, `private$work`: `lens/session-<session
-  id>/` in the project of the object shown (`set_work()`, after each load), else
-  `session/work/` in the temp dir. Metadata (`meta_dir()`) and panel files go there and are
-  served as `work/...`; items stay in `session/items/`. `clear_object()` deletes it.
+- The viewer's work lives in its working bundle, `private$work`: `lens/session-<work id>/`
+  (`work_id`, new per load; `bundle.json` `work`) in the project of the object shown
+  (`set_work()`, after each load), else `session/work/` in the temp dir. Metadata
+  (`meta_dir()`) and panel files go there and are served as `work/...`; items stay in
+  `session/items/`. `clear_object()` sets it aside or deletes it (above). An `aside` bundle is
+  never live (`.session_live()`). Deleting a snapshot deletes its sessions no viewer holds.
 - `write_state()` writes `state.json` (`state_list()`), `config.json` and `bundle.json` when
   they changed; `autosave()` calls it every second (`GiottoLens.autosave_interval`). New work
   that should survive a save goes into `state_list()` and back in `restore_state()`.
