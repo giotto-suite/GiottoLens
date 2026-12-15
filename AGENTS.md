@@ -302,6 +302,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   named by content; the payload gives each column its `url`. The files are the only copy: R
   keeps the payload (`cached_meta`) and reads columns through `private$meta_column()`; never
   hold the pushed data.frame. Files of the current and the previous payload are kept.
+- Cells drawn that the object does not have (a filter or subset that left their polygons)
+  get a `retained` column, "retained" or "removed", unless the object's metadata has one:
+  made by `load()` (`set_retained()`) from the object each time, owned as `"load"`, never
+  sent before the tabs reload, and not counted as work.
 - Pulled columns (`pull()`, the Data panel) and items come from one `spatValues()` call
   (`.plan_values()`) run as a job over the daemon's object, never `gobject()` on the main
   thread. The `item` and `pull` asks answer when their job ends (`ask()` returns NULL and

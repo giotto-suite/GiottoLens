@@ -2162,6 +2162,7 @@ LensViewer <- R6::R6Class("LensViewer",
         meta_values = list(),   # numbers behind numeric columns shown as categories
         col_types   = list(),
         catalog_data = NULL,    # what the object shown can pull (.lens_catalog())
+        retained    = NULL,     # per cell, whether the object has it; NULL when all are
         # ── Its analysis (R/analysis.R) ──
         lens_analysis = NULL,
         owned = list(),         # metadata columns by owner (the analysis), own_columns()
@@ -2336,8 +2337,9 @@ LensViewer <- R6::R6Class("LensViewer",
         },
         # The metadata columns `owner` keeps in the metadata shown, beside
         # those pushed and pulled: `df` (cell_ID and its columns now) replaces
-        # its previous set, and rules on columns it no longer has are dropped
-        own_columns = function(owner, df) {
+        # its previous set, and rules on columns it no longer has are dropped.
+        # `send = FALSE` leaves the tabs to get it on `ready`
+        own_columns = function(owner, df, send = TRUE) {
             cols <- setdiff(names(df), "cell_ID")
             gone <- setdiff(private$owned[[owner]] %||% character(), cols)
             msg <- private$cached_meta %||% list(n = length(private$cell_ids), columns = list())
@@ -2351,7 +2353,7 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             private$meta_values[gone] <- NULL
             private$owned[[owner]] <- cols
-            private$publish_meta(list(msg = msg), drop_rules_on = gone)
+            private$publish_meta(list(msg = msg), drop_rules_on = gone, send = send)
             invisible(cols)
         },
         # Colour every tab's cells by item `key` once it is read; `done(r)`
@@ -2587,7 +2589,7 @@ LensViewer <- R6::R6Class("LensViewer",
         # by .retype_meta()) and send it to every tab; `drop_rules_on` drops
         # rules on those columns first. Files neither it nor the previous
         # payload points to are deleted.
-        publish_meta = function(out, drop_rules_on = NULL) {
+        publish_meta = function(out, drop_rules_on = NULL, send = TRUE) {
             if (!is.null(drop_rules_on) && length(private$rule_set)) {
                 on_col <- vapply(private$rule_set, function(r)
                     isTRUE(r$space %in% drop_rules_on), logical(1L))
@@ -2601,7 +2603,7 @@ LensViewer <- R6::R6Class("LensViewer",
             urls <- function(msg) vapply(msg$columns, `[[`, "", "url")
             .prune_meta_files(private$meta_dir(), c(urls(out$msg), urls(private$cached_meta)))
             private$cached_meta <- out$msg
-            if (self$connected())
+            if (send && self$connected())
                 private$broadcast(.encode_ws_message("load_metadata", out$msg))
             out$msg
         },
@@ -2791,9 +2793,32 @@ LensViewer <- R6::R6Class("LensViewer",
             private$catalog_data <- catalog
             private$loaded      <- TRUE
             private$set_work()
+            private$set_retained(object$x)
             if (!is.null(private$project)) .add_recent(private$project@path)
             private$reload_tabs()
         },
+
+        # Cells drawn that the object no longer has (a filter or subset that
+        # left their polygons): column `retained`, "retained" or "removed",
+        # unless the object's metadata has one. Made again on each load from
+        # the object, never kept (adr/0017); not sent, as the tabs reload
+        set_retained = function(x) {
+            private$retained <- NULL
+            su <- private$spat_unit
+            if (is.null(x) || is.null(private$cell_ids) ||
+                    !nrow(GiottoClass::objManifest(x, slots = "cell_metadata", spat_unit = su,
+                        output = "data.table")) ||
+                    "retained" %in% colnames(GiottoClass::getCellMetadata(x, spat_unit = su,
+                        feat_type = private$feat_type, output = "cellMetaObj")))
+                return(invisible())
+            has <- private$cell_ids %in% as.character(GiottoClass::spatIDs(x, spat_unit = su))
+            if (all(has)) return(invisible())
+            private$retained <- has
+            private$own_retained(send = FALSE)
+        },
+        own_retained = function(send = TRUE) private$own_columns("load", data.frame(
+            cell_ID = private$cell_ids,
+            retained = ifelse(private$retained, "retained", "removed")), send = send),
 
         # No object: the page says so and waits, or with `project` (a
         # gDirSource) lists its snapshots to open (adr/0019)
@@ -3341,6 +3366,10 @@ LensViewer <- R6::R6Class("LensViewer",
             private$open_snapshot(src, snap[[1L]], spat_unit = str1(b$spat_unit),
                 feat_type = str1(b$feat_type), site = site)
             private$restore_state(dir, st, b, config, site)
+            # A save made before `retained` was added
+            if (!is.null(private$retained) && !"retained" %in%
+                    vapply(private$cached_meta$columns, `[[`, "", "name"))
+                private$own_retained()
             if (hit$kind == "save") {
                 private$saved_sig <- private$work_sig()
                 private$saved_tag <- basename(dir)
@@ -3891,6 +3920,7 @@ LensViewer <- R6::R6Class("LensViewer",
             private$meta_values  <- list()
             private$col_types    <- list()
             private$catalog_data <- NULL
+            private$retained     <- NULL
             private$cells_xy     <- NULL
             self$annotations     <- list()
             self$registration    <- NULL
