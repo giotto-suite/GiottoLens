@@ -62,7 +62,9 @@ R/
   analysis-*.R the analysis steps and catalog: parameters, menu choices, run/result (adr/0022)
   workflow.R   workflows (experimental): steps, keys, the worker side (.cw_*), a tab's input and
                checkpoints; workflow-library.R the steps, operations and templates;
-               workflow-set.R workflow projects: tabs, saves between them, storage (adr/0043)
+               workflow-set.R workflow projects: tabs, saves between them, storage (adr/0043);
+               workflow-code.R code steps (`.code_step()`, `.code_report()`) and the
+               accepted list
   preferences.R lens_preferences(): built-in defaults, the preferences file, broadcast to viewers
   images.R     .image_source() (the file an image is read from), .pick_images(), manifest entries,
                .tiff_info() (a TIFF's size, layout and pyramid from its header, base R)
@@ -301,6 +303,15 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `.note_max`), kept in `$snapshot()` (version 2), copies and `$code()` (comment lines under
   the step's label), never in a key. The page holds R's redraws while one is edited
   (`workflowHeld()`), as during a drag.
+- A code step (step `code`, kind `code`, R/workflow-code.R) carries its code, label, `writes`
+  and `results` on the instance, never in a parameter: parameters are set from the page, and
+  the page never sends code (SECURITY.md). It comes only from `add_code()` / `set_code()`;
+  `add("code")` and the page's library refuse it (`offered_steps()`). Read a step's definition
+  through `step_of(inst)`, which puts a code step's own on the library's, never
+  `private$lib[[inst$step]]` where the label, chunk, writes or results matter. It runs only
+  while the hash of its text is in the R user's accepted list (`.code_accepted()`, option
+  `GiottoLens.accepted_code` for the file); `add_code()`, `set_code()` and `accept()` add to
+  it; nothing read from a project does.
 - Page messages carry `wf` (the tab). `workflow_tab` adds (with `input`), renames, removes,
   activates and sets a tab's `input`; `workflow_project` opens, makes, copies, renames and
   deletes workflow projects; the ask `workflow_projects` lists the lineage's for the pane's

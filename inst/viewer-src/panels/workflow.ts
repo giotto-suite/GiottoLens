@@ -124,6 +124,8 @@ interface Step {
   object: boolean; declared: boolean; changes_cells: boolean;
   status: string; message: string; elapsed?: number; secs?: number;
   note?: string | null; note_at?: number | null;
+  // A code step's code (set from R only: shown, never sent back) and whether it is accepted
+  code?: string | null; accepted?: boolean | null;
   reads_from: string[]; params: Param[]; tables: Table[]; outputs?: Output[];
   needs?: (Need & { below?: string | null })[];
 }
@@ -171,7 +173,7 @@ const KINDS: [string, string][] = [['filter', 'filter'], ['process', 'process'],
   ['save', 'save']];
 const KIND_ICON: Record<string, string> = {
   decide: 'variable', filter: 'funnel', process: 'sliders-horizontal', reduce: 'chart-scatter',
-  network: 'waypoints', cluster: 'shapes', analyze: 'microscope', save: 'save',
+  network: 'waypoints', cluster: 'shapes', analyze: 'microscope', save: 'save', code: 'code',
 };
 // The tab mode's layouts
 const LAYOUTS: [WorkflowLayout, string, string][] = [
@@ -850,6 +852,13 @@ function stepDetail(c: Step, h: WorkflowHelpers): HTMLElement[] {
   if (c.status === 'running') out.push(progressBar());
   const body = el('div', 'an-step-body');
   if (!c.note && !isReadonly()) body.append(addNoteButton(c));
+  // A code step's code, read only: it is set from R (add_code(), set_code())
+  if (c.code != null) {
+    const pre = el('pre', 'wf-code' + (c.accepted ? '' : ' wf-code-new'), c.code);
+    pre.title = c.accepted ? 'set from R with set_code(); read only here'
+      : `not accepted yet: wf$accept("${c.id}") in R shows it and accepts it`;
+    body.append(pre);
+  }
   const send = (id: string, param: string, value: string) => {
     const p = c.params.find(q => q.id === param);
     if (p) p.value = value;

@@ -21,7 +21,12 @@ path that R sends only to that window; the viewer URL alone gives the viewer's c
 nothing else. R listens only to that window.
 
 The server cannot run R code sent from the browser: it only accepts a fixed set of message
-types. Through them, the start page can ask R to list the snapshots of a GiottoDisk project
+types. Workflow code steps hold R code, but it is set only from R (`add_code()`, `set_code()`);
+the page shows it and never sends it. A code step read back from a project, where others may
+write, runs only once its code is in your accepted list
+(`tools::R_user_dir("GiottoLens", "data")/accepted_code.json`), outside every project: code
+you set from R joins it, and `accept()` prints other code before adding it. Nothing in a
+project marks code accepted. Through them, the start page can ask R to list the snapshots of a GiottoDisk project
 and to show one: any project the R user can read, found by its `giottodir.json`. It cannot list
 other folders. The import form takes every path from a dialog on your screen, which R
 opens: RStudio's, else the operating system's. The page can send back only the paths picked
