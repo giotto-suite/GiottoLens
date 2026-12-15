@@ -16,7 +16,7 @@ import {
   tableRows, draftParams, paramShown, controlsOthers, progressText, progressFraction,
 } from './analysis-model.ts';
 import { categoryPalette } from '../render/colors.ts';
-import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging, layoutTools, lastTabLayout } from './workflow.ts';
+import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowHeld, layoutTools, lastTabLayout } from './workflow.ts';
 import { spaceOpen } from './workflow-editor.ts';
 
 const model = emptyModel();
@@ -780,9 +780,9 @@ export function createAnalysisPanel(body, ctx) {
     refresh();
   };
   const render = () => {
-    // A redraw during a drag would drop the step being dragged; workflow.ts
-    // redraws when it ends
-    if (workflowDragging()) return;
+    // A redraw during a drag would drop the step being dragged, and during a
+    // note's edit the box; workflow.ts redraws when either ends
+    if (workflowHeld()) return;
     if (takeShowWanted()) mode = 'workflow';
     // The steps as glyphs fill a narrow tray: no header or tabs. So they do
     // while the workflow editor is shown, as its outline

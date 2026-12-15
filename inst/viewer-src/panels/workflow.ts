@@ -123,6 +123,7 @@ interface Step {
   columns: string[]; offer: boolean;
   object: boolean; declared: boolean; changes_cells: boolean;
   status: string; message: string; elapsed?: number; secs?: number;
+  note?: string | null; note_at?: number | null;
   reads_from: string[]; params: Param[]; tables: Table[]; outputs?: Output[];
   needs?: (Need & { below?: string | null })[];
 }
@@ -198,7 +199,8 @@ let wf: WorkflowState | null = null;
 let opened = false;              // workflow_open sent
 let showWanted = false;          // R asked to show the workflow view
 let dragging: Drag | null = null;
-let deferred = false;            // a refresh skipped during a drag
+let deferred = false;            // a refresh skipped during a drag or a note's edit
+let noting: string | null = null; // the step whose note is being edited
 let hover: string | null = null; // the step under the pointer
 const expanded = new Set<string>();
 let anchor: HTMLElement | null = null;   // the view, which the library sits beside
@@ -225,7 +227,7 @@ export function initWorkflow(opts: { refresh: () => void; place: () => void; hel
   onMessage('workflow_state', ({ open, ...s }: WorkflowState & { open?: boolean }) => {
     wf = s;
     if (open) { showWanted = true; opts.place(); }
-    if (dragging) { deferred = true; return; }
+    if (dragging || noting) { deferred = true; return; }
     refresh();
     renderLibrary();
   });
@@ -247,6 +249,8 @@ export function takeShowWanted(): boolean {
   return w;
 }
 export const workflowDragging = (): boolean => !!dragging;
+// A drag or a note's edit under way: a redraw would drop it
+export const workflowHeld = (): boolean => !!dragging || !!noting;
 export const workflowHelpers = (): WorkflowHelpers | null => helpers;
 export const workflowModel = (): WorkflowState | null => wf;
 
@@ -763,6 +767,62 @@ export function stepEl(c: Step, h: WorkflowHelpers): HTMLElement {
   return box;
 }
 
+// A step's note: why it is there or why its values, from R's note() or typed
+// here. Double-clicked, it is edited in place (not in a project open read only);
+// R's updates wait meanwhile, as during a drag.
+const NOTE_MAX = 2000;   // .note_max in R/workflow.R
+function noteEl(c: Step, cls = ''): HTMLElement {
+  const n = el('div', `wf-note ${cls}`.trim(), c.note ?? '');
+  n.title = isReadonly() ? 'why this step is here' : 'why this step is here; double-click to edit';
+  if (!isReadonly()) n.addEventListener('dblclick', e => { e.stopPropagation(); editNote(c, n); });
+  return n;
+}
+function addNoteButton(c: Step): HTMLButtonElement {
+  const b = el('button', 'wf-note-add', 'add a note') as HTMLButtonElement;
+  b.type = 'button';
+  b.title = 'say why this step is here, or why its values';
+  b.addEventListener('click', e => {
+    e.stopPropagation();
+    const n = noteEl(c);
+    b.replaceWith(n);
+    editNote(c, n);
+  });
+  return b;
+}
+function editNote(c: Step, shown: HTMLElement): void {
+  const box = Object.assign(document.createElement('textarea'), {
+    className: 'wf-note-edit', value: c.note ?? '', maxLength: NOTE_MAX, rows: 3 });
+  box.placeholder = 'why this step is here, or why its values';
+  noting = c.id;
+  let finished = false;
+  const finish = (take: boolean) => {
+    if (finished) return;
+    finished = true;
+    const text = box.value.trim();
+    box.replaceWith(shown);
+    noting = null;
+    if (take && text !== (c.note ?? '')) {
+      c.note = text || null;
+      toR('workflow_note', { id: c.id, text });
+    }
+    deferred = false;
+    refresh();
+    renderLibrary();
+  };
+  // Its keys are its own: Enter takes it, Shift+Enter a new line, Escape drops it
+  box.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') finish(false);
+  });
+  box.addEventListener('blur', () => finish(true));
+  for (const t of ['click', 'dblclick', 'mousedown', 'pointerdown'] as const)
+    box.addEventListener(t, e => e.stopPropagation());
+  shown.replaceWith(box);
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
 // The labels of the other workflows continuing from what Save step `c` writes
 function followers(c: Step): string[] {
   if (c.kind !== 'save') return [];
@@ -774,6 +834,7 @@ function followers(c: Step): string[] {
 // (shown when opened) its parameters and result tables
 function stepDetail(c: Step, h: WorkflowHelpers): HTMLElement[] {
   const out: HTMLElement[] = [];
+  if (c.note) out.push(noteEl(c));
   const sub = c.status === 'error' || c.status === 'blocked' ? c.message
     : c.status === 'running' ? '' : c.message;
   if (sub) out.push(el('div', c.status === 'error' ? 'an-error wf-sub' : 'an-summary wf-sub', sub));
@@ -788,6 +849,7 @@ function stepDetail(c: Step, h: WorkflowHelpers): HTMLElement[] {
   if (sp) out.push(opsBlock(c, sp, h));
   if (c.status === 'running') out.push(progressBar());
   const body = el('div', 'an-step-body');
+  if (!c.note && !isReadonly()) body.append(addNoteButton(c));
   const send = (id: string, param: string, value: string) => {
     const p = c.params.find(q => q.id === param);
     if (p) p.value = value;
@@ -1120,7 +1182,10 @@ function lineEl(c: Step, h: WorkflowHelpers): HTMLElement {
   });
   box.append(hd);
   if (open) box.append(...stepDetail(c, h));
-  else if (c.status === 'running') box.append(progressBar());
+  else {
+    if (c.note) box.append(noteEl(c, 'wf-note-line'));
+    if (c.status === 'running') box.append(progressBar());
+  }
   return box;
 }
 
@@ -1146,6 +1211,7 @@ function glyphEl(c: Step): HTMLElement {
     ...(ops.length ? [`operations: ${ops.join(', ')}`] : []),
     ...t.map(p => takesText(c, p)),
     ...values,
+    ...(c.note ? [`why: ${c.note}`] : []),
   ].join('\n');
   box.addEventListener('click', () => {
     expanded.add(c.id);

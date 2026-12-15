@@ -59,6 +59,10 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* A workflow step can carry a note saying why it is there or why its values: set from R
+  (`note()`, or `add(note =)`) or typed under the step, shown on its line and in the exported
+  code. Notes never make a step rerun.
+
 * Workflows are tabs of a workflow project, kept in the object's project and written as they
   change rather than in Lens saves (`viewer$workflows()`, `viewer$workflow_projects()`). Each
   workflow continues from a snapshot of the object, and the new Save step writes one that

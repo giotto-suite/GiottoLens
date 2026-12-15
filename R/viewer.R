@@ -1858,7 +1858,7 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @param open Whether the page shows the workflow view
         #' @param id The id of a workflow of the set; `NULL`, the active one
         #' @returns The workflow (an internal R6 object: `add()`,
-        #'   `add_template()`, `set()`, `move()`, `remove()`, `add_node()`,
+        #'   `add_template()`, `set()`, `note()`, `move()`, `remove()`, `add_node()`,
         #'   `connect()`, `run()`, `start()`, `code()`, `gobject()`)
         workflow = function(open = TRUE, id = NULL) {
             if (is.null(private$lens_workflows)) private$start_workflow("LensViewer$workflow")
@@ -2493,6 +2493,7 @@ LensViewer <- R6::R6Class("LensViewer",
                     rename = lapply(dat$rename %||% list(), one)),
                 workflow_set = do.call(ch$set, c(list(one(dat$id)),
                     stats::setNames(list(dat$value), one(dat$param)))),
+                workflow_note = ch$note(one(dat$id), if (!is.null(dat$text)) one(dat$text)),
                 workflow_op_add = ch$add_operation(one(dat$id), one(dat$op), at = pos(dat$at)),
                 workflow_op_move = ch$move_operation(one(dat$id), one(dat$operation), pos(dat$to)),
                 workflow_op_remove = ch$remove_operation(one(dat$id), one(dat$operation)),
@@ -4486,6 +4487,7 @@ LensViewer <- R6::R6Class("LensViewer",
                         analysis_history = , analysis_feature = , analysis_open =
                             priv$analysis_message(ws, parsed$type, dat),
                         workflow_open = , workflow_add = , workflow_move = , workflow_remove = , workflow_set = ,
+                        workflow_note = ,
                         workflow_op_add = , workflow_op_move = , workflow_op_remove = ,
                         workflow_op_set = , workflow_node_add = , workflow_node_set = ,
                         workflow_node_rename = , workflow_node_remove = , workflow_connect = ,

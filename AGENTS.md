@@ -296,6 +296,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `GiottoLens.workflow_checkpoints` is FALSE or it holds terra objects in memory. The tab keeps
   okey → tag (`cps`, in `$snapshot()`); a done step whose object is checkpointed counts as held,
   and `.cw_get()` loads it for the step reading it.
+- A step may have a `note` (why it is there, with `note_at`): `add(note =)`, `note()`, the
+  page's `workflow_note`. It is text only (`.note_text()`: control characters dropped, at most
+  `.note_max`), kept in `$snapshot()` (version 2), copies and `$code()` (comment lines under
+  the step's label), never in a key. The page holds R's redraws while one is edited
+  (`workflowHeld()`), as during a drag.
 - Page messages carry `wf` (the tab). `workflow_tab` adds (with `input`), renames, removes,
   activates and sets a tab's `input`; `workflow_project` opens, makes, copies, renames and
   deletes workflow projects; the ask `workflow_projects` lists the lineage's for the pane's
@@ -531,7 +536,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 19)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 20)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.

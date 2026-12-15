@@ -627,7 +627,7 @@ test_that("a saved workflow's values are checked as set() checks them", {
     expect_identical(d$id, ch$steps()$id)
     expect_false(grepl("system", r2$ch$code()))
     expect_identical(r2$ch$nodes()$name, c("pcs", "pcs_n"))
-    expect_identical(r2$ch$restore(list(version = 2L), function(f) NULL),
+    expect_identical(r2$ch$restore(list(version = 3L), function(f) NULL),
         "the workflow (saved by another version)")
 })
 
@@ -1249,6 +1249,49 @@ test_that("the steps show as lines, or as glyphs in a narrow tray its edge is dr
     br$js("document.querySelector('.wf-sym-tools [data-wfmode=tab]').click()")
     expect_true(browser_wait(br, "window.__giottolens.store.getState().workflowLayout === 'compact'", 30))
     expect_true(browser_wait(br, "document.querySelector('.drawer-head [data-wfmode=tab]')?.classList.contains('active')", 30))
+    expect_length(br$errors(), 0L)
+})
+
+test_that("a step's note shows on its line and is edited in place, R's updates waiting meanwhile", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    lens_fresh_workflows(fx)
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    ch <- v$workflow()
+    expect_true(pump_until(function() ch$ready(), 60))
+    ch$add("pca", params = list(feats_to_use = "all"), note = "all features: a small panel")
+    ch$add("umap")
+    br$js("document.querySelector('.wf-layouts [data-layout=compact]').click()")
+    expect_true(browser_wait(br, "document.querySelectorAll('.wf-line').length === 2", 30))
+    expect_identical(br$js("document.querySelector('.wf-line[data-step=pca] .wf-note-line')?.textContent"),
+        "all features: a small panel")
+    expect_false(br$js("!!document.querySelector('.wf-line[data-step=umap] .wf-note')"))
+
+    # Double-clicked, it is edited; R's changes wait until Enter takes it
+    br$js("document.querySelector('.wf-line[data-step=pca] .wf-note').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-line[data-step=pca] .wf-note-edit')", 30))
+    ch$set("umap", n_neighbors = 20)
+    pump_for(0.5)
+    expect_true(br$js("!!document.querySelector('.wf-line[data-step=pca] .wf-note-edit')"))
+    br$js("(() => { const t = document.querySelector('.wf-note-edit'); t.value = 'all features: 40 genes';
+        t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()")
+    expect_true(pump_until(function() identical(ch$steps()$note[[1L]], "all features: 40 genes"), 30))
+    expect_true(browser_wait(br,
+        "document.querySelector('.wf-line[data-step=pca] .wf-note-line')?.textContent === 'all features: 40 genes'", 30))
+
+    # A step with none: "add a note" in its open line; Escape drops what was typed
+    br$js("document.querySelector('.wf-line[data-step=umap] .wf-line-hd').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-line[data-step=umap] .wf-note-add')", 30))
+    br$js("document.querySelector('.wf-line[data-step=umap] .wf-note-add').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-line[data-step=umap] .wf-note-edit')", 30))
+    br$js("(() => { const t = document.querySelector('.wf-note-edit'); t.value = 'dropped';
+        t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); })()")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-line[data-step=umap] .wf-note-add')", 30))
+    expect_identical(ch$steps()$note[[2L]], "")
     expect_length(br$errors(), 0L)
 })
 
@@ -1939,6 +1982,7 @@ test_that("a workflow a Lens save holds moves into a workflow project when the s
     f <- file.path(td, "lens", tag, "state.json")
     st <- jsonlite::fromJSON(f, simplifyVector = FALSE)
     st$workflow <- r$ch$snapshot()
+    st$workflow$version <- 1L   # what saves held, before workflow projects
     st$workflow$input <- st$workflow$checkpoints <- NULL
     .write_json_atomic(st, f)
     v$close()
@@ -1953,4 +1997,55 @@ test_that("a workflow a Lens save holds moves into a workflow project when the s
     # Once: opening it again does not make another
     suppressMessages(v2$open_save("old", discard = TRUE))
     expect_identical(nrow(v2$workflow_projects()), 1L)
+})
+
+test_that("a step's note is kept with it, its code, copies and saves, never in its key", {
+    r <- lens_workflow_local()
+    ch <- r$ch
+    ch$add("filter", note = "  QC as in the paper\r\n")
+    ch$add("pca")
+    expect_identical(ch$steps()$note, c("QC as in the paper", ""))
+    key <- r$priv$plan()$pca$key
+    ch$note("pca", "10 PCs: the elbow\nis at 8")
+    expect_identical(r$priv$plan()$pca$key, key)
+    expect_match(ch$code(), "\n#   10 PCs: the elbow\n#   is at 8\n", fixed = TRUE)
+    expect_identical(ch$state()$steps[[2L]]$note, "10 PCs: the elbow\nis at 8")
+    expect_true(is.numeric(ch$state()$steps[[2L]]$note_at))
+    expect_error(ch$note("pca", strrep("x", 2001L)), "at most 2,000 characters")
+    expect_error(ch$note("pca", c("a", "b")), "one string")
+    expect_error(ch$note("nope", "x"), "no step 'nope'")
+    expect_error(ch$add("umap", note = 1), "one string")
+    # Copies keep it
+    ch$copy("pca")
+    grp <- ch$paste()
+    copy <- Filter(function(i) identical(i$group, grp), r$priv$loose)[[1L]]
+    expect_identical(copy$note, "10 PCs: the elbow\nis at 8")
+    ch$note("filter", "")
+    expect_identical(ch$steps()$note[[1L]], "")
+
+    # Saved and read back
+    ch$note("filter", "QC")
+    snap <- jsonlite::fromJSON(.bundle_json(ch$snapshot()), simplifyVector = FALSE)
+    expect_identical(snap$version, 2L)
+    r2 <- lens_workflow_local()
+    r2$ch$restore(snap, function(f) NULL)
+    expect_identical(r2$ch$steps()$note, ch$steps()$note)
+    expect_equal(r2$priv$spine$pca$note_at, r$priv$spine$pca$note_at)
+    # A note that is not text is left out; one too long is cut
+    bad <- snap
+    bad$spine[[2L]]$note <- list(1, 2)
+    bad$spine[[1L]]$note <- strrep("y", 3000L)
+    r3 <- lens_workflow_local()
+    expect_true("pca's note" %in% r3$ch$restore(bad, function(f) NULL))
+    expect_identical(r3$ch$steps()$note, c(strrep("y", 2000L), ""))
+    # Version 1 (no notes) still reads; a later version does not
+    old <- snap
+    old$version <- 1L
+    for (i in seq_along(old$spine)) old$spine[[i]]$note <- old$spine[[i]]$note_at <- NULL
+    r4 <- lens_workflow_local()
+    expect_false("the workflow (saved by another version)" %in% r4$ch$restore(old, function(f) NULL))
+    expect_identical(r4$ch$steps()$note, c("", ""))
+    old$version <- 3L
+    expect_identical(lens_workflow_local()$ch$restore(old, function(f) NULL),
+        "the workflow (saved by another version)")
 })
