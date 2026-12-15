@@ -126,6 +126,7 @@ interface Step {
   note?: string | null; note_at?: number | null;
   // A code step's code (set from R only: shown, never sent back) and whether it is accepted
   code?: string | null; accepted?: boolean | null;
+  explorable?: boolean;    // a snapshot of what it made to show: a Save step's or a checkpoint
   reads_from: string[]; params: Param[]; tables: Table[]; outputs?: Output[];
   needs?: (Need & { below?: string | null })[];
 }
@@ -692,6 +693,17 @@ function runButton(c: Step): HTMLButtonElement {
   run.addEventListener('click', e => { e.stopPropagation(); toR('workflow_run', { through: c.id }); });
   return run;
 }
+// Shows the object the step made in the viewer, from its snapshot (R's
+// explore()); the work on the object shown is kept with its own (adr/0044)
+function exploreButton(c: Step): HTMLButtonElement | null {
+  if (!c.explorable) return null;
+  const b = el('button', 'an-btn wf-explore') as HTMLButtonElement;
+  b.title = 'explore: show the object this step made in the viewer';
+  b.append(icon('scan-eye'));
+  b.disabled = !isConnected();
+  b.addEventListener('click', e => { e.stopPropagation(); toR('workflow_explore', { id: c.id }); });
+  return b;
+}
 function removeButton(c: Step): HTMLButtonElement {
   const rm = el('button', 'an-btn wf-remove') as HTMLButtonElement;
   rm.title = 'remove this step';
@@ -747,7 +759,8 @@ export function stepEl(c: Step, h: WorkflowHelpers): HTMLElement {
   if (follow.length) hd.append(chip(`${follow.length}`, 'wf-chip-follow',
     `${follow.join(', ')} continue${follow.length === 1 ? 's' : ''} from this save, and run${follow.length === 1 ? 's' : ''} when it saves anew`,
     'git-branch'));
-  hd.append(el('span', 'an-badge', statusText(c)), runButton(c), removeButton(c));
+  const ex = exploreButton(c);
+  hd.append(el('span', 'an-badge', statusText(c)), ...(ex ? [ex] : []), runButton(c), removeButton(c));
   hd.addEventListener('click', () => {
     if (expanded.has(c.id)) expanded.delete(c.id); else expanded.add(c.id);
     box.classList.toggle('an-collapsed');
@@ -1184,6 +1197,8 @@ function lineEl(c: Step, h: WorkflowHelpers): HTMLElement {
   hd.append(el('span', 'wf-line-fill'));
   for (const p of takes(c)) hd.append(chip(p.wire!.node, 'wf-chip-var wf-wire' + (p.wire!.override ? ' wf-wire-off' : ''),
     takesText(c, p)));
+  const ex = exploreButton(c);
+  if (ex) hd.append(ex);
   hd.append(runButton(c), removeButton(c));
   hd.addEventListener('click', () => {
     if (open) expanded.delete(c.id); else { expanded.add(c.id); reveal = c.id; }

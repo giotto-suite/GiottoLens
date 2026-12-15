@@ -39,8 +39,9 @@ session at a time, so a working bundle now has an id of its own (`work`, folder
   viewer holds is restored as a save is, then removed (`reopen_session()`); else the new
   bundle starts empty. `open_save()` does not reopen one under the bundle it opens.
 - **A session keeps its snapshot.** Setting a session aside, and `close()` keeping work, set
-  `keep = TRUE` on its snapshot, as `save()` does, so a hand-over snapshot or a workflow
-  checkpoint explored is not tombstoned or pruned under it.
+  `keep = TRUE` on its snapshot, as `save()` does, so a hand-over snapshot is not tombstoned
+  or pruned under it. A workflow checkpoint is overwritten by its step's next run, so
+  exploring one shows a kept copy of it (`<step>_explored`) rather than the checkpoint.
 - **A session goes with its snapshot.** Deleting a snapshot (adr/0039) deletes its sessions
   that no viewer holds, and its confirm says so; saves on it stay.
 
@@ -51,8 +52,9 @@ A named save (adr/0026) stays: a frozen copy of a session under a name.
 - The tag fixes the cells, so a session's cell-ordered work (metadata, `ids` rules, panels
   with `_idx`) always fits when reopened; no fingerprint check is needed for a session's own
   bundle.
-- Exploring keeps snapshots: every checkpoint opened from a workflow becomes kept. They show
-  in the snapshot tree and are deleted from it; nothing deletes them on its own.
+- Exploring keeps snapshots: every checkpoint opened from a workflow gets a kept copy, reused
+  when explored again. They show in the snapshot tree and are deleted from it; nothing deletes
+  them on its own.
 - Sessions pile up in the project, one per snapshot explored with work. The start page lists
   them as recovered work, as before; listing them by snapshot is still to do.
 - `add_image()` asks only a tab on the current load: a tab still reloading opens the image

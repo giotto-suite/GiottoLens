@@ -1879,6 +1879,31 @@ LensViewer <- R6::R6Class("LensViewer",
             ch
         },
 
+        #' @description Experimental: show the object a workflow step made, from
+        #'   its snapshot: a Save step's, or the checkpoint of an object step,
+        #'   kept as a snapshot of its own (`<step>_explored`, `keep = TRUE`) so
+        #'   that running the step again does not replace it under the viewer;
+        #'   exploring the same checkpoint again opens that one. The work on the
+        #'   object shown is kept with its snapshot, as `set_object()` keeps it.
+        #' @param step The step's id in the workflow
+        #' @param wf The workflow's id (see `workflows()`); `NULL`, the active one
+        #' @returns The name of the snapshot shown, invisibly
+        explore = function(step, wf = NULL) {
+            site <- "LensViewer$explore"
+            private$need_object(site)
+            if (!is.null(wf) && !(is.character(wf) && length(wf) == 1L))
+                stop("[", site, "] `wf` must be one workflow id", call. = FALSE)
+            ch <- (private$lens_workflows %||% private$start_workflow(site))$get(wf)
+            t <- ch$snapshot_of(step)
+            src <- private$project
+            name <- if (isTRUE(t$checkpoint)) private$explored(src, t, site) else t$name
+            private$check_work(site, FALSE)
+            on.exit(private$discard_next <- FALSE, add = TRUE)
+            private$open_snapshot(src, name, site = site)
+            private$add_log("explore", list(step = step, snapshot = name))
+            invisible(name)
+        },
+
         #' @description Experimental: the workflow project open, set up by the
         #'   first call or when the workflow pane opens: the workflows (the
         #'   pane's tabs) over the lineage of the object shown, kept in its
@@ -2334,6 +2359,30 @@ LensViewer <- R6::R6Class("LensViewer",
                 cells = function(name) private$saved_ids(name, "LensViewer"),
                 drop = function(prefix) .drop_snapshots(src, prefix))
         },
+        # A kept snapshot of the checkpoint `t$tag` (from snapshot_of()), to
+        # explore: the one made of it before, else a new one, which a rerun of
+        # its step does not replace
+        explored = function(src, t, site) {
+            info <- GiottoDisk::snapshotInfo(src)
+            info <- info[!info$deleted, , drop = FALSE]
+            from <- vapply(info$extra, function(x) as.character(x$lens_explore %||% NA), "")
+            hit <- info$name[from %in% t$tag]
+            if (length(hit)) return(hit[[1L]])
+            cp <- info$name[info$tag == t$tag]
+            if (!length(cp))
+                stop("[", site, "] the checkpoint of '", t$label, "' is gone: run it again",
+                    call. = FALSE)
+            x <- private$load_snapshot(cp[[1L]], src@path)
+            base <- paste0(.wp_slug(t$label), "_explored")
+            name <- base
+            n <- 1L
+            while (name %in% info$name) name <- paste0(base, "_", n <- n + 1L)
+            suppressMessages(GiottoDisk::snapshotSave(src, x, name = name, keep = TRUE,
+                creator = "GiottoLens", session = private$session_id,
+                method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
+                extra = list(lens_explore = t$tag), verbose = FALSE))
+            name
+        },
         # The workflow project in folder `dir`, read
         read_workflows = function(dir, site) {
             j <- .read_bundle_json(file.path(dir, "workflow.json"))
@@ -2554,6 +2603,8 @@ LensViewer <- R6::R6Class("LensViewer",
                 workflow_pick = private$color_item(ch$feature_item(one(dat$id), one(dat$feat)),
                     function(r) if (!is.null(r$error)) private$report("error", r$error)),
                 workflow_run = ch$start(if (!is.null(dat$through)) one(dat$through)),
+                # The object a step made, shown: the viewer switches (adr/0044)
+                workflow_explore = self$explore(one(dat$id), wf = dat$wf),
                 workflow_cancel = ch$cancel())
         }, error = function(e) {
             # To the page asking (for_page()), adr/0034
@@ -4577,6 +4628,7 @@ LensViewer <- R6::R6Class("LensViewer",
                             priv$analysis_message(ws, parsed$type, dat),
                         workflow_open = , workflow_add = , workflow_move = , workflow_remove = , workflow_set = ,
                         workflow_note = ,
+                        workflow_explore = ,
                         workflow_op_add = , workflow_op_move = , workflow_op_remove = ,
                         workflow_op_set = , workflow_node_add = , workflow_node_set = ,
                         workflow_node_rename = , workflow_node_remove = , workflow_connect = ,

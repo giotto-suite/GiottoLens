@@ -59,6 +59,11 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* Explore: a workflow step that has run shows the object it made in the viewer (its button,
+  or `viewer$explore(step)`). A Save step's snapshot is opened; another step's checkpoint is
+  kept as a snapshot of its own (`<step>_explored`) so a rerun does not replace it, and is
+  reused when explored again. The work on the object shown is kept with its snapshot.
+
 * Each snapshot has its own session. Switching the viewer to another snapshot or object no
   longer refuses or drops the work on the one shown: it is kept in the project and comes back
   when that snapshot is opened again, and the snapshot is kept from pruning. `discard = TRUE`

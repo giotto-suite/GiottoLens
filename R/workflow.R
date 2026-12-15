@@ -1462,6 +1462,34 @@
             invisible(self)
         },
 
+        # The snapshot of the object step `id` made, to explore it: a Save
+        # step's (list(name, tag)), or the checkpoint of its object
+        # (list(tag, checkpoint = TRUE, label)). Stops saying why there is none.
+        snapshot_of = function(id) {
+            site <- "LensWorkflow$snapshot_of"
+            if (!identical(private$home(id), "spine"))
+                stop("[", site, "] '", id, "' is detached: it does not run", call. = FALSE)
+            e <- private$plan()[[id]]
+            r <- private$results[[id]]
+            if (is.null(e$key) || !identical(r$key, e$key))
+                stop("[", site, "] '", id, "' has not run since it last changed: run it first",
+                    call. = FALSE)
+            if (identical(e$step, "save")) {
+                if (!identical(private$resolve(e$p$name), r$res$tag))
+                    stop("[", site, "] '", e$p$name, "' was saved again elsewhere since '", id,
+                        "' saved it", call. = FALSE)
+                return(list(name = e$p$name, tag = r$res$tag, checkpoint = FALSE))
+            }
+            if (!isTRUE(e$object))
+                stop("[", site, "] '", id, "' passes its object on unchanged: explore the step ",
+                    "that made it", call. = FALSE)
+            tag <- private$checkpoint_of(e$okey)
+            if (is.null(tag))
+                stop("[", site, "] '", id, "' has no checkpoint of its object (checkpoints are ",
+                    "off, or it holds polygons or points in memory)", call. = FALSE)
+            list(tag = tag, checkpoint = TRUE, label = private$step_label(id))
+        },
+
         # Add a code step: `code` (text) run over `g` where a library step's
         # chunk would be, at position `at` (default: the end), named `label`.
         # `writes` lists the items it makes (list(kind, name), `type` for an
@@ -2123,6 +2151,9 @@
                     kind = step$kind, object = step$object, declared = e$declared,
                     note = inst$note, note_at = inst$note_at,
                     code = inst$code, accepted = if (!is.null(inst$code)) .code_accepted(inst$code),
+                    # Whether snapshot_of() has a snapshot for it: a Save step's, or a checkpoint
+                    explorable = identical(st$status, "done") && (identical(step$kind, "save") ||
+                        (isTRUE(e$object) && !is.null(e$okey) && !is.null(private$checkpoint_of(e$okey)))),
                     method = if (!is.null(step$methods)) {
                         m <- step$methods$list[[inst$values$method]]
                         m$label %||% m$id
