@@ -23,6 +23,7 @@ export interface Registration {
   orient: Affine;              // pixels → the image's own pane: flips, quarter turns
   preview: boolean;            // the image drawn with the fit over the reference
   link: boolean;               // the two panes move together (with a fit)
+  partners?: boolean;          // each pane also draws the other's points through the fit (default true)
 }
 
 // Row 0 at the top of the image's pane

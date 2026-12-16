@@ -47,6 +47,10 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
     { title: 'Canvas', items: [
       { id: 'background', label: 'Background color', kind: 'color',
         title: 'Color behind the cells; unset, the theme\'s.' },
+      { id: 'landmark_image_color', label: 'Landmarks on the image', kind: 'color',
+        title: 'Color of registration points on the image being registered (the left pane).' },
+      { id: 'landmark_reference_color', label: 'Landmarks on the reference', kind: 'color',
+        title: 'Color of registration points on the reference (the main view).' },
     ] },
   ] },
   { title: 'Cells', groups: [{ title: null, items: [

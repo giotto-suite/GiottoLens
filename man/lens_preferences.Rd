@@ -55,6 +55,11 @@ The spatial view and scatter plots are dark in every theme (see
 \item \code{outline_color}, \code{outline_width}, \code{outline_opacity}: cell outlines.
 \item \code{selection_color}: the color selected cells draw in, \code{"#rrggbb"} (see
 \link{LensViewer} \verb{$set_selection_color()}).
+\item \code{landmark_image_color}, \code{landmark_reference_color} ("Landmarks on the
+image", "Landmarks on the reference"): registration points (see
+\link{LensViewer} \verb{$register_image()}) on the image being registered and on
+the reference, \code{"#rrggbb"}. Cyan and magenta by default, so neither
+matches the pink of an H&E or the blue of a DAPI image.
 \item \code{fill_opacity}: polygon fill opacity of a colored cell.
 \item \code{draw_polygons}: \code{"off"} draws cells with polygons as their mark at every
 zoom, never their polygons (a viewer's own: \link{LensViewer} \verb{$set_mark(polygons =)}).

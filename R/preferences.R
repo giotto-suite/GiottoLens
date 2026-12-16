@@ -28,6 +28,8 @@
     background = list(type = "color", default = "#0d1117"),
     outline_color = list(type = "color", default = "#000000"),
     selection_color = list(type = "color", default = "#ffdc32"),
+    landmark_image_color = list(type = "color", default = "#50dcff"),
+    landmark_reference_color = list(type = "color", default = "#ff50c8"),
     outline_width = list(type = "number", default = 1, min = 0, max = 10),
     draw_polygons = list(type = "choice", default = "on", choices = c("on", "off")),
     polygons_max_cells = list(type = "number", default = 5000000L, min = 0, max = 1e9,
@@ -168,6 +170,11 @@
 #' * `outline_color`, `outline_width`, `outline_opacity`: cell outlines.
 #' * `selection_color`: the color selected cells draw in, `"#rrggbb"` (see
 #'   [LensViewer] `$set_selection_color()`).
+#' * `landmark_image_color`, `landmark_reference_color` ("Landmarks on the
+#'   image", "Landmarks on the reference"): registration points (see
+#'   [LensViewer] `$register_image()`) on the image being registered and on
+#'   the reference, `"#rrggbb"`. Cyan and magenta by default, so neither
+#'   matches the pink of an H&E or the blue of a DAPI image.
 #' * `fill_opacity`: polygon fill opacity of a colored cell.
 #' * `draw_polygons`: `"off"` draws cells with polygons as their mark at every
 #'   zoom, never their polygons (a viewer's own: [LensViewer] `$set_mark(polygons =)`).

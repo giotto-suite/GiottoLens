@@ -12,7 +12,7 @@ import { listDrawer } from '../panels/drawer.ts';
 import { noteRuleSeq, syncRuleSeq } from '../selection/selection.ts';
 import { SCALE_PRESETS, MAX_SCALE_COLORS } from '../render/colors.ts';
 import { isItemKey, parseItemKey, needItems, primeItem, scaleKey, itemColumn } from '../data/items.ts';
-import { startRegistration, registrationPayload } from '../ui/registration.ts';
+import { startRegistration, registrationPayload, onMainView } from '../ui/registration.ts';
 import { apply, compose } from '../data/registration.ts';
 import { THEMES } from '../ui/theme.ts';
 import { setModule, isModule } from '../panels/modules.ts';
@@ -202,7 +202,7 @@ export function initRemote() {
   // `fixed_ref` in reference pixels; `alignment` (image pixels → reference
   // pixels, as [a, b, c, d, e, f]) places the image before any fit. Returns
   // the registration as R keeps it
-  onMessage('set_registration', ({ image, reference, landmarks, alignment, reset, mode }) => {
+  onMessage('set_registration', ({ image, reference, landmarks, alignment, reset, mode, link, preview, partners }) => {
     if (reset) {
       actions.setRegistration(null);
       if (store.getState().mode === 'landmark') actions.setMode('pan');
@@ -222,8 +222,14 @@ export function initRemote() {
       base: alignment ? compose(refT, alignment) : undefined,
       landmarks: lms ?? (same ? reg.landmarks : undefined),
     });
+    const flags = Object.fromEntries(Object.entries({ link, preview, partners })
+      .filter(([, v]) => typeof v === 'boolean'));
+    if (Object.keys(flags).length) actions.patchRegistration(flags);
     if (mode === true) actions.setMode('landmark');
     if (mode === false && store.getState().mode === 'landmark') actions.setMode('pan');
+    // A pane already shown follows the main view now; one still opening does in fitPane()
+    const vs = spatialView()?.viewState;
+    if (link === true && vs) onMainView(vs);
     return registrationPayload(store.getState().registration);
   });
 

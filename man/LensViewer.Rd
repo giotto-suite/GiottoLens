@@ -1165,7 +1165,10 @@ least-squares affine fit. The result is kept in \verb{$registration}.
   reference = NULL,
   alignment = NULL,
   keypoints = NULL,
-  tool = TRUE
+  tool = TRUE,
+  link = NULL,
+  preview = NULL,
+  partners = NULL
 )}
     \if{html}{\out{</div>}}
   }
@@ -1184,6 +1187,17 @@ pixels to reference pixels, or a Xenium Explorer
 pixels), or a Xenium Explorer \code{keypoints.csv}. They replace the
 current pairs.}
       \item{\code{tool}}{Open the landmark tool (default \code{TRUE}).}
+      \item{\code{link}}{Link the two panes through the fit, as the register
+panel's "link views": the image's pane shows what the main view
+shows, at the same scale, and moving either moves the other.
+\code{NULL} (default) keeps the current setting.}
+      \item{\code{preview}}{Draw the image on the reference in the main view, as
+"preview on reference". \code{NULL} (default) keeps the current setting.}
+      \item{\code{partners}}{Draw each pane's partner points too: with a fit, the
+other image's points where the fit puts them, joined to their
+own, as "show partner points" (on at the start). \code{FALSE} shows
+each image's own points only. \code{NULL} (default) keeps the current
+setting.}
     }
     \if{html}{\out{</div>}}
   }
