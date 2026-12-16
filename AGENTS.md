@@ -662,7 +662,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   mode enters registration. The panels toggle (the bottom bar's right end, `initPanelsToggle()`) is `focusView('spatial')` with the tray hidden:
   focus before the dock widens, let go after it narrows.
 - The selection bar (`ui/selbar.js`, static markup with ids in `index.html`, outside the
-  dock) shows R's connection with the stop button (`close`; also on the start page,
+  dock) shows the viewer's name (`.selbar-brand`, static text), R's connection with the stop button (`close`; also on the start page,
   `initRStatus()`), the combine mode's symbol (`#sel-mode`), the page's selection count (a
   fixed minimum width), the status line (or a notice in its place, `#notice`) and, at its
   right end, the log button (`#btn-log`).
