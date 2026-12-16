@@ -1317,6 +1317,11 @@
       padding: 0 8px; background: var(--bg-1); border-top: 1px solid var(--bg-2); font-size: 11px; color: var(--fg-2);
     }
     .selbar-sel { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+    /* The viewer's name at the bar's left end: the suite's wordmark, "Giotto" bold, then light */
+    .selbar-brand { display: flex; align-items: center; padding: 0 10px 0 2px; margin-right: 4px;
+      border-right: 1px solid var(--bg-2); font-size: 12px; color: var(--fg-1); white-space: nowrap; user-select: none; }
+    .selbar-brand b { font-weight: 700; }
+    .selbar-brand span { font-weight: 300; }
     /* Wide enough for any count, so the chips after it stay put */
     #sel-count { color: var(--sel); margin: 0 6px; min-width: 18ch; white-space: nowrap; }
     /* How many rules make the selection; opens the selection panel */
@@ -1688,6 +1693,7 @@
 
     <!-- The page's selection count (ui/selbar.js) and the status line -->
     <div id="selection-bar">
+      <span class="selbar-brand" title="GiottoLens, part of the Giotto suite"><b>Giotto</b><span>Lens</span></span>
       <span class="r-status" id="r-status" title="R: connecting"></span>
       <button class="tool-btn" id="btn-close" title="stop the viewer (viewer$close())" disabled><i data-lucide="power"></i></button>
       <div class="selbar-sel">
