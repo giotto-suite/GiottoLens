@@ -2,15 +2,18 @@
 // 'moving' (the image's own pane, in its orientation) or 'fixed' (the main
 // view, data coordinates). A pane's own points are filled and can be dragged;
 // with a fit, the other pane's points are drawn hollow where the fit puts
-// them, joined to their partner, and each pair is numbered.
+// them, joined to their partner (unless `partners` is false), and each pair is numbered.
 import { ScatterplotLayer, LineLayer, TextLayer } from 'deck.gl';
 import { apply, compose, invert, registrationFit, type Registration, type XY, type Affine } from '../data/registration.ts';
-import { canvasColor } from '../ui/theme.ts';
+import { canvasColor, hexRGBA } from '../ui/theme.ts';
+import { prefs } from '../core/prefs.ts';
 
 export type Side = 'moving' | 'fixed';
-// Each side's colour, from the --canvas-moving and --canvas-fixed tokens
+// Each side's colour: preferences landmark_image_color (the image registered)
+// and landmark_reference_color. Cyan and magenta by default, so neither is the
+// colour of the stain it usually sits on (pink H&E, blue DAPI)
 export const sideColor = (w: Side): [number, number, number] => {
-  const [r, g, b] = canvasColor(w);
+  const [r, g, b] = hexRGBA(w === 'moving' ? prefs().landmark_image_color : prefs().landmark_reference_color);
   return [r, g, b];
 };
 
@@ -49,7 +52,10 @@ const colorOf = sideColor;
 
 export function landmarkLayers(reg: Registration, side: Side, drag: LandmarkDrag | null,
                                onHover?: (info: any) => void) {
-  const { own, other, links } = landmarkPoints(reg, side, drag);
+  const pts = landmarkPoints(reg, side, drag);
+  const own = pts.own;
+  // partners off: each pane shows its own image's points only
+  const [other, links] = reg.partners === false ? [[], []] : [pts.other, pts.links];
   return [
     new LineLayer<{ from: XY; to: XY }>({
       id: `lm-${side}-links`, data: links,

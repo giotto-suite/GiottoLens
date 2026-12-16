@@ -1,5 +1,16 @@
 # GiottoLens (development version)
 
+* `viewer$register_image()` takes `link`, `preview` and `partners`, the register panel's
+  "link views", "preview on reference" and the new "show partner points" (off: each pane
+  shows its own image's points only, without the other's mapped through the fit). Linked,
+  the image's pane also follows camera moves made from R (`set_view()`, `zoom_to()`), not
+  only drags in the main view.
+
+* Registration points are cyan on the image being registered and magenta on the reference
+  (they were the other way round), so they no longer sit pink on an H&E or blue on DAPI.
+  Preferences `landmark_image_color` and `landmark_reference_color` change them
+  (`lens_preferences()`, or the Preferences dialog's Canvas section).
+
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and

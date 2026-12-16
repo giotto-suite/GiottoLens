@@ -3,6 +3,7 @@
 // pairs with their residuals (adr/0014).
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
+import { onPrefs } from '../core/prefs.ts';
 import { sideColor } from '../render/landmarks.ts';
 import { registrationFit, completePairs, MIN_PAIRS } from '../data/registration.ts';
 import { registering, pending, startRegistration, flipImage, rotateImage, onMainView } from '../ui/registration.ts';
@@ -52,9 +53,10 @@ export function createRegisterPanel(body: HTMLElement): PanelHandle {
   btns.append($start, ...orient, $reset);
   const preview = check('preview on reference', 'reg-preview');
   const link = check('link views', 'reg-link');
+  const partners = check('show partner points', 'reg-partners');
   const $status = el('div', { className: 'reg-status' });
   const $list = el('div', { className: 'reg-list' });
-  root.append(row('image', $image), row('reference', $ref), btns, preview.r, link.r, $status, $list);
+  root.append(row('image', $image), row('reference', $ref), btns, preview.r, link.r, partners.r, $status, $list);
   body.append(root);
   createIcons({ icons, root: btns });
 
@@ -83,6 +85,7 @@ export function createRegisterPanel(body: HTMLElement): PanelHandle {
   orient[2].addEventListener('click', () => rotateImage(1));
   orient[3].addEventListener('click', () => rotateImage(-1));
   preview.input.addEventListener('change', () => actions.patchRegistration({ preview: preview.input.checked }));
+  partners.input.addEventListener('change', () => actions.patchRegistration({ partners: partners.input.checked }));
   link.input.addEventListener('change', () => {
     actions.patchRegistration({ link: link.input.checked });
     const vs = spatialView()?.viewState;
@@ -104,6 +107,8 @@ export function createRegisterPanel(body: HTMLElement): PanelHandle {
     preview.input.disabled = !reg;
     link.input.checked = !!reg?.link;
     link.input.disabled = !fit;
+    partners.input.checked = reg?.partners !== false;
+    partners.input.disabled = !reg;
 
     const done = reg ? completePairs(reg).length : 0;
     const open = reg && pending(reg);
@@ -133,5 +138,9 @@ export function createRegisterPanel(body: HTMLElement): PanelHandle {
   const unsub = store.subscribe(s => [s.registration, s.mode], render,
     { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] });
 
-  return { destroy: unsub };
+  const unprefs = onPrefs((next, prev) => {
+    if (next.landmark_image_color !== prev.landmark_image_color ||
+        next.landmark_reference_color !== prev.landmark_reference_color) render();
+  });
+  return { destroy: () => { unsub(); unprefs(); } };
 }

@@ -10,7 +10,7 @@ import { Matrix4 } from '@math.gl/core';
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { sendToR } from '../core/comms.js';
-import { setViewState } from '../data/schedule.js';
+import { setViewState, onSetView } from '../data/schedule.js';
 import { requestRender } from '../render/schedule.js';
 import { imageLayer } from '../render/image-layer.ts';
 import { landmarkLayers, type Side, type LandmarkDrag } from '../render/landmarks.ts';
@@ -52,6 +52,7 @@ export function startRegistration(image: string, reference: string | null,
     orient: same ? prev.orient ?? UPRIGHT : UPRIGHT,
     preview: same ? !!prev.preview : false,
     link: same ? !!prev.link : false,
+    partners: same ? prev.partners !== false : true,
   });
   actions.setImage(image, { show: true });
   if (reference) actions.setImage(reference, { show: true });
@@ -222,6 +223,9 @@ function fitPane() {
   const zoom = fitZoom(x1 - x0, y1 - y0, { width: pane.clientWidth, height: pane.clientHeight }) - 0.2;
   _vs = { target: [(x0 + x1) / 2, (y0 + y1) / 2, 0], zoom, minZoom: zoom - 3, maxZoom: zoom + 14 };
   _deck.setProps({ viewState: _vs });
+  // Linked with a fit: show what the main view shows, at its scale, not the whole image
+  const main = spatialView()?.viewState;
+  if (reg.link && main) onMainView(main);
   requestRender();
 }
 
@@ -231,8 +235,23 @@ function paneViewChange(vs: any) {
   const reg = store.getState().registration;
   const m = reg?.link && paneToData(reg);
   const main = spatialView()?.viewState;
-  if (m && main) setViewState(mapView(vs, m, main));
+  if (m && main) {
+    _fromPane = true;
+    try { setViewState(mapView(vs, m, main)); } finally { _fromPane = false; }
+  }
   requestRender();
+}
+
+// Camera moves not made by deck.gl's controller (R's set_view(), zoom_to(), a
+// fit) go through setViewState(): linked, the pane follows those too, except the
+// main view's own echo of a pane move
+// (registered on the first attach: at module load, schedule.js is not yet initialized)
+let _fromPane = false;
+let _hooked = false;
+function followSetView() {
+  if (_hooked) return;
+  _hooked = true;
+  onSetView((vs: any) => { if (!_fromPane) onMainView(vs); });
 }
 
 // The main view moved: with linked panes, the image's pane follows
@@ -327,6 +346,7 @@ function initPaneInput(view: SpatialView) {
 // is registered. Returns what the view calls when it closes: the pane's Deck
 // goes with it and gives back its WebGL context.
 export function attachRegistration(view: SpatialView): () => void {
+  followSetView();
   initPaneInput(view);
   syncPane();
   return () => {

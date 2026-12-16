@@ -1379,8 +1379,23 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   pixels), or a Xenium Explorer `keypoints.csv`. They replace the
         #'   current pairs.
         #' @param tool Open the landmark tool (default `TRUE`).
+        #' @param link Link the two panes through the fit, as the register
+        #'   panel's "link views": the image's pane shows what the main view
+        #'   shows, at the same scale, and moving either moves the other.
+        #'   `NULL` (default) keeps the current setting.
+        #' @param preview Draw the image on the reference in the main view, as
+        #'   "preview on reference". `NULL` (default) keeps the current setting.
+        #' @param partners Draw each pane's partner points too: with a fit, the
+        #'   other image's points where the fit puts them, joined to their
+        #'   own, as "show partner points" (on at the start). `FALSE` shows
+        #'   each image's own points only. `NULL` (default) keeps the current
+        #'   setting.
         register_image = function(image = NULL, reference = NULL, alignment = NULL,
-                                  keypoints = NULL, tool = TRUE) {
+                                  keypoints = NULL, tool = TRUE, link = NULL, preview = NULL,
+                                  partners = NULL) {
+            for (a in list(list("link", link), list("preview", preview), list("partners", partners)))
+                if (!is.null(a[[2L]]) && !(is.logical(a[[2L]]) && length(a[[2L]]) == 1L && !is.na(a[[2L]])))
+                    stop("[LensViewer] `", a[[1L]], "` must be TRUE, FALSE or NULL", call. = FALSE)
             for (nm in c(image, reference))
                 if (!is.character(nm) || length(nm) != 1L || !nm %in% private$image_names)
                     stop("[LensViewer] images must be among the viewer's images: ",
@@ -1391,7 +1406,8 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(alignment)) alignment <- as.list(.affine_vector(.read_alignment(alignment)))
             if (!is.null(keypoints)) keypoints <- .read_keypoints(keypoints)
             msg <- list(image = image, reference = reference, alignment = alignment,
-                landmarks = keypoints, mode = isTRUE(tool))
+                landmarks = keypoints, mode = isTRUE(tool), link = link, preview = preview,
+                partners = partners)
             r <- private$request("set_registration", msg[!vapply(msg, is.null, NA)])
             self$registration <- .parse_registration(r)
             invisible(self)
