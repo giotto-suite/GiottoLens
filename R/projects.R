@@ -299,10 +299,12 @@
 # what was picked)
 .dialog_last <- new.env(parent = emptyenv())
 
-# A path picked in a dialog: `kind` "folder" or "file", starting in folder
-# `path` when it exists, else in the folder last picked from, else the home
-# folder. NULL when the dialog is cancelled.
-.browse <- function(kind = c("folder", "file"), caption, path = NULL) {
+# A path picked in a dialog: `kind` "folder", "file" or "save" (a file to
+# write, offered as `name`), starting in folder `path` when it exists, else in
+# the folder last picked from, else the home folder. NULL when the dialog is
+# cancelled. The save dialogs run as commands ask before replacing a file
+# (.save_confirms()); RStudio's and option GiottoLens.dialog's may not.
+.browse <- function(kind = c("folder", "file", "save"), caption, path = NULL, name = NULL) {
     kind <- match.arg(kind)
     tool <- .dialog_tool()
     if (is.null(tool)) stop("no folder dialog in this R session", call. = FALSE)
@@ -311,10 +313,14 @@
     out <- switch(tool,
         option = getOption("GiottoLens.dialog")(kind, caption, path),
         rstudio = {
-            fun <- if (kind == "folder") rstudioapi::selectDirectory else rstudioapi::selectFile
-            if (is.null(path)) fun(caption = caption) else fun(caption = caption, path = path)
+            if (kind == "save") rstudioapi::selectFile(caption = caption, label = "Save",
+                path = file.path(path, name %||% ""), existing = FALSE)
+            else {
+                fun <- if (kind == "folder") rstudioapi::selectDirectory else rstudioapi::selectFile
+                if (is.null(path)) fun(caption = caption) else fun(caption = caption, path = path)
+            }
         },
-        .dialog_run(tool, kind, caption, path))
+        .dialog_run(tool, kind, caption, path, name))
     if (!is.character(out) || length(out) != 1L || is.na(out) || !nzchar(trimws(out))) return(NULL)
     out <- trimws(out)
     if (nchar(out) > 1L) out <- sub("[/\\\\]+$", "", out)
@@ -325,9 +331,15 @@
 
 .browse_folder <- function(caption = "Open a GiottoDisk project") .browse("folder", caption)
 
+# Whether the save dialog `.browse()` runs asks before replacing a file
+.save_confirms <- function(tool = .dialog_tool()) {
+    isTRUE(tool %in% c("osascript", "powershell", "zenity", "kdialog"))
+}
+
 # The operating system's dialog, run as a command; its output is the path
-.dialog_run <- function(tool, kind, caption, path) {
+.dialog_run <- function(tool, kind, caption, path, name = NULL) {
     folder <- kind == "folder"
+    save <- kind == "save"
     cmd <- switch(tool,
         osascript = {
             js <- paste(
@@ -336,18 +348,20 @@
                 "var folder = argv[1] === 'folder';",
                 "var app = $.NSApplication.sharedApplication;",
                 "app.setActivationPolicy(1);",
-                "var p = $.NSOpenPanel.openPanel;",
+                "var save = argv[1] === 'save';",
+                "var p = save ? $.NSSavePanel.savePanel : $.NSOpenPanel.openPanel;",
                 "p.message = argv[0];",
-                "p.canChooseDirectories = folder;",
-                "p.canChooseFiles = !folder;",
+                "if (save) { if (argv[3]) p.nameFieldStringValue = argv[3]; }",
+                "else { p.canChooseDirectories = folder; p.canChooseFiles = !folder;",
+                "  p.allowsMultipleSelection = false; }",
                 "p.canCreateDirectories = true;",
-                "p.allowsMultipleSelection = false;",
                 "if (argv[2]) p.directoryURL = $.NSURL.fileURLWithPathIsDirectory(argv[2], true);",
                 "app.activateIgnoringOtherApps(true);",
                 "if (p.runModal != 1) return '';",
                 "return ObjC.unwrap(p.URL.path);",
                 "}")
-            list("osascript", shQuote(c("-l", "JavaScript", "-e", js, caption, kind, path %||% "")))
+            list("osascript", shQuote(c("-l", "JavaScript", "-e", js, caption, kind, path %||% "",
+                name %||% "")))
         },
         powershell = {
             q <- function(s) paste0("'", gsub("'", "''", s), "'")
@@ -357,19 +371,25 @@
                     paste0("$d.Description = ", q(caption)),
                     if (!is.null(path)) paste0("$d.SelectedPath = ", q(path)),
                     "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }")
-                else c("$d = New-Object System.Windows.Forms.OpenFileDialog",
+                else c(paste0("$d = New-Object System.Windows.Forms.",
+                        if (save) "SaveFileDialog" else "OpenFileDialog"),
                     paste0("$d.Title = ", q(caption)),
                     if (!is.null(path)) paste0("$d.InitialDirectory = ", q(path)),
+                    if (save && !is.null(name)) paste0("$d.FileName = ", q(name)),
                     "if ($d.ShowDialog() -eq 'OK') { $d.FileName }"))
             enc <- jsonlite::base64_enc(iconv(paste(ps, collapse = "; "), to = "UTF-16LE",
                 toRaw = TRUE)[[1L]])
             list("powershell", c("-NoProfile", "-STA", "-EncodedCommand", gsub("\\s", "", enc)))
         },
         zenity = list("zenity", c("--file-selection", if (folder) "--directory",
+            if (save) c("--save", "--confirm-overwrite"),
             paste0("--title=", shQuote(caption)),
-            if (!is.null(path)) paste0("--filename=", shQuote(paste0(path, "/"))))),
-        kdialog = list("kdialog", c(if (folder) "--getexistingdirectory" else "--getopenfilename",
-            shQuote(path %||% path.expand("~")), "--title", shQuote(caption))))
+            if (!is.null(path)) paste0("--filename=", shQuote(paste0(path, "/", name %||% ""))))),
+        kdialog = list("kdialog", c(
+            if (folder) "--getexistingdirectory" else if (save) "--getsavefilename"
+            else "--getopenfilename",
+            shQuote(file.path(path %||% path.expand("~"), name %||% "")), "--title",
+            shQuote(caption))))
     out <- suppressWarnings(system2(cmd[[1L]], cmd[[2L]], stdout = TRUE, stderr = TRUE))
     status <- attr(out, "status") %||% 0L
     if (status != 0L) {

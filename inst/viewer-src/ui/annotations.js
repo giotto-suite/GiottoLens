@@ -2,6 +2,7 @@
 // name is edited, is a panel (panels/annotations.ts).
 import { store, actions } from '../core/store.ts';
 import { sendToR, onMessage } from '../core/comms.js';
+import { polysFromGeojson, polysToGeojson, withImported } from './annot-geom.ts';
 
 export function generateAnnotId() {
   return `ann_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -30,11 +31,21 @@ export function nameProblem(id, name) {
 // own. Later connects are reconnects: the page's own are the newer ones.
 export function annotationsFromR(rows) {
   return (rows ?? []).map(r => ({
-    id: generateAnnotId(), name: r.name, coords: JSON.parse(r.geojson).geometry.coordinates[0],
+    id: generateAnnotId(), name: r.name, polys: polysFromGeojson(r.geojson),
   }));
 }
 
+// An import's annotations (adr/0043), from the import window or R's
+// import_annotations(): those named in `replace` are replaced. R checked the
+// names: unique, and taken only where `replace` says.
+export function addImported({ annotations, replace }) {
+  const list = withImported(store.getState().annotations, annotations ?? [], replace ?? [], generateAnnotId);
+  actions.setAnnotations(list);
+  return (annotations ?? []).length;
+}
+
 export function initAnnotations() {
+  onMessage('add_annotations', d => ({ added: addImported(d) }));
   let restored = false;
   onMessage('restore', ({ annotations }) => {
     if (restored) return;
@@ -46,7 +57,7 @@ export function initAnnotations() {
     sendToR('annotations_update', {
       annotations: annotations.map(a => ({
         name: a.name,
-        geojson: JSON.stringify({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [a.coords] } }),
+        geojson: polysToGeojson(a.polys),
       })),
     });
   });

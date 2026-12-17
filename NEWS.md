@@ -1,5 +1,30 @@
 # GiottoLens (development version)
 
+* A file's polygons can be imported as annotations, the same as shapes drawn in the viewer
+  (adr/0043): GeoJSON, GeoPackage, Shapefile, KML, GML, WKT (one shape a line), or another
+  format GDAL reads. The Annotations panel's "Import annotations…" opens a window where you
+  choose the file, see its polygons over the cells, and choose the coordinates (the data's, the data's with
+  y flipped, as 10x writes microns, or an image's full-resolution pixels, as QuPath writes
+  them; each lists how much of the shapes lies where the cells are, the best is chosen first, and a warning says when none does) and the property names come from. Background removal is
+  off unless ticked, and names already taken are replaced only after a tick. In R:
+  `viewer$inspect_annotations()`, `viewer$import_annotations()`, and
+  `viewer$select_annotation()` to select the cells inside one. Files are read with terra
+  (GDAL), not GiottoClass's GeoJSON reader, which joins holes and parts into one ring. Up to
+  5,000 polygons (option `GiottoLens.annotation_max`).
+
+* Annotations can be exported to a file: GeoJSON, GeoPackage, Shapefile, KML, GML or WKT,
+  holes and parts kept, each named in a `name` property (adr/0043). The Annotations panel's
+  footer counts them and has import and export buttons; the export window chooses all or the
+  selected annotation, the coordinates (the same spaces as import, so regions exported in an
+  image's pixels can be edited in QuPath and imported back), and the format, then saves
+  through R's save dialog. A file there already is replaced only after a tick. In R:
+  `viewer$export_annotations()`.
+
+* Annotations keep holes and every part of a multipolygon: drawn, selected from (cells in a
+  hole are left out), saved and sent to R as GeoJSON `Polygon` or `MultiPolygon`.
+  `push_polygons()` kept only the outer ring of the first part before. The vertex editor
+  edits one-ring annotations only.
+
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and

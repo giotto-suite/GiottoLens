@@ -18,7 +18,7 @@ describe('annotations from R', () => {
     const got = annotationsFromR([{ name: 'tumor', geojson }]);
     expect(got).toHaveLength(1);
     expect(got[0].name).toBe('tumor');
-    expect(got[0].coords).toEqual(ring);
+    expect(got[0].polys).toEqual([[ring]]);   // one part, one ring
     expect(annotationsFromR(undefined)).toEqual([]);
   });
 });

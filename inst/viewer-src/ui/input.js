@@ -192,7 +192,7 @@ async function _runTxLasso(ring) {
 
 function addAnnotation(coords) {
   const name = nextAnnotName(store.getState().annotations.map(a => a.name));
-  actions.addAnnotation({ id: generateAnnotId(), name, coords });
+  actions.addAnnotation({ id: generateAnnotId(), name, polys: [[coords]] });
 }
 
 // ── Input ─────────────────────────────────────────────────────────────────────

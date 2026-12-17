@@ -12,6 +12,7 @@ import { spatialView } from '../spatial/current.ts';
 import { spaceHeld } from './dom.js';
 import { setOverHandle } from './controller.ts';
 import type { XY } from '../data/registration.ts';
+import { isSimple, outerRing } from './annot-geom.ts';
 
 export const VERTEX_LAYER = 'annot-vertices';
 export const MIDPOINT_LAYER = 'annot-midpoints';
@@ -60,19 +61,21 @@ export function handles(ring: XY[], zoom: number) {
 export const EDIT_MODES = ['pan', 'poly', 'rect', 'freehand'];
 
 // The selected one, in pan mode or a drawing tool, while annotations are
-// drawn; not while a polygon is being drawn, whose clicks are its own
+// drawn; not while a polygon is being drawn, whose clicks are its own. Only
+// one ring, no holes, is edited (adr/0043).
 export function editedAnnotation(): Annotation | null {
   const s = store.getState();
   if (!EDIT_MODES.includes(s.mode) || !s.selectedAnnotId) return null;
   if (s.mode === 'poly' && state.drawRing?.length) return null;
   if (!s.layers.annotations.show || s.layers.annotations.alpha <= 0) return null;
-  return s.annotations.find(a => a.id === s.selectedAnnotId) ?? null;
+  const a = s.annotations.find(a => a.id === s.selectedAnnotId);
+  return a && isSimple(a) ? a : null;
 }
 
 // Its ring as drawn: the dragged one while a drag is on
 export function editedRing(a: Annotation): XY[] {
   const d = state.annotDrag as AnnotDrag | null;
-  return d?.id === a.id ? d.ring : openRing(a.coords);
+  return d?.id === a.id ? d.ring : openRing(outerRing(a));
 }
 
 // ── Dragging ──────────────────────────────────────────────────────────────────
@@ -96,7 +99,7 @@ export function annotDragStart(e: MouseEvent, canvas: HTMLCanvasElement): boolea
   const picked = pick(e, canvas, [VERTEX_LAYER, MIDPOINT_LAYER]);
   if (!picked?.object) return false;
   const { index, pos } = picked.object as Handle;
-  const ring = openRing(a.coords);
+  const ring = openRing(outerRing(a));
   _armed = { id: a.id, index, x: e.clientX, y: e.clientY,
              ring: picked.layer.id === MIDPOINT_LAYER ? insertVertex(ring, index, pos) : ring };
   setOverHandle(true);
@@ -121,7 +124,7 @@ export function annotDragEnd(): boolean {
   if (!d) return false;
   state.annotDrag = null;
   setOverHandle(false);
-  actions.setAnnotationCoords(d.id, closeRing(d.ring));
+  actions.setAnnotationRing(d.id, closeRing(d.ring));
   return true;
 }
 
@@ -140,7 +143,7 @@ export function annotVertexRemove(e: MouseEvent, canvas: HTMLCanvasElement): boo
   if (!a) return false;
   const picked = pick(e, canvas, [VERTEX_LAYER]);
   if (!picked?.object) return false;
-  const ring = removeVertex(openRing(a.coords), (picked.object as Handle).index);
-  if (ring) actions.setAnnotationCoords(a.id, closeRing(ring));
+  const ring = removeVertex(openRing(outerRing(a)), (picked.object as Handle).index);
+  if (ring) actions.setAnnotationRing(a.id, closeRing(ring));
   return true;
 }

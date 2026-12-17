@@ -50,10 +50,12 @@ export interface WorkflowSpace {
   tool?: 'pan' | 'select';
 }
 
+// A shape drawn, imported or pushed from R: GeoJSON MultiPolygon coordinates,
+// parts each an outer ring and its holes (ui/annot-geom.ts, adr/0043)
 export interface Annotation {
   id: string;
   name: string;
-  coords: [number, number][];
+  polys: [number, number][][][];
 }
 
 // The camera as saved: centre and zoom (deck.gl's OrthographicView)
@@ -339,8 +341,14 @@ export const actions = {
   renameAnnotation(id: string, name: string) {
     set(s => ({ annotations: s.annotations.map(a => a.id === id ? { ...a, name } : a) }));
   },
-  setAnnotationCoords(id: string, coords: [number, number][]) {
-    set(s => ({ annotations: s.annotations.map(a => a.id === id ? { ...a, coords } : a) }));
+  // The vertex editor's: a one-ring annotation's ring
+  setAnnotationRing(id: string, ring: [number, number][]) {
+    set(s => ({ annotations: s.annotations.map(a => a.id === id ? { ...a, polys: [[ring]] } : a) }));
+  },
+  // An import's (ui/annot-geom.ts withImported()): the whole list
+  setAnnotations(list: Annotation[]) {
+    set(s => ({ annotations: list,
+      selectedAnnotId: list.some(a => a.id === s.selectedAnnotId) ? s.selectedAnnotId : null }));
   },
   selectAnnotation(id: string | null) { set({ selectedAnnotId: id }); },
 

@@ -932,6 +932,23 @@
     .table-rows .table-row.picked { background: var(--row-sel); }
 
     .annot-list { padding: 6px 0; }
+    /* the panel's footer: the count, import and export (panels/annotations.ts) */
+    .annot-foot { position: sticky; bottom: 0; margin-top: auto; flex-shrink: 0; display: flex; align-items: center; gap: 2px;
+      padding: 4px 6px 4px 12px; background: var(--bg-0); border-top: 1px solid var(--bg-2); color: var(--fg-2); font: 11px monospace; }
+    .annot-count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .annot-foot-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0;
+      background: none; border: 0; border-radius: 3px; color: var(--fg-2); cursor: pointer; }
+    .annot-foot-btn:hover:not(:disabled) { background: var(--bg-2); color: var(--fg-0); }
+    .annot-foot-btn:disabled { opacity: 0.4; cursor: default; }
+    .annot-foot-btn svg { width: 13px; height: 13px; }
+    .start.annot-import-dialog { width: min(680px, calc(100% - 32px)); }
+    .start.annot-export-dialog { width: min(520px, calc(100% - 32px)); }
+    /* in the window's flow, not absolute as the views' canvases are */
+    .annot-preview { position: static; inset: auto; flex: 0 0 auto; align-self: center; background: var(--bg-0); border: 1px solid var(--bg-2); border-radius: 4px; }
+    .annot-taken { display: flex; align-items: center; gap: 10px; }
+    .annot-file { display: flex; align-items: center; gap: 10px; }
+    .annot-file .imp-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .annot-import-details { display: flex; flex-direction: column; gap: 10px; }
     .annot-row { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 12px; cursor: pointer; user-select: none; }
     .annot-row:hover { background: var(--bg-2); }
     .annot-row.selected { background: var(--row-sel); }
@@ -1598,6 +1615,7 @@
     .imp-chip { padding: 1px 7px; border-radius: 8px; background: var(--bg-2); color: var(--fg-1); font-size: 11px; }
     .imp-chip-k { color: var(--fg-3); }
     .imp-problem { color: var(--err-text); font-size: 11px; }
+    .imp-warn { color: var(--warn-text); font-size: 11px; margin-top: 4px; }
     .imp-grid { display: grid; grid-template-columns: 150px 1fr; gap: 5px 10px; align-items: start; }
     .imp-label { color: var(--fg-2); padding-top: 5px; cursor: default; }
     .imp-label.edited::after { content: ' \2022'; color: var(--accent-fg); }

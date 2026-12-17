@@ -1328,6 +1328,8 @@ LensViewer <- R6::R6Class("LensViewer",
                 for (ws in as.list(private$conns)[-1L]) try(ws$send(json), silent = TRUE)
             }
             private$image_names <- c(private$image_names, entry$name)
+            private$image_entries <- c(private$image_entries, list(entry))
+            private$image_files[[entry$name]] <- imgs$sources[[entry$name]]
             private$image_files[[entry$name]] <- imgs$sources[[entry$name]]
             private$added_images <- c(private$added_images, list(entry))
             private$added_args[[entry$name]] <- list(file = file, name = entry$name, type = type)
@@ -1982,7 +1984,9 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   or any custom geometry in the same coordinate space as the data.
         #' @param x      A `terra::SpatVector`, `sf` object, or character vector
         #'   of WKT strings — all with POLYGON/MULTIPOLYGON geometries in the
-        #'   same coordinate space as the spatial data.
+        #'   same coordinate space as the spatial data. Holes and every part
+        #'   of a multipolygon are kept. For a file of shapes, or coordinates in
+        #'   an image's pixels, see `import_annotations()`.
         #' @param names  Optional character vector of names (one per row).
         #'   Falls back to an `x$name` column if present. Names must be unique
         #'   and not taken by another annotation; a blank one gets a default
@@ -2002,6 +2006,120 @@ LensViewer <- R6::R6Class("LensViewer",
                     "repeated: ", paste(clash, collapse = ", "), call. = FALSE)
             self$send("push_polygons", list(polygons = polys))
             invisible(self)
+        },
+
+        #' @description What importing a file of shapes as annotations would add,
+        #'   without adding anything: the import window shows the same
+        #'   (adr/0043). The file is read with `terra::vect()`; features that
+        #'   are not polygons are left out and counted.
+        #' @param path A file of shapes: GeoJSON, GeoPackage, Shapefile, KML,
+        #'   GML, WKT (one shape a line) or another format GDAL reads
+        #' @param coords The space its coordinates are in, as in
+        #'   `import_annotations()`; `NULL`: the one with the most of the shapes on the data
+        #' @param name_col The property names come from; `""` for none;
+        #'   `NULL`: guessed
+        #'   (`name`, QuPath's `classification.name` or another text
+        #'   property, whichever has the most values)
+        #' @returns A list: `n` polygons and `dropped` other features;
+        #'   `properties` (name, type, up to 3 values, how many have one);
+        #'   `name_col`; `spaces` (id, label, `fit`: how much of the shapes'
+        #'   area lies on the data, where the cells are, 0 to 1),
+        #'   `suggested` (the space with the most, chosen when `coords` is
+        #'   `NULL`) and `coords`; `warning` when none of it lies on the data
+        #'   in `coords`;
+        #'   `background` (the features background removal drops); `taken`
+        #'   (names that would replace annotations); `features` (name,
+        #'   `polys` in data coordinates, `background`). A file that cannot be
+        #'   imported has `problem` instead.
+        inspect_annotations = function(path, coords = NULL, name_col = NULL) {
+            site <- "LensViewer$inspect_annotations"
+            private$need_object(site)
+            .annotation_inspect(normalizePath(path.expand(path), mustWork = FALSE),
+                private$annotation_spaces(), private$data_extent(), names(self$annotations),
+                coords = coords, name_col = name_col, cells = private$cell_xy(), site = site)
+        },
+
+        #' @description Import a file's polygons as annotations, as if
+        #'   drawn in the viewer: renamed, deleted, selected from and saved the
+        #'   same way (adr/0043). The giotto object is not changed.
+        #' @param path A file of shapes, as `inspect_annotations()` takes, of up
+        #'   to option `GiottoLens.annotation_max` polygons (default 5,000)
+        #' @param name_col The property the annotations' names come from;
+        #'   `NULL`: guessed, as `inspect_annotations()` does; `""`: none,
+        #'   every name `annotation_<n>`. Blank names get
+        #'   `annotation_<n>`, repeated ones `<name>_2`, `<name>_3`...
+        #' @param coords The space the file's coordinates are in: `"data"`;
+        #'   `"flip_y"` (data with y negated: microns with y down, as 10x
+        #'   writes them, against an object whose y is negated, as Giotto's
+        #'   Xenium reader makes it); or an image's name, for its
+        #'   full-resolution pixels (QuPath), mapped as the viewer places the
+        #'   image, or by the registration while it is registered.
+        #'   `inspect_annotations()` lists them with how much of the shapes lies on the data in each.
+        #' @param remove_background Leave out features spanning more than 90%
+        #'   of the file's extent, as Giotto's `remove_background_polygon`
+        #'   does. Off: in an annotation file that is the largest region.
+        #' @param overwrite Replace annotations whose names the import takes;
+        #'   without it, taken names stop the import
+        #' @param timeout Seconds to wait for the viewer
+        #' @returns The names of the annotations added, invisibly. A warning
+        #'   says when none of the shapes lies on the data in `coords`.
+        import_annotations = function(path, name_col = NULL, coords = "data",
+                                      remove_background = FALSE, overwrite = FALSE,
+                                      timeout = 10) {
+            site <- "LensViewer$import_annotations"
+            private$need_object(site)
+            if (!self$connected()) stop("[", site, "] no viewer connected", call. = FALSE)
+            path <- normalizePath(path.expand(path), mustWork = FALSE)
+            imp <- .annotation_import(path, private$annotation_spaces(), names(self$annotations),
+                name_col = name_col, coords = coords, remove_background = remove_background,
+                overwrite = overwrite, cells = private$cell_xy(), site = site)
+            if (!is.null(imp$warning)) warning("[", site, "] ", imp$warning, call. = FALSE)
+            private$request("add_annotations", private$annotations_msg(imp), timeout = timeout)
+            # The page sends the list back (annotations_update) once it has them
+            t0 <- Sys.time()
+            while (!all(imp$names %in% names(self$annotations)) &&
+                   as.numeric(Sys.time() - t0, units = "secs") < timeout)
+                later::run_now(0.02)
+            private$add_log("import_annotations", list(path = path, n = length(imp$names)))
+            invisible(imp$names)
+        },
+
+        #' @description Write annotations to a file, the reverse of
+        #'   `import_annotations()`: one feature per annotation, holes and
+        #'   parts kept, named in a `name` property (adr/0043).
+        #' @param path The file: `.geojson`, `.gpkg`, `.shp`, `.kml`, `.gml`,
+        #'   or `.wkt` (one shape a line, without names)
+        #' @param names The annotations to write; `NULL`: all of them
+        #' @param coords The space to write them in, as `import_annotations()`
+        #'   takes: `"data"`, `"flip_y"` or an image's name (its
+        #'   full-resolution pixels, to edit in QuPath and import again)
+        #' @param overwrite Replace `path` if it exists
+        #' @returns `path`, invisibly
+        export_annotations = function(path, names = NULL, coords = "data", overwrite = FALSE) {
+            site <- "LensViewer$export_annotations"
+            private$need_object(site)
+            private$write_annotations(normalizePath(path.expand(path), mustWork = FALSE), names,
+                coords, overwrite, site)
+        },
+
+        #' @description Select the cells inside an annotation, as its row's
+        #'   select button does: cells in a hole are left out.
+        #' @param name The annotation's name
+        #' @param op `"replace"` the spatial selection, `"add"` to it or
+        #'   `"subtract"` from it
+        #' @returns The selected cell IDs, invisibly
+        select_annotation = function(name, op = c("replace", "add", "subtract")) {
+            site <- "LensViewer$select_annotation"
+            private$need_object(site)
+            op <- match.arg(op)
+            if (!is.character(name) || length(name) != 1L || !name %in% names(self$annotations))
+                stop("[", site, "] no annotation '", name, "'; there are: ",
+                    if (length(self$annotations)) paste(names(self$annotations), collapse = ", ")
+                    else "none", call. = FALSE)
+            part <- .annotation_rule(.geojson_polys(self$annotations[[name]]))
+            part$source <- "spatial"
+            rule <- .stroke_rule(private$rule_set[["spatial"]], part, op, "spatial")
+            self$select(rule, source = "spatial", replace = FALSE)
         },
 
         #' @description Register a callback for a viewer message type
@@ -2150,6 +2268,7 @@ LensViewer <- R6::R6Class("LensViewer",
         mount_links = logical(),  # per mount, whether .links_outside()
         image_names = character(),
         image_files = character(),  # image name -> the image's own file
+        image_entries = list(),     # the images' manifest entries (extent, affine, place)
         added_images = list(),      # manifest entries of add_image(), in order
         cell_ids    = NULL,
         cells       = NULL,     # source, launch mark and whether it is drawn
@@ -2679,6 +2798,55 @@ LensViewer <- R6::R6Class("LensViewer",
             try(ws$send(.encode_ws_message("add_image_result", r)), silent = TRUE)
         },
 
+        # The spaces an annotation file's coordinates can be in (adr/0043):
+        # data, y flipped, and the images placed in data coordinates or
+        # being registered
+        annotation_spaces = function() {
+            .annotation_spaces(private$image_entries, private$image_files, self$registration)
+        },
+        # export_annotations() and the export window: the checks, then the file
+        write_annotations = function(path, names, coords, overwrite, site) {
+            have <- self$annotations
+            if (!length(have)) stop("[", site, "] there are no annotations", call. = FALSE)
+            if (is.null(names)) names <- names(have)
+            if (!is.character(names) || !length(names) || anyNA(names))
+                stop("[", site, "] `names` must be annotation names, or NULL for all", call. = FALSE)
+            unknown <- setdiff(names, names(have))
+            if (length(unknown))
+                stop("[", site, "] no annotation ", paste0("'", unknown, "'", collapse = ", "),
+                    "; there are: ", paste(names(have), collapse = ", "), call. = FALSE)
+            spaces <- private$annotation_spaces()
+            if (!is.character(coords) || length(coords) != 1L || !coords %in% names(spaces))
+                stop("[", site, "] `coords` must be one of: ", paste(names(spaces), collapse = ", "),
+                    call. = FALSE)
+            .annotation_export(have[unique(names)], path, spaces[[coords]]$m, overwrite, site)
+            private$add_log("export_annotations", list(path = path, n = length(unique(names)),
+                coords = coords))
+            invisible(path)
+        },
+
+        # The cells' centroids (list(x, y)), as selections test them; NULL
+        # when the object has none
+        cell_xy = function() {
+            if (is.null(private$cells_file)) return(NULL)
+            tryCatch(private$eval_ctx()[c("x", "y")], error = function(e) NULL)
+        },
+
+        # The data's extent, from the manifest of the object shown
+        data_extent = function() {
+            f <- file.path(private$session, "manifest.json")
+            if (!file.exists(f)) return(NULL)
+            e <- jsonlite::read_json(f)$extent
+            if (is.null(e)) NULL else lapply(e, as.numeric)
+        },
+
+        # An import for the page: the annotations, and the names they replace
+        annotations_msg = function(imp) {
+            list(annotations = lapply(seq_along(imp$names), function(i)
+                    list(name = imp$names[[i]], polys = imp$polys[[i]])),
+                replace = as.list(imp$replaced))
+        },
+
         drop_panel_file = function(id) {
             url <- private$pushed[[id]]$data_url
             if (!is.null(url)) unlink(file.path(private$work, sub("^work/", "", url)))
@@ -2784,6 +2952,7 @@ LensViewer <- R6::R6Class("LensViewer",
             private$cells_file  <- cells_file
             private$image_names <- vapply(imgs$entries, `[[`, "", "name")
             private$image_files <- imgs$sources
+            private$image_entries <- imgs$entries
             private$cell_ids    <- cl$cell_ids
             private$cells       <- if (!is.null(cl$source)) cl[c("source", "mark", "marks")]
             private$spat_unit   <- object$spat_unit
@@ -2804,6 +2973,7 @@ LensViewer <- R6::R6Class("LensViewer",
             private$set_routes(list(), list())
             private$image_names <- character()
             private$image_files <- character()
+            private$image_entries <- list()
             private$cell_ids <- private$cells <- private$spat_unit <- private$cells_file <- NULL
             private$feat_type <- private$snapshot <- NULL
             private$project <- project
@@ -2931,6 +3101,70 @@ LensViewer <- R6::R6Class("LensViewer",
                 },
                 # A new, empty GiottoDisk project in a folder picked in a dialog
                 new_project = list(data = private$new_project()),
+                # The annotations' import window (adr/0043): a file of shapes picked
+                # in a dialog, read with the choices made; the import's
+                # annotations, which the page adds. Only a picked file is read.
+                annotation_file = {
+                    path <- .browse("file", paste0("Choose a file of annotations ",
+                        "(GeoJSON, GeoPackage, Shapefile, KML, GML, WKT)"))
+                    if (is.null(path)) list(data = list(path = NULL))
+                    else {
+                        private$picked <- union(private$picked, path)
+                        list(data = self$inspect_annotations(path))
+                    }
+                },
+                annotation_inspect = {
+                    path <- private$import_picked(str1(dat$path), "the annotation file")
+                    list(data = self$inspect_annotations(path, coords = str1(dat$coords),
+                        name_col = str1(dat$name_col)))
+                },
+                # The export window: the spaces to choose from; then the file,
+                # from R's save dialog, written. A file there already is
+                # replaced only after the page asks (`exists`), unless the
+                # dialog asked itself (.save_confirms()).
+                annotation_spaces = {
+                    sp <- private$annotation_spaces()
+                    list(data = list(spaces = lapply(names(sp), function(k)
+                        list(id = k, label = sp[[k]]$label))))
+                },
+                annotation_export = {
+                    fmt <- str1(dat$format) %||% "geojson"
+                    if (!fmt %in% names(.export_formats))
+                        stop("[LensViewer] unknown format '", fmt, "'", call. = FALSE)
+                    nms <- if (length(dat$names)) as.character(unlist(dat$names))
+                    coords <- str1(dat$coords) %||% "data"
+                    if (is.null(str1(dat$path))) {
+                        picked <- .browse("save", "Save the annotations",
+                            name = paste0("annotations.", fmt))
+                        if (is.null(picked)) return(list(data = list(path = NULL)))
+                        path <- .export_path(picked, fmt)
+                        private$picked <- union(private$picked, path)
+                        # the dialog asked only about the name it was given
+                        confirmed <- .save_confirms() && identical(path, picked)
+                    } else {
+                        path <- private$import_picked(str1(dat$path), "the file")
+                        confirmed <- FALSE
+                    }
+                    if (file.exists(path) && !confirmed && !isTRUE(dat$overwrite)) {
+                        # as the replace will name it: resolved now it exists
+                        path <- normalizePath(path)
+                        private$picked <- union(private$picked, path)
+                        return(list(data = list(path = path, exists = TRUE)))
+                    }
+                    private$write_annotations(path, nms, coords, overwrite = TRUE,
+                        site = "LensViewer")
+                    list(data = list(path = path, n = length(nms %||% self$annotations)))
+                },
+                annotation_import = {
+                    path <- private$import_picked(str1(dat$path), "the annotation file")
+                    imp <- .annotation_import(path, private$annotation_spaces(),
+                        names(self$annotations), name_col = str1(dat$name_col),
+                        coords = str1(dat$coords) %||% "data",
+                        remove_background = isTRUE(dat$remove_background),
+                        overwrite = isTRUE(dat$overwrite), site = "LensViewer")
+                    private$add_log("import_annotations", list(path = path, n = length(imp$names)))
+                    list(data = private$annotations_msg(imp))
+                },
                 # The sample's name and the new project's folder, read before
                 # the form (adr/0036)
                 import_name = {
@@ -4524,18 +4758,7 @@ print.lens_description <- function(x, ...) {
            else if ("name" %in% names(df)) as.character(df[["name"]])
            else rep("", n)
 
-    # Exterior ring of the first part of each geometry.
-    # terra::geom() columns: geom, part, x, y, hole
-    gmat <- terra::geom(sv)
-    keep <- gmat[, "part"] == 1 & gmat[, "hole"] == 0
-    gmat <- gmat[keep, , drop = FALSE]
-    rows <- split(seq_len(nrow(gmat)), gmat[, "geom"])
-    lapply(seq_len(n), function(i) {
-        r <- rows[[as.character(i)]]
-        list(
-            name   = nms[[i]],
-            # unname() so jsonlite writes [x, y] pairs, not objects
-            coords = lapply(r, function(j) unname(gmat[j, c("x", "y")]))
-        )
-    })
+    # Every part with its holes (adr/0043)
+    polys <- .sv_polys(sv)
+    lapply(seq_len(n), function(i) list(name = nms[[i]], polys = polys[[i]]))
 }
