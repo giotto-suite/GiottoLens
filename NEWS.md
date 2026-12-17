@@ -5,6 +5,11 @@
   about the centre of the view, within the view's zoom limits. From R,
   `viewer$set_view(zoom =)`. The screenshot button beside them now has a box of its own
   and is no longer faded.
+* The spatial view has an overview map at the bottom right: the whole dataset, shaded by
+  cell density, with a box for the part in view. Click or drag on it to move the view
+  there. Preference `overview` ("Overview map", in the Preferences dialog's Appearance
+  section) turns it off.
+
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and

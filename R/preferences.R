@@ -44,7 +44,8 @@
     history = list(type = "number", default = 10L, min = 1, max = 1000, integer = TRUE),
     network_dir = list(type = "text", default = ""),
     import_dir = list(type = "text", default = ""),
-    perf_monitor = list(type = "choice", default = "off", choices = c("off", "on"))
+    perf_monitor = list(type = "choice", default = "off", choices = c("off", "on")),
+    overview = list(type = "choice", default = "on", choices = c("on", "off"))
 )
 
 # The preferences file: option GiottoLens.preferences_file, else
@@ -165,6 +166,10 @@
 #'   The spatial view and scatter plots are dark in every theme (see
 #'   [LensViewer] `$set_theme()`).
 #' * `background`: color behind the cells, `"#rrggbb"`; unset, the theme's.
+#' * `overview` ("Overview map"): `"on"`, the default, shows a small map of
+#'   the whole dataset at the bottom right of the spatial view, with a box for
+#'   the part in view; a click or drag on it moves the view there (from R,
+#'   [LensViewer] `$set_view()`). `"off"` hides it.
 #' * `outline_color`, `outline_width`, `outline_opacity`: cell outlines.
 #' * `selection_color`: the color selected cells draw in, `"#rrggbb"` (see
 #'   [LensViewer] `$set_selection_color()`).

@@ -3,6 +3,7 @@ import { spatialView } from '../spatial/current.ts';
 import { store } from '../core/store.ts';
 import { renderLayers } from './render.js';
 import { noteRender } from '../perf/hooks.ts';
+import { updateOverview } from '../ui/overview.ts';
 
 let _pending = false;
 export function requestRender() {
@@ -17,6 +18,7 @@ export function requestRender() {
       const t0 = performance.now();
       renderLayers(view);
       noteRender(performance.now() - t0);
+      updateOverview(view);
     }
   });
 }

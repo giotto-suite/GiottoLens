@@ -47,6 +47,8 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
     { title: 'Canvas', items: [
       { id: 'background', label: 'Background color', kind: 'color',
         title: 'Color behind the cells; unset, the theme\'s.' },
+      { id: 'overview', label: 'Overview map', kind: 'check',
+        title: 'A small map of the whole dataset at the bottom right of the spatial view, with a box for the part in view. Click or drag on it to move there.' },
     ] },
   ] },
   { title: 'Cells', groups: [{ title: null, items: [

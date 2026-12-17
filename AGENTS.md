@@ -92,6 +92,8 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               and their icons),
               jobs.ts (the tools bar's jobs button and popover; the page's list of jobs),
               info.ts (the tools bar's info button: the snapshot shown, from its sidecars),
+              overview.ts (the spatial view's overview map: cell density, the box in view;
+              updated after each render, preference `overview`),
               log.ts (the log: the status line's notice, the bottom bar's log button and drawer),
               preferences.ts (the tools bar's Preferences dialog), cell-hover.ts (the tooltip
               of cells drawn as marks, found on the CPU when the pointer rests, adr/0041),
