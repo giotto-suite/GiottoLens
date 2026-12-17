@@ -163,3 +163,45 @@ test_that("Escape closes the top popup only, and the tool stays until nothing is
     expect_false(br$js("!!document.querySelector('.start-overlay')"))
     expect_length(br$errors(), 0L)
 })
+
+test_that("the panels toggle hides the Analysis drawer with its button's light and its library", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() v$connected(), 30))
+    an <- "document.querySelector('.tools-bar [data-act=analysis]')"
+    lit <- function() isTRUE(br$js(sprintf("%s.classList.contains('active')", an)))
+    lib_shown <- function() isTRUE(br$js("(() => { const l = document.querySelector('.wf-lib');
+        return !!l && getComputedStyle(l).display !== 'none' && l.getBoundingClientRect().width > 0; })()"))
+    br$js(sprintf("%s.click()", an))
+    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=workflow]')", 30))
+    br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .wf-libbtn')", 60))
+    br$js("document.querySelector('[data-panel=analysis] .wf-libbtn').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-lib')", 10))
+    expect_true(lit())
+    expect_true(lib_shown())
+
+    # Panels hidden: the button goes dark and the library hides with the drawer
+    br$js("document.getElementById('btn-panels').click()")
+    expect_true(browser_wait(br, sprintf("!%s.classList.contains('active')", an), 10))
+    expect_false(lib_shown())
+    expect_identical(br$js("window.__giottolens.store.getState().drawer"), "analysis")
+
+    # Panels back: both come back as they were
+    br$js("document.getElementById('btn-panels').click()")
+    expect_true(browser_wait(br, sprintf("%s.classList.contains('active')", an), 10))
+    expect_true(lib_shown())
+
+    # Hidden again, the dark button brings the drawer back, lit
+    br$js("document.getElementById('btn-panels').click()")
+    expect_true(browser_wait(br, sprintf("!%s.classList.contains('active')", an), 10))
+    br$js(sprintf("%s.click()", an))
+    expect_true(browser_wait(br, sprintf("%s.classList.contains('active')", an), 10))
+    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open')", 10))
+    expect_true(lib_shown())
+    expect_length(br$errors(), 0L)
+})

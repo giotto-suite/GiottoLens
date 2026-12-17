@@ -345,6 +345,8 @@
     .wf-libbtn svg { width: 11px; height: 11px; }
     .wf-libbtn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-fg); }
     .wf-lib { width: 260px; }
+    /* Hidden with the drawer by the panels toggle (panels/drawer.ts), back with it */
+    body.drawer-hidden :is(.wf-lib, .wf-about) { display: none; }
     .wf-lib .flyout-body { padding: 6px; gap: 4px; min-height: 0; }
     /* A library view (the flyout's, the tray's): search, a rail of its sections, the sections */
     .wf-libview { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; }

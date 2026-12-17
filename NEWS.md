@@ -30,6 +30,10 @@
   that closed on Escape now closes one press at a time, newest first. The save form, the
   modules menu and the transcript lasso's results close on Escape too. Escape in a colour
   swatch closes the browser's colour picker and nothing else.
+* The panels toggle hides the Analysis drawer's whole footprint: its tools rail button goes
+  dark while the drawer is hidden, and the workflow library flyout hides with it, where it
+  used to float alone over the spatial view. Both come back with the panels, and a click on
+  the dark button brings the drawer back.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;

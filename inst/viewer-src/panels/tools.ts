@@ -17,7 +17,7 @@ import { railFlyout, type Flyout } from '../ui/flyout.ts';
 import { createDataPanel } from './data.ts';
 import { claimRail, releaseRail } from '../ui/rail-popup.ts';
 import { onEscape } from '../ui/escape.ts';
-import { toggleDrawer, openDrawer, drawerAvailable } from './drawer.ts';
+import { toggleDrawer, openDrawer, drawerAvailable, drawerHidden, onDrawerHidden } from './drawer.ts';
 
 // The Data panel is a flyout from the rail, not a tray control: it fetches
 // from the object, as opening a project or a save does, and its queue and
@@ -46,12 +46,14 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
   const dataBtn = bar.querySelector('[data-act=data]') as HTMLElement;
   if (state.cells && state.manifest?.catalog) dataFly = railFlyout(dataBtn, 'data', 'data', createDataPanel);
   else dataBtn.style.display = 'none';
-  // The Analysis panel opens in the left tray; the button is lit while it is open
+  // The Analysis panel opens in the left tray; the button is lit while it is
+  // shown, not while the panels toggle hides it (a click then shows it again)
   const anBtn = bar.querySelector('[data-act=analysis]') as HTMLElement;
   if (!drawerAvailable('analysis')) anBtn.style.display = 'none';
   anBtn.addEventListener('click', () => toggleDrawer('analysis'));
-  const offDrawer = store.subscribe(s => s.drawer, () => anBtn.classList.toggle('active', openDrawer() === 'analysis'),
-    { fireImmediately: true });
+  const lightAnalysis = () => anBtn.classList.toggle('active', openDrawer() === 'analysis' && !drawerHidden());
+  const offDrawer = store.subscribe(s => s.drawer, lightAnalysis, { fireImmediately: true });
+  const offHidden = onDrawerHidden(lightAnalysis);
   const mods = bar.querySelector('[data-act=modules]') as HTMLElement;
   // Lit while its menu is open or a module of the menu is on
   const lightModules = () => mods.classList.toggle('active',
@@ -66,7 +68,7 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
   const closeInfo = infoButton(bar.querySelector('[data-act=info]') as HTMLElement);
   const closeSave = saveForm(bar.querySelector('[data-act=save]') as HTMLElement);
 
-  return { destroy() { off.abort(); closeModulesMenu?.(); closeSave(); offJobs(); closeInfo(); offModule(); offDrawer(); dataFly?.destroy(); dataFly = null; } };
+  return { destroy() { off.abort(); closeModulesMenu?.(); closeSave(); offJobs(); closeInfo(); offModule(); offDrawer(); offHidden(); dataFly?.destroy(); dataFly = null; } };
 }
 
 // Save the viewer's work (adr/0026): a name and a description, beside the
