@@ -51,16 +51,20 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
   const offDrawer = store.subscribe(s => s.drawer, () => anBtn.classList.toggle('active', openDrawer() === 'analysis'),
     { fireImmediately: true });
   const mods = bar.querySelector('[data-act=modules]') as HTMLElement;
-  mods.addEventListener('click', () => closeModulesMenu ? closeModulesMenu() : openModulesMenu(mods));
-  // Lit while a module of its menu is on
-  const offModule = store.subscribe(s => s.module, () =>
-    mods.classList.toggle('active', moduleList().some(m => m.on && m.listed)), { fireImmediately: true });
+  // Lit while its menu is open or a module of the menu is on
+  const lightModules = () => mods.classList.toggle('active',
+    !!closeModulesMenu || moduleList().some(m => m.on && m.listed));
+  mods.addEventListener('click', () => {
+    if (closeModulesMenu) closeModulesMenu(); else openModulesMenu(mods, lightModules);
+    lightModules();
+  });
+  const offModule = store.subscribe(s => s.module, lightModules, { fireImmediately: true });
   // Jobs R runs for the page, and cancelling them (ui/jobs.ts)
   const offJobs = jobsButton(bar.querySelector('[data-act=jobs]') as HTMLElement);
   const closeInfo = infoButton(bar.querySelector('[data-act=info]') as HTMLElement);
   const closeSave = saveForm(bar.querySelector('[data-act=save]') as HTMLElement);
 
-  return { destroy() { off.abort(); closeSave(); offJobs(); closeInfo(); offModule(); offDrawer(); dataFly?.destroy(); dataFly = null; } };
+  return { destroy() { off.abort(); closeModulesMenu?.(); closeSave(); offJobs(); closeInfo(); offModule(); offDrawer(); dataFly?.destroy(); dataFly = null; } };
 }
 
 // Save the viewer's work (adr/0026): a name and a description, beside the
@@ -129,7 +133,7 @@ function saveForm(button: HTMLElement): () => void {
 // on ticked; picking it leaves it, picking another enters that one. The button
 // clicked again closes it.
 let closeModulesMenu: (() => void) | null = null;
-function openModulesMenu(anchor: HTMLElement): void {
+function openModulesMenu(anchor: HTMLElement, onClose: () => void): void {
   const doc = anchor.ownerDocument;
   doc.querySelectorAll('.dock-menu.open').forEach(m => m.classList.remove('open'));
   const menu = Object.assign(doc.createElement('div'), { className: 'dock-menu open dock-menu-float modules-menu' });
@@ -137,8 +141,17 @@ function openModulesMenu(anchor: HTMLElement): void {
   Object.assign(menu.style, { left: `${r.right + 4}px`, top: `${r.top}px`, right: 'auto' });
   // A click anywhere else closes it; the button's own click toggles it
   const onDoc = (e: Event) => { if (!anchor.contains(e.target as Node)) close(); };
-  const close = () => { menu.remove(); doc.removeEventListener('click', onDoc); closeModulesMenu = null; };
+  const close = () => {
+    watch.disconnect();
+    menu.remove();
+    doc.removeEventListener('click', onDoc);
+    closeModulesMenu = null;
+    onClose();
+  };
   closeModulesMenu = close;
+  // Another menu opening closes this one by taking its class
+  const watch = new MutationObserver(() => { if (!menu.classList.contains('open')) close(); });
+  watch.observe(menu, { attributes: true, attributeFilter: ['class'] });
   menu.append(...moduleList().filter(m => m.listed).map(m => {
     const item = Object.assign(doc.createElement('button'), {
       textContent: `${m.on ? '\u2713' : '\u2003'} ${m.label}`, disabled: !m.available,

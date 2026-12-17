@@ -373,3 +373,50 @@ test_that("the tray's rail marks shown controls with a bar on its outer edge, gr
     expect_identical(strsplit(bar("layers"), "|", fixed = TRUE)[[1]][1], fg3)
     expect_length(br$errors(), 0L)
 })
+
+test_that("the tools rail marks what its buttons have open with the same edge bar, not a tile", {
+    fx <- lens_fixture()
+    v  <- launch_lens(fx$gpoints, fx$gpolygons, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE)
+    info <- "document.querySelector('.tools-bar [data-act=info]')"
+    expect_true(browser_wait(br, sprintf("!!%s", info), 30))
+    expect_true(pump_until(function() v$connected()))
+    look <- function() br$js(sprintf("(() => { const b = %s, s = getComputedStyle(b), p = getComputedStyle(b, '::before');
+        return [p.backgroundColor, p.left, p.width, s.backgroundColor, s.color].join('|'); })()", info))
+    css <- function(v) br$js(sprintf("(() => { const e = document.createElement('i'); e.style.color = 'var(%s)';
+        document.querySelector('.tools-bar').append(e); const c = getComputedStyle(e).color; e.remove(); return c; })()", v))
+    accent <- css("--accent"); fg2 <- css("--fg-2")
+    clear <- "rgba(0, 0, 0, 0)"
+    # Closed: no bar, the plain icon
+    expect_identical(look(), paste(clear, "-3px", "2px", clear, fg2, sep = "|"))
+    # Open (its popover): the accent bar on the page's edge, and the icon unchanged, no tile
+    br$js(sprintf("%s.click()", info))
+    expect_true(browser_wait(br, sprintf("%s.classList.contains('active')", info), 10))
+    br$js("document.body.dispatchEvent(new PointerEvent('pointermove'))")   # off the button: no hover
+    br$js(sprintf("%s.blur()", info))
+    expect_true(browser_wait(br, sprintf("getComputedStyle(%s, '::before').backgroundColor === '%s'", info, accent), 10))
+    expect_identical(look(), paste(accent, "-3px", "2px", clear, fg2, sep = "|"))
+    # Closed again: the bar goes
+    br$js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+    expect_true(browser_wait(br, sprintf("!%s.classList.contains('active')", info), 10))
+    expect_true(browser_wait(br, sprintf("getComputedStyle(%s, '::before').backgroundColor === '%s'", info, clear), 10))
+    # The modules button: lit while its menu is open, though no module is on
+    mods <- "document.querySelector('.tools-bar [data-act=modules]')"
+    lit <- function() isTRUE(br$js(sprintf("%s.classList.contains('active')", mods)))
+    expect_false(lit())
+    br$js(sprintf("%s.click()", mods))
+    expect_true(browser_wait(br, "!!document.querySelector('.modules-menu.open')", 10))
+    expect_true(lit())
+    br$js(sprintf("%s.click()", mods))
+    expect_true(browser_wait(br, "!document.querySelector('.modules-menu')", 10))
+    expect_false(lit())
+    # Closed by a click elsewhere, it goes dark too
+    br$js(sprintf("%s.click()", mods))
+    expect_true(browser_wait(br, "!!document.querySelector('.modules-menu.open')", 10))
+    br$js("document.querySelector('.hud, .spatial-pane').click()")
+    expect_true(browser_wait(br, "!document.querySelector('.modules-menu')", 10))
+    expect_false(lit())
+    expect_length(br$errors(), 0L)
+})

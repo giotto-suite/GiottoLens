@@ -13,6 +13,9 @@
   icon on the rail now looks the same, shown or hidden (hidden ones are no longer faded), so
   the bar alone says which are open. While the tray is folded the bars turn grey, marking
   what opens with it.
+* The tools rail at the left does the same: a button whose panel, popover, dialog or drawer
+  is open (Analysis, Data, info, save, jobs, Project, Preferences, a module) has the 2 px bar on
+  the page's edge in place of the blue tile, and its icon keeps its usual colour.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
