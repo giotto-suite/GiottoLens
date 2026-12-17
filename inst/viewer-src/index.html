@@ -1521,7 +1521,10 @@
       display: flex; flex-direction: column; gap: 10px;
     }
     .start.busy { opacity: 0.6; pointer-events: none; }
-    .start-overlay { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
+    /* The project and preferences dialogs: above every popup and flyout (the highest, the
+       Analysis help, is 1100) so none is left over a dialog and clickable through its scrim;
+       below the window gate (2900, 3000). Opening one closes the rail's popup. */
+    .start-overlay { position: fixed; inset: 0; z-index: 1200; background: var(--scrim); }
     .start-overlay .start {
       background: var(--bg-1); border: 1px solid var(--bg-2); border-radius: 8px; padding: 16px 18px;
     }

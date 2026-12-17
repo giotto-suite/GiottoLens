@@ -20,6 +20,10 @@
   the Data panel closes whichever of them was open, so they no longer pile up at the same
   spot. The save form, which only its own button used to close, closes this way too. The
   Data panel keeps its queue and its pull while closed, as before.
+* The Preferences and Project dialogs open above every popup and flyout, and close the tools
+  rail's popup as they open. The Data panel used to stay on top of Preferences, and clickable
+  through its dimmed background. While one is up the page behind it is out of reach: Tab
+  stays in the dialog instead of opening the rail's popups behind it.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;

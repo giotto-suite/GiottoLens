@@ -9,6 +9,7 @@
 import { askR, onConnect } from '../core/comms.js';
 import { showImport } from './import.ts';
 import { showCreate } from './create.ts';
+import { closeRailPopup } from './rail-popup.ts';
 import { layoutTree, lineages, otherParents, shownTree, bytesText, agoText, type Lineage,
   type TreeRow } from './tree.ts';
 
@@ -661,6 +662,7 @@ function closeAsked() {
 
 export function openProjectDialog(project: string | null = null, closable = true) {
   if (overlay) return;
+  closeRailPopup();
   overlayClosable = closable;
   overlay = el('div', 'start-overlay');
   overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) closeAsked(); });

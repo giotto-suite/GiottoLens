@@ -49,3 +49,45 @@ test_that("one popup beside the tools rail at a time: opening one closes the one
     expect_identical(names(which(open_())), "info")
     expect_length(br$errors(), 0L)
 })
+
+test_that("a dialog closes the rail's popup and sits above every popup and flyout", {
+    p <- popup_viewer(); br <- p$br
+    for (dlg in c("preferences", "project")) {
+        br$js("__pp.click('.tools-bar [data-act=info]')")
+        expect_true(browser_wait(br, "__pp.shown('.info-popover') > 0", 10))
+        br$js(sprintf("__pp.click('.tools-bar [data-act=%s]')", dlg))
+        expect_true(browser_wait(br, "!!document.querySelector('.start-overlay .start')", 10))
+        # The popover went with it
+        expect_true(browser_wait(br, "__pp.shown('.info-popover') === 0", 10))
+        expect_false(isTRUE(br$js("document.querySelector('.tools-bar [data-act=info]').classList.contains('active')")))
+        # Above the highest popup layer, below the window gate
+        z <- as.numeric(br$js("getComputedStyle(document.querySelector('.start-overlay')).zIndex"))
+        # The popups' layers, from a probe of each class, and the log drawer's own
+        tops <- as.numeric(unlist(br$js("[...['jobs-popover', 'flyout', 'picker', 'lens-modal', 'an-help', 'dock-menu']
+            .map(c => { const e = document.createElement('div'); e.className = c; document.body.append(e);
+              const z = +getComputedStyle(e).zIndex; e.remove(); return z; }),
+            +getComputedStyle(document.querySelector('#log-drawer')).zIndex]")))
+        expect_false(anyNA(tops))
+        expect_true(all(z > tops))
+        expect_lt(z, as.numeric(br$js("(() => { const e = document.createElement('div'); e.className = 'claim-bar'; document.body.append(e);
+            const z = +getComputedStyle(e).zIndex; e.remove(); return z; })()")))
+        # Its centre is the dialog's, not something over it
+        expect_true(br$js("(() => { const d = document.querySelector('.start-overlay .start'), r = d.getBoundingClientRect();
+            return d.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 40)); })()"))
+        # Its rail button is lit while it is up
+        expect_true(br$js(sprintf("document.querySelector('.tools-bar [data-act=%s]').classList.contains('active')", dlg)))
+        # The keyboard stays in it: Tab never reaches the page behind, which is inert
+        for (i in 1:60) {
+            br$session$Input$dispatchKeyEvent(type = "keyDown", key = "Tab", code = "Tab", windowsVirtualKeyCode = 9)
+            br$session$Input$dispatchKeyEvent(type = "keyUp", key = "Tab", code = "Tab", windowsVirtualKeyCode = 9)
+        }
+        expect_true(br$js("(() => { const a = document.activeElement;
+            return a === document.body || document.querySelector('.start-overlay').contains(a); })()"))
+        expect_true(br$js("document.querySelector('.tools-bar').closest('[inert]') !== null"))
+        br$js("document.querySelector('.start-overlay .start-close').click()")
+        expect_true(browser_wait(br, "!document.querySelector('.start-overlay')", 10))
+        expect_true(browser_wait(br, sprintf("!document.querySelector('.tools-bar [data-act=%s]').classList.contains('active')", dlg), 10))
+        expect_true(browser_wait(br, "!document.querySelector('[inert]')", 10))
+    }
+    expect_length(br$errors(), 0L)
+})

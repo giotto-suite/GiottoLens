@@ -36,6 +36,7 @@ import { workflowModel } from './panels/workflow.ts';
 import { spatialView } from './spatial/current.ts';
 import { saveView } from './spatial/view.ts';
 import { applyTheme } from './ui/theme.ts';
+import './ui/modal.ts';   // a dialog up makes the page behind it inert
 import { initPersist, restoredConfig } from './core/persist.ts';
 import { prefs, prefIsSet, applyPrefs, onPrefs } from './core/prefs.ts';
 import { prefOutline, prefTxPalette, prefSelection } from './core/store.ts';
