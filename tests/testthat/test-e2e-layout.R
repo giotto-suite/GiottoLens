@@ -345,3 +345,31 @@ test_that("a module shows its controls and its view alone, and leaving puts both
     expect_true(pump_until(function() grepl('"module":null', priv$config_json %||% "", fixed = TRUE)))
     expect_no_browser_errors(br)
 })
+
+test_that("the tray's rail marks shown controls with a bar on its outer edge, grey while folded", {
+    fx <- lens_fixture()
+    v  <- launch_lens(fx$gpoints, fx$gpolygons, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE)
+    expect_true(browser_wait(br, "!!document.querySelector('.tray-rail [data-tray=layers].active')"))
+    expect_true(pump_until(function() v$connected()))
+    bar <- function(k) br$js(sprintf("(() => { const b = document.querySelector('.tray-rail [data-tray=%s]:not([data-anchor])');
+        const s = getComputedStyle(b, '::before'); return s.backgroundColor + '|' + s.left + '|' + s.width; })()", k))
+    ink <- function(k) br$js(sprintf("getComputedStyle(document.querySelector('.tray-rail [data-tray=%s]:not([data-anchor])')).color", k))
+    css <- function(v) br$js(sprintf("(() => { const e = document.createElement('i'); e.style.color = 'var(%s)';
+        document.querySelector('.tray-rail').append(e); const c = getComputedStyle(e).color; e.remove(); return c; })()", v))
+    accent <- css("--accent"); fg2 <- css("--fg-2"); fg3 <- css("--fg-3")
+    # Layers shown: the accent bar, 2 px on the edge away from the tray; selection
+    # hidden: no bar. The icons look the same either way: the bar alone tells them apart
+    expect_identical(bar("layers"), paste(accent, "-3px", "2px", sep = "|"))
+    expect_match(bar("selection"), "^rgba\\(0, 0, 0, 0\\)")
+    expect_identical(ink("layers"), fg2)
+    expect_identical(ink("selection"), fg2)
+    expect_identical(br$js("getComputedStyle(document.querySelector('.tray-rail [data-tray=selection]')).opacity"), "1")
+    # Folded: the bar turns grey, for what opens with the tray
+    br$js("document.querySelector('.tray-rail .tray-fold').click()")
+    expect_true(browser_wait(br, "!document.getElementById('tray').classList.contains('open')"))
+    expect_identical(strsplit(bar("layers"), "|", fixed = TRUE)[[1]][1], fg3)
+    expect_length(br$errors(), 0L)
+})
