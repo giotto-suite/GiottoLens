@@ -1,5 +1,11 @@
 # GiottoLens (development version)
 
+* Images: the contrast slider's two handles are larger (16 px on a 24 px track) and labelled
+  "min" and "max" with their values under the track; each handle's tooltip says what it does
+  and gives the R call for the current values (`viewer$set_image(name, contrast = )`). Over
+  the track, a histogram of the image's pixels (log counts, from the sample the default
+  contrast is taken from) shows where the signal lies, and a line over it how bright each
+  value is drawn: black up to min, rising to full colour at max (as in ImageJ).
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and

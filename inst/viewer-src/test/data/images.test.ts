@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { initJ2K, decodeJ2K } from '../../data/j2k.ts';
-import { defaultContrast, sampleTiles, imageKind, layoutProblem, fillPerSample } from '../../data/images.ts';
+import { defaultContrast, contrastHistogram, sampleTiles, imageKind, layoutProblem, fillPerSample } from '../../data/images.ts';
 
 const require = createRequire(import.meta.url);
 initJ2K({ wasmBinary: readFileSync(require.resolve('@cornerstonejs/codec-openjpeg/decodewasm')) });
@@ -39,6 +39,28 @@ describe('default contrast', () => {
 
   it('handles an empty image', () => {
     expect(defaultContrast(new Uint8Array(16), 'Uint8').contrast).toEqual([0, 1]);
+  });
+});
+
+describe('contrast histogram', () => {
+  it('counts nonzero pixels in equal bins across the domain, on a log scale', () => {
+    // 0 is empty slide; 1000 pixels at 10, 10 at 50, 1 at 99 (the top bin)
+    const data = new Uint16Array(2000);
+    data.fill(10, 0, 1000); data.fill(50, 1000, 1010); data[1010] = 99;
+    const h = contrastHistogram(data, [0, 100], 10);
+    expect(h).toHaveLength(10);
+    expect(h[1]).toBe(1);                                   // the peak, 10 in [10, 20)
+    expect(h[5]).toBeCloseTo(Math.log1p(10) / Math.log1p(1000));
+    expect(h[9]).toBeCloseTo(Math.log1p(1) / Math.log1p(1000));
+    expect(h[0]).toBe(0);                                   // zeros are not counted
+    expect(h[3]).toBe(0);
+  });
+
+  it('puts values past the domain in its end bins, and is flat with nothing to count', () => {
+    const h = contrastHistogram(Float32Array.from([-5, 500]), [0, 100], 4);
+    expect(h).toEqual([0, 0, 0, 1]);                        // -5 is not counted (not > 0)
+    expect(contrastHistogram(new Uint8Array(8), [0, 255], 4)).toEqual([0, 0, 0, 0]);
+    expect(contrastHistogram(Uint8Array.from([3]), [5, 5], 4)).toEqual([0, 0, 0, 0]);
   });
 });
 

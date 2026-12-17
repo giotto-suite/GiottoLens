@@ -1,6 +1,7 @@
 // The images panel: per image, visibility, and for single-channel images
 // colour and contrast (the pixel values drawn as black and as full colour, on
-// one track with two thumbs). RGB images draw as they are. "add image" opens a
+// one track with two thumbs, labelled min and max, over a histogram of the
+// image's pixels). RGB images draw as they are. "add image" opens a
 // choice of image type, then asks R to open a file dialog and add the chosen
 // file as that type (LensViewer$add_image()).
 import { state } from '../core/state.js';
@@ -11,27 +12,76 @@ import type { PanelHandle } from './dock.ts';
 type RGB = [number, number, number];
 const hex = ([r, g, b]: number[]) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) as RGB;
-const THUMB = 10;   // px, as in index.html
+const THUMB = 16;   // px, as in index.html
+
+// A contrast value as shown: whole numbers on an integer track, else 3 digits
+const fmt = (v: number, step: number) => step >= 1 ? String(Math.round(v)) : String(Number(v.toPrecision(3)));
 
 // One track, two thumbs that cannot pass each other: two range inputs
 // stacked (keyboard and touch work as on any slider). `onChange([lo, hi])`.
-function dualRange([min, max]: [number, number], step: number, onChange: (v: [number, number]) => void) {
-  const el = Object.assign(document.createElement('div'), { className: 'range2' });
+// Under the track, the two values labelled min and max; each thumb's tooltip
+// says what it does and the R call for the current values (set_image()).
+function dualRange(name: string, [min, max]: [number, number], step: number, onChange: (v: [number, number]) => void,
+                   hist?: number[]) {
+  const el = Object.assign(document.createElement('div'), { className: 'img-range' });
+  // Above the track, the pixels' histogram (log counts), spanning the thumbs'
+  // travel so a value on it sits over the thumb that would set it
+  let histPath: SVGPathElement | null = null;
+  let curve: SVGPolylineElement | null = null;
+  if (hist?.length) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'range2-hist');
+    svg.setAttribute('viewBox', `0 0 ${hist.length} 1`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    histPath = document.createElementNS(NS, 'path');
+    histPath.setAttribute('d', histogramPath(hist));
+    // The transfer line, as in ImageJ's Brightness/Contrast: black up to min,
+    // a straight ramp to full colour at max, full colour above
+    curve = document.createElementNS(NS, 'polyline');
+    curve.setAttribute('class', 'range2-curve');
+    curve.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.append(histPath, curve);
+    const t = document.createElementNS(NS, 'title');
+    t.textContent = 'pixels at each value (log scale), from a sample of the image; ' +
+      'the line is how bright each value is drawn: black up to min, full colour from max';
+    svg.append(t);
+    el.append(svg);
+  }
+  const range = Object.assign(document.createElement('div'), { className: 'range2' });
   const track = Object.assign(document.createElement('div'), { className: 'range2-track' });
   const fill = Object.assign(document.createElement('div'), { className: 'range2-fill' });
-  const input = (title: string) => Object.assign(document.createElement('input'),
-    { type: 'range', min: String(min), max: String(max), step: String(step), title });
-  const lo = input('black at'), hi = input('full colour at');
-  el.append(track, fill, lo, hi);
+  const input = (label: string) => {
+    const i = Object.assign(document.createElement('input'),
+      { type: 'range', min: String(min), max: String(max), step: String(step) });
+    i.setAttribute('aria-label', label);
+    return i;
+  };
+  const lo = input('contrast min: black at'), hi = input('contrast max: full colour at');
+  range.append(track, fill, lo, hi);
+  const loLabel = Object.assign(document.createElement('span'), { className: 'range2-lo' });
+  const hiLabel = Object.assign(document.createElement('span'), { className: 'range2-hi' });
+  const labels = Object.assign(document.createElement('div'), { className: 'range2-labels' });
+  labels.append(loLabel, hiLabel);
+  el.append(range, labels);
 
   const frac = (v: number) => (v - min) / (max - min || 1);
-  const paint = () => {
-    const a = frac(Number(lo.value)), b = frac(Number(hi.value));
+  // The labels show the values set, which from R may lie outside the track
+  const paint = (a = Number(lo.value), b = Number(hi.value)) => {
+    const fa = frac(Number(lo.value)), fb = frac(Number(hi.value));
     // A thumb's centre runs from THUMB/2 to width - THUMB/2
-    fill.style.left  = `calc(${THUMB / 2}px + (100% - ${THUMB}px) * ${a})`;
-    fill.style.width = `calc((100% - ${THUMB}px) * ${b - a})`;
+    fill.style.left  = `calc(${THUMB / 2}px + (100% - ${THUMB}px) * ${fa})`;
+    fill.style.width = `calc((100% - ${THUMB}px) * ${fb - fa})`;
     // Where the thumbs meet, the one that can still move away stays on top
-    lo.style.zIndex = a > 0.5 ? '2' : '';
+    lo.style.zIndex = fa > 0.5 ? '2' : '';
+    if (curve) curve.setAttribute('points', transferPoints(a, b, min, max, hist!.length));
+    const va = fmt(a, step), vb = fmt(b, step);
+    loLabel.textContent = `min ${va}`;
+    hiLabel.textContent = `max ${vb}`;
+    const r = `\nR: viewer$set_image("${name}", contrast = c(${va}, ${vb}))`;
+    lo.title = `min ${va}: pixel values at or below it are drawn black${r}`;
+    hi.title = `max ${vb}: pixel values at or above it are drawn in full colour${r}`;
   };
   lo.addEventListener('input', () => {
     if (Number(lo.value) > Number(hi.value) - step) lo.value = String(Number(hi.value) - step);
@@ -47,9 +97,28 @@ function dualRange([min, max]: [number, number], step: number, onChange: (v: [nu
       // Values from R may lie outside the track; the thumbs stop at its ends
       lo.value = String(a); hi.value = String(b);
       fill.style.background = color;
-      paint();
+      if (histPath) histPath.style.fill = color;
+      paint(a, b);
     },
   };
+}
+
+// An area under the bins' heights (0..1), x in bins and y down from 1
+export function histogramPath(h: number[]): string {
+  let d = 'M0 1';
+  h.forEach((v, i) => { const y = 1 - Math.max(0, Math.min(1, v)); d += ` L${i} ${y} L${i + 1} ${y}`; });
+  return d + ` L${h.length} 1 Z`;
+}
+
+// The transfer line's points in the histogram's coordinates (x: 0..bins over
+// [min, max], y: 1 at the bottom): black up to `lo`, full colour from `hi`.
+// Limits set from R may lie past the track; the line is then cut at its ends
+export function transferPoints(lo: number, hi: number, min: number, max: number, bins: number): string {
+  const x = (v: number) => (v - min) / (max - min || 1) * bins;
+  const y = (v: number) => 1 - Math.max(0, Math.min(1, (v - lo) / (hi - lo || 1)));
+  const xs = [0, x(lo), x(hi), bins].map(v => Math.max(0, Math.min(bins, v)));
+  return [...new Set(xs)].sort((p, q) => p - q)
+    .map(px => `${px},${y(min + px / bins * (max - min))}`).join(' ');
 }
 
 type ImageType = 'xenium' | 'if' | 'he';
@@ -87,7 +156,7 @@ function pickImageType(onPick: (type: ImageType) => void): void {
 
 interface Row {
   item: HTMLElement; check: HTMLInputElement;
-  color?: HTMLInputElement; range?: ReturnType<typeof dualRange>; val?: HTMLElement;
+  color?: HTMLInputElement; range?: ReturnType<typeof dualRange>;
 }
 
 export function createImagesPanel(body: HTMLElement): PanelHandle {
@@ -138,12 +207,11 @@ export function createImagesPanel(body: HTMLElement): PanelHandle {
 
     const [d0, d1] = img.domain;
     const step = Number.isInteger(d0) && Number.isInteger(d1) && d1 - d0 > 100 ? 1 : (d1 - d0) / 1000;
-    const range = dualRange(img.domain, step, contrast => actions.setImage(name, { contrast }));
-    const val = document.createElement('span');
+    const range = dualRange(name, img.domain, step, contrast => actions.setImage(name, { contrast }), img.hist);
     const contrast = Object.assign(document.createElement('div'), { className: 'img-contrast' });
-    contrast.append(range.el, val);
+    contrast.append(range.el);
     item.append(contrast);
-    rows.set(name, { item, check, color, range, val });
+    rows.set(name, { item, check, color, range });
   }
 
   const sync = (images: Record<string, ImageVis>) => {
@@ -155,7 +223,6 @@ export function createImagesPanel(body: HTMLElement): PanelHandle {
       if (!r.range || !v.color || !v.contrast) continue;
       r.color!.value = hex(v.color);
       r.range.set(v.contrast, hex(v.color));
-      r.val!.textContent = `${Math.round(v.contrast[0])}–${Math.round(v.contrast[1])}`;
     }
   };
   sync(store.getState().images);

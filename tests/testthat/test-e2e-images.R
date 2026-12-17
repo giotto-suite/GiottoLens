@@ -39,11 +39,28 @@ test_that("images draw under the cells in data coordinates, and R sets them", {
     # The contrast thumbs cannot pass each other, by pointer or keyboard
     tray_show(br, "layers", "images")
     expect_true(browser_wait(br, "!!document.querySelector('[data-section=images] .range2')"))
+    # The thumbs are labelled with their values, and their tooltips name the R call
+    expect_true(browser_wait(br, paste0(
+        "document.querySelector('[data-section=images] .range2-lo')?.textContent === 'min 0' && ",
+        "document.querySelector('[data-section=images] .range2-hi')?.textContent === 'max 4000'")))
+    expect_match(br$js("document.querySelector('[data-section=images] .range2 input').title"),
+        'set_image("stain", contrast = c(0, 4000))', fixed = TRUE)
+    # Over the track, a histogram of the image's pixels in the image's colour
+    expect_true(browser_wait(br, "(() => {
+        const p = document.querySelector('[data-section=images] .range2-hist path');
+        return !!p && /L/.test(p.getAttribute('d')) && p.style.fill !== '' &&
+          p.closest('svg').getBoundingClientRect().height > 0; })()"))
+    # and over it the transfer line, which follows the thumbs
+    curve <- function() br$js("document.querySelector('[data-section=images] .range2-curve')?.getAttribute('points')")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-section=images] .range2-curve')?.getAttribute('points')"))
+    before <- curve()
     br$js("(() => { const [lo, hi] = document.querySelectorAll('[data-section=images] .range2 input');
         lo.value = 3000; lo.dispatchEvent(new Event('input'));
         hi.value = 1000; hi.dispatchEvent(new Event('input')); })()")
     ct <- unlist(v$state()$config$images$stain$contrast)
     expect_identical(ct, c(3000L, 3001L))
+    expect_false(identical(curve(), before))
+    expect_identical(br$js("document.querySelector('[data-section=images] .range2-hi').textContent"), "max 3001")
 
     # The RGB image is told apart by its TIFF tags: drawn in its own colours,
     # with no colour or contrast to set

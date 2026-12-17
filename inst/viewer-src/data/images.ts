@@ -34,6 +34,7 @@ export interface LensImage {
   modelMatrix: Matrix4;          // the same, for deck.gl
   contrast: [number, number];    // default display range
   domain: [number, number];      // range the contrast controls span
+  hist?: number[];               // pixel counts across `domain`, 0..1 (contrastHistogram)
 }
 
 const DTYPES: Record<string, string> = {
@@ -118,8 +119,10 @@ export async function openImage(entry: ImageEntry, pool: ImagePool, box?: Extent
   const modelMatrix = new Matrix4(matrix4(transform));
 
   if (rgb) return { entry, rgb, levels: sources, width, height, transform, modelMatrix, contrast: [0, 255], domain: [0, 255] };
-  const { contrast, domain } = defaultContrast(await contrastSample(sources), dtype);
-  return { entry, rgb, levels: sources, width, height, transform, modelMatrix, contrast, domain };
+  const sample = await contrastSample(sources);
+  const { contrast, domain } = defaultContrast(sample, dtype);
+  const hist = contrastHistogram(sample, domain);
+  return { entry, rgb, levels: sources, width, height, transform, modelMatrix, contrast, domain, hist };
 }
 
 // Full-resolution tiles the default contrast is taken from. Each level of a
@@ -207,4 +210,22 @@ export function defaultContrast(data: ArrayLike<number>, dtype: string) {
     contrast: [lo, hi] as [number, number],
     domain: [0, Math.min(top, Math.max(hi, v[v.length - 1]) * 2)] as [number, number],
   };
+}
+
+// The sample's nonzero pixels (as defaultContrast) counted in `bins` equal
+// bins across `domain`, drawn behind the contrast slider. Counts are on a log
+// scale, log(1 + n) / log(1 + max), so the bright tail shows beside the dim
+// peak; all zeros when there are no pixels to count
+export const HIST_BINS = 64;
+export function contrastHistogram(data: ArrayLike<number>, [d0, d1]: [number, number], bins = HIST_BINS): number[] {
+  const n = new Array<number>(bins).fill(0);
+  const w = (d1 - d0) / bins;
+  if (!(w > 0)) return n;
+  for (let i = 0; i < data.length; i++) {
+    const x = data[i];
+    if (!(x > 0)) continue;
+    n[Math.min(bins - 1, Math.max(0, Math.floor((x - d0) / w)))]++;
+  }
+  const top = Math.log1p(Math.max(...n));
+  return top > 0 ? n.map(c => Math.log1p(c) / top) : n;
 }
