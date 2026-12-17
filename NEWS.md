@@ -37,6 +37,8 @@
 * The transcript lasso's results panel opens above the overview map, where it used to cover
   it, and stays inside the spatial view when that is short. Its line to the lasso follows it
   when the map is turned off or the window resized.
+* The spatial toolbar's submenus (measure, draw, select) close on a tool picked from them, a
+  click anywhere outside them and Escape; they used to stay open over the view.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;

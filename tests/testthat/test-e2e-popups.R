@@ -257,3 +257,59 @@ test_that("the transcript lasso's panel sits above the overview map, not on it",
     expect_lt(gap(), 2)
     expect_length(br$errors(), 0L)
 })
+
+test_that("a tool picked from a spatial toolbar submenu closes the submenu", {
+    p <- popup_viewer(); br <- p$br
+    # A real press at an element's centre, or at the right of the view
+    press_at <- function(x, y) {
+        for (t in c("mousePressed", "mouseReleased"))
+            br$session$Input$dispatchMouseEvent(type = t, x = x, y = y, button = "left", clickCount = 1)
+        pump_for(0.3)
+    }
+    press <- function(sel) {
+        r <- jsonlite::fromJSON(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
+            return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()", sel)))
+        press_at(r$x, r$y)
+    }
+    esc <- function() {
+        br$session$Input$dispatchKeyEvent(type = "keyDown", key = "Escape", code = "Escape", windowsVirtualKeyCode = 27)
+        br$session$Input$dispatchKeyEvent(type = "keyUp", key = "Escape", code = "Escape", windowsVirtualKeyCode = 27)
+        pump_for(0.3)
+    }
+    open_groups <- function() unlist(br$js("[...document.querySelectorAll('.spatial-pane .tool-group.open')].map(g => g.dataset.group)"))
+    grp_btn <- function(g) sprintf(".spatial-pane .tool-group[data-group=%s] .tool-group-btn", g)
+    # Closed without a pick: by a press on the view, by Escape (the tool stays),
+    # by another group's button and by a rail button
+    press(grp_btn("draw"))
+    expect_identical(open_groups(), "draw")
+    r <- jsonlite::fromJSON(br$js("JSON.stringify(document.querySelector('.spatial-pane').getBoundingClientRect())"))
+    press_at(r$right - 60, r$top + r$height / 2)
+    expect_length(open_groups(), 0L)
+    press(grp_btn("draw"))
+    mode0 <- br$js("window.__giottolens.store.getState().mode")
+    esc()
+    expect_length(open_groups(), 0L)
+    expect_identical(br$js("window.__giottolens.store.getState().mode"), mode0)
+    press(grp_btn("draw"))
+    press(grp_btn("select"))
+    expect_identical(open_groups(), "select")
+    press(grp_btn("select"))
+    expect_length(open_groups(), 0L)
+    press(grp_btn("select"))
+    press(".tools-bar [data-act=info]")
+    expect_length(open_groups(), 0L)
+    expect_true(browser_wait(br, "__pp.shown('.info-popover') > 0", 10))
+    esc()
+    for (g in c("draw", "measure", "select")) {
+        grp <- sprintf(".spatial-pane .tool-group[data-group=%s]", g)
+        br$js(sprintf("__pp.click('%s .tool-group-btn')", grp))
+        expect_true(browser_wait(br, sprintf("__pp.shown('%s .tool-submenu') > 0", grp), 10))
+        mode <- br$js(sprintf("document.querySelector('%s .tool-submenu [data-mode]').dataset.mode", grp))
+        br$js(sprintf("__pp.click('%s .tool-submenu [data-mode]')", grp))
+        expect_identical(br$js("window.__giottolens.store.getState().mode"), mode)
+        expect_true(browser_wait(br, sprintf("__pp.shown('%s .tool-submenu') === 0", grp), 10))
+        # Its group button is lit for the tool picked
+        expect_true(br$js(sprintf("document.querySelector('%s .tool-group-btn').classList.contains('active')", grp)))
+    }
+    expect_length(br$errors(), 0L)
+})
