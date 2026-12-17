@@ -218,6 +218,17 @@ export function attachInput(view) {
       groups.forEach(x => x.classList.remove('open'));
       g.classList.toggle('open', opening);
     });
+  // A group closes once something is picked from it (a tool, or clear
+  // measurements), and whenever the tool changes some other way: pan, a key,
+  // or R. The group's button shows which group the tool is in; to switch
+  // tools, open the group again.
+  for (const g of groups)
+    g.querySelectorAll('.tool-btn:not(.tool-group-btn)').forEach(b =>
+      b.addEventListener('click', () => g.classList.remove('open')));
+  const unsubGroups = store.subscribe(s => s.mode, () => {
+    for (const g of groups) g.classList.remove('open');
+  });
+  signal.addEventListener('abort', unsubGroups);
 
   view.root.querySelectorAll('.tool-btn[data-mode]').forEach(btn =>
     btn.addEventListener('click', () => setMode(btn.dataset.mode))
@@ -366,6 +377,7 @@ export function attachInput(view) {
     if (mode === 'brush' && state.brushDown) {
       state.brushDown = false;
       brushEnd();
+      if (!overCanvas) state.brushPos = null;
       requestRender();
     }
     if ((mode === 'lasso' || mode === 'freehand' || mode === 'txlasso') && state.lassoActive) {
@@ -389,9 +401,15 @@ export function attachInput(view) {
     }
   }, on);
 
+  // The brush outline goes with the pointer: none over the panels beside the
+  // view. A stroke still going keeps it until the button is released.
+  let overCanvas = false;
+  canvas.addEventListener('mouseenter', () => { overCanvas = true; });
   canvas.addEventListener('mouseleave', () => {
+    overCanvas = false;
     hideCellTooltip();
     el.coords.textContent = '';
+    if (state.brushPos && !state.brushDown) { state.brushPos = null; requestRender(); }
   });
 
   const holdPan = down => {

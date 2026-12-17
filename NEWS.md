@@ -1,5 +1,9 @@
 # GiottoLens (development version)
 
+* The spatial view's toolbar: a tool group (measure, draw, select) closes once a tool is picked
+  from it, and when the tool changes another way (pan, a key, R); it used to stay open.
+  The brush outline is hidden when the pointer leaves the view, instead of staying drawn at
+  its edge.
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and
