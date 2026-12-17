@@ -174,11 +174,14 @@
     .save-status { color: var(--fg-3); font-size: 11px; font-family: monospace; min-height: 1.3em; }
     .save-status.error { color: var(--err-text); }
 
+    /* Above the overview map when it shows (--overview-h, its height, ui/overview.ts), as the
+       slow-drawing note is; kept inside the pane when that leaves little room */
     .tx-lasso-panel {
-      position: absolute; right: 12px; bottom: 60px;
+      position: absolute; right: 12px; --lasso-bottom: calc(64px + var(--overview-h, -10px) + 10px);
+      bottom: var(--lasso-bottom);
       background: color-mix(in srgb, var(--bg-1) 95%, transparent); border: 1px solid var(--bg-3); border-radius: 6px;
       display: none; flex-direction: column;
-      pointer-events: all; z-index: 10; width: 220px; max-height: 340px;
+      pointer-events: all; z-index: 10; width: 220px; max-height: min(340px, calc(100% - var(--lasso-bottom) - 12px));
     }
     .tx-lasso-panel.visible { display: flex; }
     .tx-lasso-hdr {

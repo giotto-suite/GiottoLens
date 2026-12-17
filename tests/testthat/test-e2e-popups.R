@@ -205,3 +205,55 @@ test_that("the panels toggle hides the Analysis drawer with its button's light a
     expect_true(lib_shown())
     expect_length(br$errors(), 0L)
 })
+
+test_that("the transcript lasso's panel sits above the overview map, not on it", {
+    p <- popup_viewer(); br <- p$br
+    expect_true(browser_wait(br, "(() => { const o = document.querySelector('.spatial-pane .overview');
+        return !!o && getComputedStyle(o).display !== 'none' && o.getBoundingClientRect().height > 0; })()", 30))
+    # Shown as a lasso shows it: its place is the CSS's alone
+    br$js("document.querySelector('.spatial-pane .tx-lasso-panel').classList.add('visible')")
+    r <- br$js("(() => { const box = s => { const r = document.querySelector(s).getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+        return JSON.stringify({ panel: box('.spatial-pane .tx-lasso-panel'), map: box('.spatial-pane .overview'),
+          pane: box('.spatial-pane') }); })()")
+    r <- jsonlite::fromJSON(r)
+    expect_lte(r$panel$bottom, r$map$top)               # above the map
+    expect_gte(r$panel$top, r$pane$top)                 # inside the pane
+    expect_equal(r$panel$right, r$map$right, tolerance = 2)   # in the same column
+
+    # A real lasso: its line ends at the panel's corner, and follows it when the map goes
+    br$js("document.querySelector('.spatial-pane .tx-lasso-panel').classList.remove('visible');
+        window.__giottolens.actions.setMode('txlasso')")
+    c <- jsonlite::fromJSON(br$js("JSON.stringify(document.querySelector('.spatial-pane canvas').getBoundingClientRect())"))
+    cx <- c$left + c$width / 3; cy <- c$top + c$height / 3
+    ring <- lapply(seq(0, 2 * pi, length.out = 12), function(a) c(cx + 60 * cos(a), cy + 60 * sin(a)))
+    br$session$Input$dispatchMouseEvent(type = "mousePressed", x = ring[[1]][1], y = ring[[1]][2], button = "left", clickCount = 1)
+    for (p_ in ring[-1]) br$session$Input$dispatchMouseEvent(type = "mouseMoved", x = p_[1], y = p_[2], button = "left", buttons = 1)
+    br$session$Input$dispatchMouseEvent(type = "mouseReleased", x = ring[[12]][1], y = ring[[12]][2], button = "left", clickCount = 1)
+    expect_true(browser_wait(br, "!!document.querySelector('.spatial-pane .tx-lasso-panel.visible')", 10))
+    pump_for(0.5)
+    # How far the line's end is from the panel's top left corner, in px
+    gap <- function() as.numeric(br$js("(() => { const l = document.querySelector('.spatial-pane .tx-connector line');
+        const pane = document.querySelector('.spatial-pane').getBoundingClientRect(),
+          p = document.querySelector('.spatial-pane .tx-lasso-panel').getBoundingClientRect();
+        if (!l || l.getAttribute('display') === 'none') return -1;
+        return Math.hypot(+l.getAttribute('x2') - (p.left - pane.left), +l.getAttribute('y2') - (p.top - pane.top)); })()"))
+    expect_lt(gap(), 2)
+    top0 <- br$js("document.querySelector('.spatial-pane .tx-lasso-panel').getBoundingClientRect().top")
+    lens_preferences(overview = "off")
+    on.exit(lens_preferences(overview = NULL), add = TRUE)
+    expect_true(browser_wait(br, "getComputedStyle(document.querySelector('.spatial-pane .overview')).display === 'none'", 10))
+    pump_for(0.5)
+    expect_gt(br$js("document.querySelector('.spatial-pane .tx-lasso-panel').getBoundingClientRect().top"), top0)
+    expect_gte(gap(), 0)
+    expect_lt(gap(), 2)
+    # The window resized: the view and the panel with it, and the line still at its corner
+    top1 <- br$js("document.querySelector('.spatial-pane .tx-lasso-panel').getBoundingClientRect().top")
+    br$session$Emulation$setDeviceMetricsOverride(width = 1000, height = 640, deviceScaleFactor = 1, mobile = FALSE)
+    on.exit(try(br$session$Emulation$clearDeviceMetricsOverride(), silent = TRUE), add = TRUE)
+    pump_for(0.8)
+    expect_false(isTRUE(all.equal(br$js("document.querySelector('.spatial-pane .tx-lasso-panel').getBoundingClientRect().top"), top1)))
+    expect_gte(gap(), 0)
+    expect_lt(gap(), 2)
+    expect_length(br$errors(), 0L)
+})

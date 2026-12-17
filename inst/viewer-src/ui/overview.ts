@@ -139,6 +139,15 @@ export function attachOverview(view: SpatialView, move: (viewState: any) => void
   root.addEventListener('wheel', e => e.preventDefault(), { ...opts, passive: false });
 }
 
+// The map's height, which places what sits above it (the transcript lasso's
+// panel): a change is announced on the view, as 'overview-height'
+function setOverviewHeight(view: SpatialView, h: string | null): void {
+  if (view.root.style.getPropertyValue('--overview-h') === (h ?? '')) return;
+  if (h) view.root.style.setProperty('--overview-h', h);
+  else view.root.style.removeProperty('--overview-h');
+  view.root.dispatchEvent(new Event('overview-height'));
+}
+
 /** Shows `view`'s overview as its camera and the preference have it */
 export function updateOverview(view: SpatialView): void {
   const p = parts.get(view);
@@ -150,14 +159,14 @@ export function updateOverview(view: SpatialView): void {
   if (!lay) {
     if (p.root.style.display !== 'none') {
       p.root.style.display = 'none';
-      view.root.style.removeProperty('--overview-h');
+      setOverviewHeight(view, null);
     }
     layouts.delete(view);
     return;
   }
   layouts.set(view, lay);
   p.root.style.display = '';
-  view.root.style.setProperty('--overview-h', `${lay.height}px`);
+  setOverviewHeight(view, `${lay.height}px`);
   drawBackdrop(view, p, ext!, lay);
   const r = viewRect(ext!, lay, view.viewState, vp);
   if (!r) { p.box.style.display = 'none'; return; }
