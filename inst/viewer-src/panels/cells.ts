@@ -251,7 +251,8 @@ function syncScale(el: HTMLElement, lg: ContinuousLegend) {
   const auto = { lo: lg.scale.limits == null, mid: lg.scale.midpoint == null, hi: lg.scale.limits == null };
   for (const k of ['lo', 'mid', 'hi'] as ScaleHandle[]) {
     const show = k !== 'mid' || divergent;
-    const left = `${(valueToSlider(vals[k], lg.min, lg.max) / SLIDER_STEPS) * 100}%`;
+    const pct = (valueToSlider(vals[k], lg.min, lg.max) / SLIDER_STEPS) * 100;
+    const left = `${pct}%`;
     const h = el.querySelector(`.scale-handle[data-handle=${k}]`) as HTMLElement;
     h.style.display = show ? '' : 'none';
     h.style.left = left;
@@ -259,6 +260,9 @@ function syncScale(el: HTMLElement, lg: ContinuousLegend) {
     const lab = el.querySelector(`.scale-bar-labels [data-for=${k}]`) as HTMLElement;
     lab.style.display = show ? '' : 'none';
     lab.style.left = left;
+    // centred on its handle in the middle, flush with the bar at its ends,
+    // so a label at either end stays inside the tray
+    lab.style.transform = `translateX(-${pct}%)`;
     lab.textContent = fmt(vals[k]);
   }
   el.querySelectorAll<HTMLElement>('.scale-stop').forEach(sp => {

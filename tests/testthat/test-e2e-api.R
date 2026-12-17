@@ -79,6 +79,16 @@ test_that("R drives the viewer: select, state, view, colour, screenshot, log", {
     expect_error(v$set_color_scale("score", preset = "nope"), "preset must be one of")
     v$set_color_scale("score", reset = TRUE)
     expect_null(v$state()$config$colorScales$score)
+    # The low and high labels stay inside the bar at its ends (centred on
+    # the handles, the high one was cut off at the tray's edge)
+    v$color_by("score")
+    tray_show(br, "layers", "cells")
+    expect_true(browser_wait(br, "(() => {
+        const s = document.querySelector('[data-section=cells] .scale-bar-labels');
+        const r = s?.getBoundingClientRect(); if (!r?.width) return false;
+        const lo = s.querySelector('[data-for=lo]').getBoundingClientRect();
+        const hi = s.querySelector('[data-for=hi]').getBoundingClientRect();
+        return lo.width > 0 && hi.width > 0 && lo.left >= r.left - 0.5 && hi.right <= r.right + 0.5; })()", 10))
     v$set_color_scale("score", style = "sequential", midpoint = 2, limits = c(1, 5))
     sc <- v$state()$config$colorScales$score
     expect_identical(sc$style, "sequential")
