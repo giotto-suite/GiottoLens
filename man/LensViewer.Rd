@@ -856,9 +856,12 @@ or of the gene, with the options of Giotto's plots
 \code{gradient_limits}): a divergent scale centers its colors on a
 midpoint (default the median), a sequential one runs them from the
 low limit to the high one. Colors are a preset or custom ones,
-spaced evenly; values beyond the limits take the end colors. The
-default is Giotto's: divergent, \code{"blue-white-red"}; a sequential
-scale without a preset is \code{"viridis"}. Every gene shares one scale.
+spaced evenly; values beyond the limits take the end colors. A
+scale without a style is sequential unless the values lie on both
+sides of 0, as expression and counts never do (preference
+\code{scale_style}, \code{\link[=lens_preferences]{lens_preferences()}}); without a preset a divergent
+scale is \code{"blue-white-red"} and a sequential one \code{"turbo"}
+(preferences \code{div_palette}, \code{seq_palette}). Every gene shares one scale.
 The viewer's legend sets the same values. \code{NULL} arguments leave a
 setting as is.
   \subsection{Usage}{

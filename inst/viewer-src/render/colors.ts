@@ -49,7 +49,7 @@ export const SEQUENTIAL_PRESETS = ['viridis', 'magma', 'inferno', 'plasma', 'civ
 // Giotto's defaults: divergent blue, white, red; sequential viridis. The
 // preferences (core/prefs.ts) can change them.
 export const DEFAULT_STYLE: ScaleStyle = 'divergent';
-export const DEFAULT_PRESET: Record<ScaleStyle, string> = { divergent: 'blue-white-red', sequential: 'viridis' };
+export const DEFAULT_PRESET: Record<ScaleStyle, string> = { divergent: 'blue-white-red', sequential: 'turbo' };
 export const DEFAULT_SCALE = DEFAULT_PRESET[DEFAULT_STYLE];
 export const MAX_SCALE_COLORS = 9;
 
@@ -60,8 +60,16 @@ export function defaultPreset(style: ScaleStyle): string {
   return p in SCALE_PRESETS ? p : DEFAULT_PRESET[style];
 }
 
-export const scaleStyle = (scale: ColorScale = {}): ScaleStyle =>
-  (scale.style ?? prefs().scale_style) === 'sequential' ? 'sequential' : 'divergent';
+// The style a scale draws with: its own, else the `scale_style` preference.
+// The preference 'auto' (the default) is divergent only for data on both
+// sides of 0 (`range`, the column's min and max) and sequential otherwise:
+// expression and counts are never negative, and a divergent scale centred
+// on their median reads low values as a second, opposite colour
+export function scaleStyle(scale: ColorScale = {}, range?: { min: number; max: number }): ScaleStyle {
+  const s = scale.style ?? prefs().scale_style;
+  if (s === 'sequential' || s === 'divergent') return s;
+  return range && range.min < 0 && range.max > 0 ? 'divergent' : 'sequential';
+}
 export const scalePreset = (scale: ColorScale = {}): string =>
   scale.preset ?? defaultPreset(scaleStyle(scale));
 
@@ -112,7 +120,7 @@ export function scalePosition(x: number, lo: number, hi: number, style: ScaleSty
 // The limits and midpoint a scale uses on a column
 export function scaleRange(col: { values: Float64Array | Float32Array; min: number; max: number },
   scale: ColorScale = {}): { lo: number; hi: number; mid: number; style: ScaleStyle } {
-  const style = scaleStyle(scale);
+  const style = scaleStyle(scale, col);
   const [lo, hi] = scale.limits && scale.limits.length === 2 ? scale.limits : [col.min, col.max];
   let mid = scale.midpoint ?? medianOf(col.values);
   if (!(mid === mid)) mid = (lo + hi) / 2;
@@ -184,8 +192,9 @@ export function cellColorBuffer(n: number, col: MetaColumn | null,
     return { colors: out, fill, legend: { type: 'categorical', column: col.name, items } };
   }
   const { min, max } = col;
+  // A scale that names no style takes it from the preference and the data
   const { lo, hi, mid, style } = scaleRange(col as { values: Float64Array; min: number; max: number }, scale);
-  const stops = scaleStops(scale);
+  const stops = scaleStops({ ...scale, style });
   // The fill opacity preference, as for categories: polygons at it, centroids
   // at twice it
   const fa = Math.round(prefs().fill_opacity * 255);

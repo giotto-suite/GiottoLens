@@ -51,11 +51,11 @@ describe('cellColorBuffer', () => {
     expect(continuousColor(0.5)).toEqual([255, 255, 255, 220]);
   });
   it('picks preset, custom and reversed scales', () => {
-    expect(scaleStops()).toEqual(SCALE_PRESETS['blue-white-red']);
-    expect(scaleStops({ style: 'sequential' })).toEqual(SCALE_PRESETS.viridis);
+    expect(scaleStops({ style: 'divergent' })).toEqual(SCALE_PRESETS['blue-white-red']);
+    expect(scaleStops({ style: 'sequential' })).toEqual(SCALE_PRESETS.turbo);
     expect(scaleStops({ preset: 'viridis' })[0]).toEqual([0x44, 0x01, 0x54]);
     expect(scaleStops({ preset: 'custom', colors: [[1, 1, 1], [2, 2, 2]], reverse: true })).toEqual([[2, 2, 2], [1, 1, 1]]);
-    expect(scaleStops({ preset: 'nope' })).toEqual(SCALE_PRESETS['blue-white-red']);
+    expect(scaleStops({ style: 'divergent', preset: 'nope' })).toEqual(SCALE_PRESETS['blue-white-red']);
     const col = { name: 'v', kind: 'continuous' as const, values: Float64Array.from([0, 10]), min: 0, max: 10 };
     const { colors } = cellColorBuffer(2, col, {}, { preset: 'gray', reverse: true });
     expect([...colors.slice(0, 3)]).toEqual([255, 255, 255]);
@@ -64,9 +64,9 @@ describe('cellColorBuffer', () => {
   it('spans the numeric range', () => {
     const col = { name: 'v', kind: 'continuous' as const, values: Float64Array.from([0, 10, NaN]), min: 0, max: 10 };
     const { colors, legend } = cellColorBuffer(3, col);
-    expect(legend).toMatchObject({ type: 'continuous', column: 'v', min: 0, max: 10 });
-    expect(colors[4]).toBe(255);
-    expect(colors[0]).toBe(0);
+    expect(legend).toMatchObject({ type: 'continuous', column: 'v', min: 0, max: 10, style: 'sequential' });
+    expect([...colors.slice(0, 3)]).toEqual(SCALE_PRESETS.turbo[0]);
+    expect([...colors.slice(4, 7)]).toEqual(SCALE_PRESETS.turbo[9]);
   });
 });
 
@@ -74,6 +74,7 @@ describe('preference defaults', () => {
   afterEach(() => applyPrefs({ defaults: BUILTIN, set: {} }));
 
   it('set the default scale style and palettes', () => {
+    applyPrefs({ defaults: BUILTIN, set: { scale_style: 'divergent' } });
     expect(scaleStyle({})).toBe('divergent');
     expect(scalePreset({})).toBe('blue-white-red');
     applyPrefs({ defaults: BUILTIN, set: { scale_style: 'sequential', seq_palette: 'magma' } });
@@ -82,6 +83,28 @@ describe('preference defaults', () => {
     expect(scaleStops({})).toEqual(SCALE_PRESETS.magma);
     expect(scalePreset({ preset: 'turbo' })).toBe('turbo');
     expect(scaleStyle({ style: 'divergent' })).toBe('divergent');
+  });
+
+  it('choose the style from the data by default: divergent only across 0', () => {
+    expect(BUILTIN.scale_style).toBe('auto');
+    expect(scaleStyle({}, { min: 0, max: 11.1 })).toBe('sequential');
+    expect(scaleStyle({}, { min: 2, max: 5 })).toBe('sequential');
+    expect(scaleStyle({}, { min: -3, max: -1 })).toBe('sequential');
+    expect(scaleStyle({}, { min: -2, max: 3 })).toBe('divergent');
+    expect(scaleStyle({ style: 'divergent' }, { min: 0, max: 1 })).toBe('divergent');
+    // expression: zeros and a few high values, as EPCAM
+    const expr = { name: '@expression', kind: 'continuous' as const,
+      values: Float64Array.from([0, 0, 0, 0, 11.1]), min: 0, max: 11.1 };
+    const a = cellColorBuffer(5, expr, {}, columnScale('@expression', {}));
+    expect(a.legend).toMatchObject({ style: 'sequential', stops: SCALE_PRESETS.turbo });
+    expect([...a.colors.slice(0, 3)]).toEqual(SCALE_PRESETS.turbo[0]);
+    // the stored scale is left as it was set
+    expect((a.legend as { scale: object }).scale).toEqual({});
+    const z = { name: 'z', kind: 'continuous' as const, values: Float64Array.from([-2, 0, 3]), min: -2, max: 3 };
+    expect(cellColorBuffer(3, z).legend).toMatchObject({ style: 'divergent', stops: SCALE_PRESETS['blue-white-red'] });
+    // a preference that names a style applies to every column
+    applyPrefs({ defaults: BUILTIN, set: { scale_style: 'divergent' } });
+    expect(cellColorBuffer(5, expr).legend).toMatchObject({ style: 'divergent' });
   });
 
   it('give expression items their own style', () => {
@@ -136,13 +159,14 @@ describe("Giotto's gradient styles", () => {
   it('takes the median and the data range unless set', () => {
     const col = { values: Float64Array.from([0, 0, 1, 3, NaN]), min: 0, max: 3 };
     expect(medianOf(col.values)).toBe(0.5);
-    expect(scaleRange(col)).toEqual({ lo: 0, hi: 3, mid: 0.5, style: 'divergent' });
+    expect(scaleRange(col)).toEqual({ lo: 0, hi: 3, mid: 0.5, style: 'sequential' });
+    expect(scaleRange({ ...col, min: -1 })).toMatchObject({ lo: -1, style: 'divergent' });
     expect(scaleRange(col, { style: 'sequential', limits: [1, 2], midpoint: 9 }))
       .toEqual({ lo: 1, hi: 2, mid: 9, style: 'sequential' });
   });
-  it('colors the median white on the default scale', () => {
+  it('colors the median white on the default divergent scale', () => {
     const col = { name: 'v', kind: 'continuous' as const, values: Float64Array.from([0, 1, 4]), min: 0, max: 4 };
-    const { colors, legend } = cellColorBuffer(3, col);
+    const { colors, legend } = cellColorBuffer(3, col, {}, { style: 'divergent' });
     expect([...colors.slice(4, 7)]).toEqual([255, 255, 255]);
     expect(legend).toMatchObject({ style: 'divergent', mid: 1, lo: 0, hi: 4 });
     const seq = cellColorBuffer(3, col, {}, { style: 'sequential', limits: [0, 1] });

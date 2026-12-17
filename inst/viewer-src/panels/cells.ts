@@ -16,7 +16,7 @@ import { sendToR } from '../core/comms.js';
 // @ts-ignore: plain JS module
 import { escapeHtml } from '../ui/dom.js';
 import {
-  MAX_SCALE_COLORS, continuousColor, DIVERGENT_PRESETS, SEQUENTIAL_PRESETS, scalePreset, scaleStyle,
+  MAX_SCALE_COLORS, continuousColor, DIVERGENT_PRESETS, SEQUENTIAL_PRESETS, scalePreset,
   SLIDER_STEPS, sliderToValue, valueToSlider, dragHandle, autoHandle, barColors,
 } from '../render/colors.ts';
 import type { ColorScale, ScaleHandle } from '../render/colors.ts';
@@ -241,8 +241,9 @@ function buildScale(el: HTMLElement, lg: ContinuousLegend, current: () => Contin
 const fmt = (x: number) => (Number.isInteger(x) ? String(x) : Math.abs(x) >= 100 ? x.toFixed(0) : x.toPrecision(3));
 
 function syncScale(el: HTMLElement, lg: ContinuousLegend) {
-  (el.querySelector('.scale-style') as HTMLSelectElement).value = scaleStyle(lg.scale);
-  (el.querySelector('.scale-preset') as HTMLSelectElement).value = scalePreset(lg.scale);
+  // the style drawn, chosen from the data when the scale names none
+  (el.querySelector('.scale-style') as HTMLSelectElement).value = lg.style;
+  (el.querySelector('.scale-preset') as HTMLSelectElement).value = scalePreset({ ...lg.scale, style: lg.style });
   (el.querySelector('.scale-reverse') as HTMLInputElement).checked = !!lg.scale.reverse;
   // The bar spans the data range, in the color each value is drawn in
   (el.querySelector('.legend-gradient') as HTMLElement).style.background = gradient(barColors(lg));

@@ -1,5 +1,10 @@
 # GiottoLens (development version)
 
+* A continuous color scale that sets no style is sequential unless the values lie on both
+  sides of 0. Genes and counts, never negative, now run from low to high (turbo) instead of
+  a divergent blue-white-red centred on their median. Preference `scale_style` takes `"auto"`
+  (the new default); `"divergent"` brings back the old default. The default sequential
+  palette (preference `seq_palette`) is now turbo instead of viridis.
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and

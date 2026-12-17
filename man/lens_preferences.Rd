@@ -38,8 +38,10 @@ Preferences:
 \itemize{
 \item \code{seq_palette}, \code{div_palette}: palette of sequential and divergent color
 scales.
-\item \code{scale_style}: style of a continuous scale, \code{"divergent"} or
-\code{"sequential"}.
+\item \code{scale_style}: style of a continuous scale that sets none, \code{"auto"},
+\code{"divergent"} or \code{"sequential"}. \code{"auto"} (the default) is divergent
+for values on both sides of 0 and sequential otherwise, so expression
+and counts, never negative, run from low to high.
 \item \code{gene_style}: style of the color scale genes share (every expression
 item, adr/0024); \code{"default"} takes \code{scale_style}.
 \item \code{cat_palette}: colors of categories, \code{"default"}, \code{"vivid"} or

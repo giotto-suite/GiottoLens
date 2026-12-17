@@ -89,8 +89,8 @@ viewer$restore_selection("tumor")                 # those rules back, editable; 
 de <- viewer$compare_selections("tumor", "stroma")  # scran t-test as a job, docked as a volcano plot;
                                                   # b = NULL: every other cell
 viewer$set_color_scale("nr_feats", style = "sequential", preset = "viridis")  # Giotto's styles:
-viewer$set_color_scale("nr_feats", style = "divergent", midpoint = 100,      # divergent (default)
-                       limits = c(0, 500))                                   # or sequential
+viewer$set_color_scale("nr_feats", style = "divergent", midpoint = 100,      # unset: sequential, divergent
+                       limits = c(0, 500))                                   # for values across 0
 viewer$set_color_scale("nr_feats", colors = c("black", "red", "yellow"))  # custom colors
 viewer$set_layer("tx", show = TRUE)
 viewer$set_mark(shape = "circle", size = 55)      # the cells' mark; polygons = FALSE for it at every zoom; set_mark() resets

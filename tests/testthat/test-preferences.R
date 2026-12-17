@@ -1,7 +1,7 @@
 test_that("preferences take the built-in default unless set, and only set ones are saved", {
     f <- local_pref_file()
     p <- lens_preferences()
-    expect_identical(p$seq_palette, "viridis")
+    expect_identical(p$seq_palette, "turbo")
     expect_length(attr(p, "set"), 0L)
     expect_false(file.exists(f))
 
@@ -19,7 +19,7 @@ test_that("preferences take the built-in default unless set, and only set ones a
     expect_setequal(attr(p, "set"), c("seq_palette", "background", "outline_width", "tx_palette"))
 
     lens_preferences(seq_palette = NULL)
-    expect_identical(lens_preferences()$seq_palette, "viridis")
+    expect_identical(lens_preferences()$seq_palette, "turbo")
     lens_preferences(reset = "outline_width")
     expect_false("outline_width" %in% names(jsonlite::read_json(f)$set))
     lens_preferences(reset = TRUE)
@@ -45,7 +45,7 @@ test_that("an unreadable or edited file keeps the valid preferences", {
     expect_identical(p$threads, 4L)
     expect_identical(attr(p, "set"), "seq_palette")
     writeLines("not json", f)
-    expect_identical(lens_preferences()$seq_palette, "viridis")
+    expect_identical(lens_preferences()$seq_palette, "turbo")
 })
 
 test_that("preferences set R defaults", {
@@ -71,7 +71,7 @@ test_that("the viewer's Preferences panel sets and clears preferences", {
     expect_identical(p$outline_color, "#00ff00")
     expect_identical(p$seq_palette, "plasma")
     .lens_pref_from_viewer(list(reset = list("seq_palette")))
-    expect_identical(lens_preferences()$seq_palette, "viridis")
+    expect_identical(lens_preferences()$seq_palette, "turbo")
     .lens_pref_from_viewer(list(reset = TRUE))
     expect_length(attr(lens_preferences(), "set"), 0L)
 })
