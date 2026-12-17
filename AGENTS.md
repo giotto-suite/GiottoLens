@@ -83,7 +83,8 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
   spatial/    view.ts (the spatial view panel: its DOM, Deck and camera, the zoom buttons), current.ts
               (spatialView(): the open view, or null), zoom.ts (a zoom step within the view's limits)
   ui/         input.js (a view's tools), annotations.js (names, sync to R), rename.ts (a name edited
-              in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
+              in place in a list, on a double-click), flyout.ts (a panel beside the tools rail),
+              rail-popup.ts (one of the tools rail's popups open at a time), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
               tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
@@ -651,8 +652,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - The tools rail (`panels/tools.ts`, `#tools-rail`, 36 px) is the page's own actions, fixed at
   the left edge outside the dock. The Data panel is a flyout from it (`ui/flyout.ts`
   `railFlyout()`, `showData()`), not a tray control: it stays open until its button, × or
-  Escape, and keeps its contents while closed, so a queue or a pull outlasts it; it keeps
-  `data-panel="tools"` for the tests, and is not listed by `panels()`. A saved layout with the
+  Escape, or another of the rail's popups opening, and keeps its contents while closed, so a queue or a pull outlasts it; it keeps
+  `data-panel="tools"` for the tests, and is not listed by `panels()`. The rail's popups (info, jobs, save,
+  modules, Data) open at the same spot, so one is open at a time: each `claimRail()`s the spot
+  on opening, which closes the one there, and `releaseRail()`s it on closing (`ui/rail-popup.ts`). A saved layout with the
   old tools panel loses it on restore (`dropUnavailable()`).
 - Modules (`panels/modules.ts`, adr/0031) are modes for one task, each one entry in `MODULES`
   (controls, view, `available`, `enter`/`exit`); keep `.lens_modules` in R in step. One is on

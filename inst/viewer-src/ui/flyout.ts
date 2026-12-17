@@ -1,10 +1,12 @@
 // A flyout from a tools rail button: a panel beside the rail, over the dock,
 // for work that takes a while (the Data panel's queue and its pull, a job R
-// runs). Unlike the rail's popovers it stays open until its button, its × or
-// Escape closes it, never on a click elsewhere, and it keeps its contents
+// runs). Unlike the rail's popovers it stays open until its button, its ×,
+// Escape or another of the rail's popups closes it (ui/rail-popup.ts), never on
+// a click elsewhere, and it keeps its contents
 // while closed: built the first time it opens, caught up in show() when it
 // opens again.
 import type { PanelHandle } from '../panels/dock.ts';
+import { claimRail, releaseRail } from './rail-popup.ts';
 
 export interface Flyout {
   open(): void;
@@ -34,6 +36,7 @@ export function railFlyout(button: HTMLElement, title: string, id: string,
   const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   function open() {
     if (fly.isConnected) return;
+    claimRail(close);
     document.body.append(fly);
     place();
     button.classList.add('active');
@@ -44,6 +47,7 @@ export function railFlyout(button: HTMLElement, title: string, id: string,
   function close() {
     if (!fly.isConnected) return;
     fly.remove();
+    releaseRail(close);
     button.classList.remove('active');
     document.removeEventListener('keydown', keys);
   }
