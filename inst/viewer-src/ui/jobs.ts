@@ -12,6 +12,7 @@ import { onMessage, askR } from '../core/comms.js';
 // @ts-ignore: plain JS module
 import { escapeHtml } from './dom.js';
 import { claimRail, releaseRail } from './rail-popup.ts';
+import { onEscape } from './escape.ts';
 
 export type JobState = 'running' | 'done' | 'error' | 'cancelled';
 // A step of a job's checklist (an import's): times in seconds since the
@@ -153,13 +154,13 @@ export function jobsButton(button: HTMLElement): () => void {
     button.classList.remove('active');
     clearInterval(ticker);
     document.removeEventListener('pointerdown', outside, true);
-    document.removeEventListener('keydown', keys);
+    offEsc();
   };
   const outside = (e: PointerEvent) => {
     const t = e.target as Node;
     if (!pop.contains(t) && !button.contains(t)) close();
   };
-  const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  let offEsc = () => {};
   button.addEventListener('click', () => {
     if (pop.isConnected) { close(); return; }
     claimRail(close);
@@ -170,7 +171,7 @@ export function jobsButton(button: HTMLElement): () => void {
     Object.assign(pop.style, { left: `${r.right + 6}px`, top: `${Math.max(4, Math.min(r.top, innerHeight - pop.offsetHeight - 4))}px` });
     ticker = setInterval(() => { if (running.size) render(); }, 1000);
     document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('keydown', keys);
+    offEsc = onEscape(close, pop);
   });
 
   const off = onJobs(sync);

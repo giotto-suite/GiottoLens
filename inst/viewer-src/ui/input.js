@@ -12,6 +12,7 @@ import { annotDragStart, annotDragMove, annotDragEnd, cancelAnnotDrag, annotVert
 import { applyController, overHandle, releaseHandle } from './controller.ts';
 import { clientToWorld, worldToClient, pointInPolygon, escapeHtml, spaceHeld, setSpaceHeld } from './dom.js';
 import { hideCellTooltip } from './tooltip.js';
+import { onEscape } from './escape.ts';
 import { landmarkClick, landmarkDragStart, landmarkDragMove, landmarkDragEnd, consumeDrop,
   removeLastLandmark, cancelPendingLandmark, refreshPaneCursor } from './registration.ts';
 
@@ -106,8 +107,21 @@ function clearMeasurements() {
   const el = spatialView()?.el;
   state.rulerStart = null; state.rulerEnd = null; state.rulerLocked = false;
   el?.ruler.classList.remove('visible');
+  hideTxPanel();
+}
+
+// The transcript lasso's results: shown, the panel takes Escape (ui/escape.ts)
+let offTxEsc = () => {};
+function showTxPanel(panel) {
+  panel.classList.add('visible');
+  offTxEsc();
+  offTxEsc = onEscape(hideTxPanel, panel);
+}
+function hideTxPanel() {
   state.txLassoRing = null;
-  el?.txPanel.classList.remove('visible');
+  spatialView()?.el.txPanel.classList.remove('visible');
+  offTxEsc();
+  offTxEsc = () => {};
   updateTxConnector();
   requestRender();
 }
@@ -129,7 +143,7 @@ async function _runTxLasso(ring) {
   requestRender();
   title.textContent = 'querying…';
   list.replaceChildren();
-  panel.classList.add('visible');
+  showTxPanel(panel);
   updateTxConnector();
 
   try {
@@ -224,12 +238,7 @@ export function attachInput(view) {
   );
 
   el.clearMeasure.addEventListener('click', clearMeasurements);
-  el.txClose.addEventListener('click', () => {
-    state.txLassoRing = null;
-    el.txPanel.classList.remove('visible');
-    updateTxConnector();
-    requestRender();
-  });
+  el.txClose.addEventListener('click', hideTxPanel);
 
   // ── Canvas events ─────────────────────────────────────────────────────────
   canvas.addEventListener('click', e => {
@@ -308,11 +317,7 @@ export function attachInput(view) {
       state.brushPos  = world(e);
       brushStart(state.brushPos, store.getState().brushRadius / Math.pow(2, view.viewState.zoom), strokeOp(e));
     } else if (mode === 'lasso' || mode === 'freehand' || mode === 'txlasso') {
-      if (mode === 'txlasso') {
-        state.txLassoRing = null;
-        el.txPanel.classList.remove('visible');
-        updateTxConnector();
-      }
+      if (mode === 'txlasso') hideTxPanel();
       lassoDragged = false;
       lassoLastPx  = [e.clientX, e.clientY];
       lassoOp      = strokeOp(e);   // the modifier held when the stroke starts

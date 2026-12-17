@@ -7,6 +7,7 @@ import { createIcons, icons } from 'lucide';
 // @ts-ignore: plain JS module
 import { sendToR, isConnected } from '../core/comms.js';
 import { editName } from '../ui/rename.ts';
+import { onEscape } from '../ui/escape.ts';
 
 // `name`: a groups node's, or "<step>$<parameter>" (`step` set)
 export interface Grouping {
@@ -229,6 +230,7 @@ export function groupsBody(n: Grouping, redraw: () => void): HTMLElement {
 // hides it: that press may be starting a drag a redraw would drop.
 let pop: HTMLElement | null = null;
 let popFor: string | null = null;
+let offEsc = () => {};
 function dismiss(): void {
   if (popFor) groupingsOpen.delete(popFor);
   for (const b of document.querySelectorAll('.wf-gopen.wf-open')) b.classList.remove('wf-open');
@@ -243,7 +245,6 @@ export function showGroupingPopover(g: Grouping, title: string, redraw: () => vo
       if (!pop?.isConnected || pop.contains(t) || t.closest?.(`.wf-gopen`)) return;
       dismiss();
     }, true);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop?.isConnected) dismiss(); });
   }
   const typing = pop.contains(document.activeElement) && document.activeElement?.matches('input:not([type=checkbox])');
   if (!(typing && popFor === g.name)) {
@@ -257,7 +258,7 @@ export function showGroupingPopover(g: Grouping, title: string, redraw: () => vo
     createIcons({ icons, root: pop });
   }
   popFor = g.name;
-  if (!pop.isConnected) document.body.append(pop);
+  if (!pop.isConnected) { document.body.append(pop); offEsc(); offEsc = onEscape(dismiss, pop); }
   // Beside its control once the step is drawn; gone with it
   requestAnimationFrame(() => {
     const anchor = [...document.querySelectorAll<HTMLElement>('.wf-gopen')]
@@ -274,6 +275,7 @@ export function showGroupingPopover(g: Grouping, title: string, redraw: () => vo
 }
 export function hideGroupingPopover(): void {
   pop?.remove();
+  offEsc();
   popFor = null;
 }
 export const groupingPopoverFor = () => (pop?.isConnected ? popFor : null);

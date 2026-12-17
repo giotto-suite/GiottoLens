@@ -8,6 +8,7 @@ import { askR } from '../core/comms.js';
 // @ts-ignore: plain JS module
 import { escapeHtml } from './dom.js';
 import { claimRail, releaseRail } from './rail-popup.ts';
+import { onEscape } from './escape.ts';
 
 export interface InfoItem { name: string; detail?: string | null }
 export interface InfoGroup { on: string; items: InfoItem[] }
@@ -102,6 +103,7 @@ export function renderInfo(info: ObjectInfo): string {
 export function infoButton(button: HTMLElement): () => void {
   const pop = Object.assign(document.createElement('div'), { className: 'jobs-popover info-popover' });
   let seq = 0;
+  let offEsc = () => {};
 
   const place = () => {
     const r = button.getBoundingClientRect();
@@ -113,13 +115,12 @@ export function infoButton(button: HTMLElement): () => void {
     releaseRail(close);
     button.classList.remove('active');
     document.removeEventListener('pointerdown', outside, true);
-    document.removeEventListener('keydown', keys);
+    offEsc();
   };
   const outside = (e: PointerEvent) => {
     const t = e.target as Node;
     if (!pop.contains(t) && !button.contains(t)) close();
   };
-  const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   // A section opened or closed changes the height
   pop.addEventListener('toggle', place, true);
 
@@ -131,7 +132,7 @@ export function infoButton(button: HTMLElement): () => void {
     pop.innerHTML = `<div class="jobs-none">reading…</div>`;
     place();
     document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('keydown', keys);
+    offEsc = onEscape(close, pop);
     const mine = ++seq;
     try {
       const info: ObjectInfo = await askR('object_info');

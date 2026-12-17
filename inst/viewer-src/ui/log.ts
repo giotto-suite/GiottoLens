@@ -7,6 +7,7 @@
 // that slides up over the panels. Text from R goes in as text, never markup.
 // @ts-ignore: plain JS module
 import { onMessage } from '../core/comms.js';
+import { onEscape } from './escape.ts';
 
 export type Level = 'error' | 'warning' | 'message';
 export interface LogEntry { time: number; action: string; detail: unknown }
@@ -163,14 +164,15 @@ export function openLog() {
   markRead();
   sync();
   render();
-  document.addEventListener('keydown', keys);
+  offEsc();
+  offEsc = drawer ? onEscape(closeLog, drawer) : () => {};
 }
 export function closeLog() {
   drawer?.classList.remove('open');
   button?.classList.remove('active');
-  document.removeEventListener('keydown', keys);
+  offEsc();
 }
-const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') closeLog(); };
+let offEsc = () => {};
 
 function buildDrawer(el: HTMLElement) {
   const head = document.createElement('div');
