@@ -22,6 +22,7 @@ import { imageLayer } from './image-layer.ts';
 import { Matrix4 } from '@math.gl/core';
 import { currentTransform, matrix4 } from '../data/registration.ts';
 import { landmarkLayers } from './landmarks.ts';
+import { labelPoint } from '../ui/annot-geom.ts';
 import { editedAnnotation, editedRing, handles, closeRing, annotHandleHover,
   VERTEX_LAYER, MIDPOINT_LAYER } from '../ui/annot-edit.ts';
 import { landmarkHover, renderRegPane, registering } from '../ui/registration.ts';
@@ -49,6 +50,8 @@ let _lastZoom = null, _lastT = 0;
 // index, kept per colour array. Not in _memo: `colors` is also the key of the
 // whole-table dot data there.
 const _tileDots = new WeakMap();
+// The annotations' parts as PolygonLayer data, per annotations array
+const _annotParts = new WeakMap();
 // The whole cell table as runs for ui/cell-hover.ts: its tiles, each with its
 // box, where they cover every cell; else one run
 function allCellRuns(tiles, n) {
@@ -66,15 +69,6 @@ function once(key, make) {
 }
 
 // The image being registered draws with the registration's transform
-// Where an annotation's name goes: the mean of its ring's vertices, the
-// closing one left out
-function annotCenter(ring) {
-  const n = ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]
-    ? ring.length - 1 : ring.length;
-  let x = 0, y = 0;
-  for (let i = 0; i < n; i++) { x += ring[i][0]; y += ring[i][1]; }
-  return [x / n, y / n];
-}
 
 function modelMatrixOf(name, img, reg) {
   if (!reg || reg.image !== name) return img.modelMatrix;
@@ -313,11 +307,17 @@ export function renderLayers(view) {
     const { color, width, alpha } = s.annotOutline;
     const pick = canvasColor('pick');
     const drag  = state.annotDrag;
-    const shown = drag ? s.annotations.map(a => a.id === drag.id ? { ...a, coords: closeRing(drag.ring) } : a) : s.annotations;
+    const shown = drag ? s.annotations.map(a => a.id === drag.id ? { ...a, polys: [[closeRing(drag.ring)]] } : a) : s.annotations;
+    // One polygon per part, with its holes; a part picks as its annotation
+    let parts = _annotParts.get(shown);
+    if (!parts) {
+      parts = shown.flatMap(a => a.polys.map(rings => ({ id: a.id, rings })));
+      _annotParts.set(shown, parts);
+    }
     layers.push(new PolygonLayer({
       id: 'annotations',
-      data: shown,
-      getPolygon: d => d.coords,
+      data: parts,
+      getPolygon: d => d.rings,
       filled: true,
       getFillColor: d => d.id === selId ? canvasColor('pick', 50) : [...color, 25],
       stroked: true,
@@ -334,7 +334,7 @@ export function renderLayers(view) {
     if (s.annotNames) layers.push(new TextLayer({
       id: 'annotation-names',
       data: shown,
-      getPosition: d => annotCenter(d.coords),
+      getPosition: d => labelPoint(d.polys),
       getText: d => d.name,
       getColor: d => d.id === selId ? pick : [...color, 255],
       getSize: 12, sizeUnits: 'pixels',

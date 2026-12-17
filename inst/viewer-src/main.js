@@ -234,7 +234,8 @@ async function main() {
     actions.addAnnotations((polygons ?? []).map(p => {
       const name = p.name && !names.includes(p.name) ? p.name : nextAnnotName(names);
       names.push(name);
-      return { id: generateAnnotId(), name, coords: p.coords };
+      // polys: every part with its holes; coords: one ring, from an older R
+      return { id: generateAnnotId(), name, polys: p.polys ?? [[p.coords]] };
     }));
   });
 

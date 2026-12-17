@@ -47,6 +47,11 @@ R/
                (.import_form_args()), project checks, the R code, the job (.jw_import());
                the sample's name from the run's files (.import_sample(), adr/0036)
   metadata.R   prep_meta(), .write_metadata()
+  annotations.R  files of shapes imported as annotations (adr/0043): GeoJSON, GDAL formats and
+               WKT read with terra (not GiottoClass's reader), properties, names, coordinate spaces (.annotation_spaces(): data, flip_y,
+               image pixels), the import window's inspect (.annotation_inspect()), the rule for the
+               cells inside (.annotation_rule(), .stroke_rule()); export to a file in one of those
+               spaces, mapped by its inverse (.annotation_export())
   bundle.R     saves (adr/0026): the working bundle's layout, listing saves (.lens_saves()),
                finding one by name (.find_save()), copying one (.copy_bundle())
   catalog.R    what the object shown can pull (.lens_catalog()) and the plan for one
@@ -82,7 +87,11 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               landmarks.ts (registration pairs)
   spatial/    view.ts (the spatial view panel: its DOM, Deck and camera), current.ts
               (spatialView(): the open view, or null)
-  ui/         input.js (a view's tools), annotations.js (names, sync to R), rename.ts (a name edited
+  ui/         input.js (a view's tools), annotations.js (names, sync to R, an import's
+              annotations: addImported()), annot-geom.ts (an annotation's shape: GeoJSON, bounds,
+              the rule for the cells inside, adr/0043), import-annotations.ts +
+              import-annotations-model.ts (the import window), export-annotations.ts +
+              export-annotations-model.ts (the export window), rename.ts (a name edited
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
@@ -212,6 +221,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   (`g@source`); `project` is only for an object not in one. Never let a hand-over save move
   data: check `GiottoDisk::sourceContains(src, g)` before `snapshotSave()`. Layers and
   images are worked out again from the object as saved.
+- An annotation is GeoJSON `MultiPolygon` coordinates (`Annotation.polys`: parts, each an
+  outer ring then its holes); R holds a GeoJSON Feature per name. Drawn, imported and pushed
+  shapes are the same thing; anything reading one handles holes and parts. The cells inside
+  are rules that exist (`annotationRule()` / `.annotation_rule()`): change both together
+  (adr/0043).
 - Untiled geometry stores are one tile (`.store_tiles()`); `.check_tile_store()` caps them
   (`.lens_untiled_max`, measured; update the comment when re-measuring).
 - `set_object()` refuses to drop work not saved (`unsaved_work()`: `lens_work()` — rules,

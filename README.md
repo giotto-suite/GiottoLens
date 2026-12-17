@@ -105,6 +105,10 @@ viewer$push_panel(GiottoVisuals::renderSpec(g, spec, engine = "vegalite"),
 viewer$panels()                                   # what is docked, and where
 viewer$remove_panel("panel-1")
 viewer$push_polygons(regions)                     # SpatVector, sf or WKT
+viewer$inspect_annotations("regions.geojson")     # what an import would add, and its coordinate spaces
+viewer$import_annotations("regions.geojson", coords = "flip_y")   # as annotations; or an image's name
+viewer$select_annotation("tumor")                 # the cells inside, holes left out
+viewer$export_annotations("regions.geojson", coords = "DAPI")   # to a file, here in the image's pixels
 viewer$screenshot("view.png")
 
 # An analysis of the object shown: Giotto's first steps with a panel per parameter, and more
@@ -195,8 +199,11 @@ counts; × drops one, and the bar's rules button hides them.
   brings them back, editable; `viewer$compare_selections()` compares the cells of two, or
   one and every other cell, by
   differential expression, and clicking a gene in the volcano plot colors the cells by it.
-- **Annotations and measuring:** annotations drawn as polygons, rectangles or freehand,
-  named and sent to R, each able to select the cells inside it; ruler, and a transcript lasso that counts genes in a region.
+- **Annotations and measuring:** annotations drawn as polygons, rectangles or freehand, or
+  imported from a file (GeoJSON from QuPath or Xenium Explorer, GeoPackage, Shapefile, KML,
+  GML, WKT) through a preview window, named and
+  sent to R, each able to select the cells inside it, holes left out; ruler, and a transcript
+  lasso that counts genes in a region.
 - **Import:** "Start a new project…" on the start page makes a project in a new or empty
   folder; its "Add dataset…" fills a form from Giotto's reader for a Xenium output folder or
   a MERSCOPE region folder; edit any field and import it, as a job with a checklist of its

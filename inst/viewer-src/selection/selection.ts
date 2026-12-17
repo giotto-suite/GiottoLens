@@ -7,6 +7,7 @@ import { sendToR } from '../core/comms.js';
 import { combine, evaluate, primeMask, markSegment, encodeMask, resetMaskCache, ruleColumns, type Rule, type Ctx, type CompareOp } from './rules.ts';
 import { needColumns, pinColumns } from '../data/meta.ts';
 import type { Pt, Ring } from './geometry.ts';
+import { annotationRule, type Polys } from '../ui/annot-geom.ts';
 
 export function ctx(): Ctx | null {
   return state.cells ? { cells: state.cells, meta: state.meta } : null;
@@ -131,6 +132,13 @@ const asPart = (part: Rule, op: StrokeOp): Rule => op === 'subtract' ? { ...part
 
 export function lassoSpatial(ring: Ring, op: StrokeOp = 'replace'): void {
   const part: Rule = { source: 'spatial', kind: 'polygon', space: 'spatial', params: { rings: [ring] } };
+  actions.setRule('spatial', strokeRule(store.getState().rules.spatial, asPart(part, op), op, 'spatial'));
+}
+
+// The cells inside an annotation: its parts less their holes (adr/0043); a
+// one-ring annotation is the lasso's rule
+export function selectInside(polys: Ring[][], op: StrokeOp = 'replace'): void {
+  const part = annotationRule(polys as Polys);
   actions.setRule('spatial', strokeRule(store.getState().rules.spatial, asPart(part, op), op, 'spatial'));
 }
 

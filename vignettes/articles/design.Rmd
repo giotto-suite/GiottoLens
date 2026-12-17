@@ -171,6 +171,12 @@ R-side evaluation (see the roadmap).
 
 ## Browser state and rendering
 
+Annotations are GeoJSON polygons with holes and parts, drawn in the page, pushed from R or
+imported from a file of shapes (GeoJSON, GeoPackage, Shapefile, KML, GML, WKT), whose
+coordinates R maps from the data's, a y-flipped space or an image's pixels (adr/0043). R
+exports them to the same formats and spaces, mapped back. They are Lens work, saved in the
+bundle, not in the object.
+
 Configuration (layers, colouring, rules, combine mode, annotations, tool settings, panel
 layout) lives in a zustand store and changes only through its actions; it can be saved as
 JSON. Runtime data (deck instance, caches, loaded tables, in-progress drawing) is kept apart.

@@ -102,6 +102,10 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
     \item \href{#method-LensViewer-panels}{\code{LensViewer$panels()}}
     \item \href{#method-LensViewer-push_polygons}{\code{LensViewer$push_polygons()}}
+    \item \href{#method-LensViewer-inspect_annotations}{\code{LensViewer$inspect_annotations()}}
+    \item \href{#method-LensViewer-import_annotations}{\code{LensViewer$import_annotations()}}
+    \item \href{#method-LensViewer-export_annotations}{\code{LensViewer$export_annotations()}}
+    \item \href{#method-LensViewer-select_annotation}{\code{LensViewer$select_annotation()}}
     \item \href{#method-LensViewer-on}{\code{LensViewer$on()}}
     \item \href{#method-LensViewer-jobs}{\code{LensViewer$jobs()}}
     \item \href{#method-LensViewer-cancel_job}{\code{LensViewer$cancel_job()}}
@@ -1918,13 +1922,167 @@ or any custom geometry in the same coordinate space as the data.
     \describe{
       \item{\code{x}}{A \code{terra::SpatVector}, \code{sf} object, or character vector
 of WKT strings — all with POLYGON/MULTIPOLYGON geometries in the
-same coordinate space as the spatial data.}
+same coordinate space as the spatial data. Holes and every part
+of a multipolygon are kept. For a file of shapes, or coordinates in
+an image's pixels, see \code{import_annotations()}.}
       \item{\code{names}}{Optional character vector of names (one per row).
 Falls back to an \code{x$name} column if present. Names must be unique
 and not taken by another annotation; a blank one gets a default
 name (\verb{annotation_<n>}), as a drawn shape does.}
     }
     \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-inspect_annotations"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-inspect_annotations}{}}}
+\subsection{\code{LensViewer$inspect_annotations()}}{
+  What importing a file of shapes as annotations would add,
+without adding anything: the import window shows the same
+(adr/0043). The file is read with \code{terra::vect()}; features that
+are not polygons are left out and counted.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$inspect_annotations(path, coords = NULL, name_col = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{A file of shapes: GeoJSON, GeoPackage, Shapefile, KML,
+GML, WKT (one shape a line) or another format GDAL reads}
+      \item{\code{coords}}{The space its coordinates are in, as in
+\code{import_annotations()}; \code{NULL}: the one with the most of the shapes on the data}
+      \item{\code{name_col}}{The property names come from; \code{""} for none;
+\code{NULL}: guessed
+(\code{name}, QuPath's \code{classification.name} or another text
+property, whichever has the most values)}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list: \code{n} polygons and \code{dropped} other features;
+\code{properties} (name, type, up to 3 values, how many have one);
+\code{name_col}; \code{spaces} (id, label, \code{fit}: how much of the shapes'
+area lies on the data, where the cells are, 0 to 1),
+\code{suggested} (the space with the most, chosen when \code{coords} is
+\code{NULL}) and \code{coords}; \code{warning} when none of it lies on the data
+in \code{coords};
+\code{background} (the features background removal drops); \code{taken}
+(names that would replace annotations); \code{features} (name,
+\code{polys} in data coordinates, \code{background}). A file that cannot be
+imported has \code{problem} instead.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-import_annotations"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-import_annotations}{}}}
+\subsection{\code{LensViewer$import_annotations()}}{
+  Import a file's polygons as annotations, as if
+drawn in the viewer: renamed, deleted, selected from and saved the
+same way (adr/0043). The giotto object is not changed.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$import_annotations(
+  path,
+  name_col = NULL,
+  coords = "data",
+  remove_background = FALSE,
+  overwrite = FALSE,
+  timeout = 10
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{A file of shapes, as \code{inspect_annotations()} takes, of up
+to option \code{GiottoLens.annotation_max} polygons (default 5,000)}
+      \item{\code{name_col}}{The property the annotations' names come from;
+\code{NULL}: guessed, as \code{inspect_annotations()} does; \code{""}: none,
+every name \verb{annotation_<n>}. Blank names get
+\verb{annotation_<n>}, repeated ones \verb{<name>_2}, \verb{<name>_3}...}
+      \item{\code{coords}}{The space the file's coordinates are in: \code{"data"};
+\code{"flip_y"} (data with y negated: microns with y down, as 10x
+writes them, against an object whose y is negated, as Giotto's
+Xenium reader makes it); or an image's name, for its
+full-resolution pixels (QuPath), mapped as the viewer places the
+image, or by the registration while it is registered.
+\code{inspect_annotations()} lists them with how much of the shapes lies on the data in each.}
+      \item{\code{remove_background}}{Leave out features spanning more than 90\%
+of the file's extent, as Giotto's \code{remove_background_polygon}
+does. Off: in an annotation file that is the largest region.}
+      \item{\code{overwrite}}{Replace annotations whose names the import takes;
+without it, taken names stop the import}
+      \item{\code{timeout}}{Seconds to wait for the viewer}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The names of the annotations added, invisibly. A warning
+says when none of the shapes lies on the data in \code{coords}.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-export_annotations"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-export_annotations}{}}}
+\subsection{\code{LensViewer$export_annotations()}}{
+  Write annotations to a file, the reverse of
+\code{import_annotations()}: one feature per annotation, holes and
+parts kept, named in a \code{name} property (adr/0043).
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$export_annotations(
+  path,
+  names = NULL,
+  coords = "data",
+  overwrite = FALSE
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{The file: \code{.geojson}, \code{.gpkg}, \code{.shp}, \code{.kml}, \code{.gml},
+or \code{.wkt} (one shape a line, without names)}
+      \item{\code{names}}{The annotations to write; \code{NULL}: all of them}
+      \item{\code{coords}}{The space to write them in, as \code{import_annotations()}
+takes: \code{"data"}, \code{"flip_y"} or an image's name (its
+full-resolution pixels, to edit in QuPath and import again)}
+      \item{\code{overwrite}}{Replace \code{path} if it exists}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    \code{path}, invisibly
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-select_annotation"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-select_annotation}{}}}
+\subsection{\code{LensViewer$select_annotation()}}{
+  Select the cells inside an annotation, as its row's
+select button does: cells in a hole are left out.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$select_annotation(name, op = c("replace", "add", "subtract"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{The annotation's name}
+      \item{\code{op}}{\code{"replace"} the spatial selection, \code{"add"} to it or
+\code{"subtract"} from it}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The selected cell IDs, invisibly
   }
 }
 
