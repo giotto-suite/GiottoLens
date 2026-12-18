@@ -163,6 +163,8 @@ counts; × drops one, and the bar's rules button hides them.
 
 ## Viewer
 
+- **Navigation:** drag or the wheel to pan and zoom; the − and + buttons in the bottom right corner
+  (or the - and + keys) zoom out and in by doublings, and the toolbar's button fits the tissue.
 - **Cells:** polygons at every zoom, simplified when zoomed out, coloured by any pushed
   metadata column; with more cells on screen than preference `polygons_max_cells` (5 million),
   or in a larger dataset before the scale bar reaches `polygon_render_distance` (off by

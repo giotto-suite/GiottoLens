@@ -1,5 +1,10 @@
 # GiottoLens (development version)
 
+* The spatial view has zoom out and zoom in buttons (- and +, side by side) in its bottom
+  right corner, and the - and + keys do the same: each step halves or doubles the scale
+  about the centre of the view, within the view's zoom limits. From R,
+  `viewer$set_view(zoom =)`. The screenshot button beside them now has a box of its own
+  and is no longer faded.
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
   0 draws every cell); the sample is the same in every view and fills in as you zoom in, and
