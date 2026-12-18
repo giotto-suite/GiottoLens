@@ -84,9 +84,11 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               (spatialView(): the open view, or null), zoom.ts (a zoom step within the view's limits)
   ui/         input.js (a view's tools), annotations.js (names, sync to R), rename.ts (a name edited
               in place in a list, on a double-click), flyout.ts (a panel beside the tools rail),
-              rail-popup.ts (one of the tools rail's popups open at a time), tooltip.js,
+              rail-popup.ts (one of the tools rail's popups open at a time), escape.ts (Escape
+              closes the top popup only), tooltip.js,
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
+              modal.ts (a dialog up makes the rest of the page inert),
               tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
               import.ts + import-model.ts (the start page's import form), create.ts +
               create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
@@ -655,7 +657,13 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   Escape, or another of the rail's popups opening, and keeps its contents while closed, so a queue or a pull outlasts it; it keeps
   `data-panel="tools"` for the tests, and is not listed by `panels()`. The rail's popups (info, jobs, save,
   modules, Data) open at the same spot, so one is open at a time: each `claimRail()`s the spot
-  on opening, which closes the one there, and `releaseRail()`s it on closing (`ui/rail-popup.ts`). A saved layout with the
+  on opening, which closes the one there, and `releaseRail()`s it on closing (`ui/rail-popup.ts`).
+- Escape goes to the top popup only (`ui/escape.ts`): a popup, flyout, drawer or dialog that
+  closes on Escape registers with `onEscape(close, el)` as it opens and calls what that
+  returns as it closes; never a keydown listener of its own. The stack's listener is on the
+  window in the capture phase and stops the key, so a view's tool resets on Escape only
+  when nothing is open. A dialog over the page takes the class `start-overlay` or
+  `lens-modal`: while one is on `<body>`, its other children are inert (`ui/modal.ts`). A saved layout with the
   old tools panel loses it on restore (`dropUnavailable()`).
 - Modules (`panels/modules.ts`, adr/0031) are modes for one task, each one entry in `MODULES`
   (controls, view, `available`, `enter`/`exit`); keep `.lens_modules` in R in step. One is on

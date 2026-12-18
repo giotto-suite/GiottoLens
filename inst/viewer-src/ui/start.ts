@@ -10,6 +10,7 @@ import { askR, onConnect } from '../core/comms.js';
 import { showImport } from './import.ts';
 import { showCreate } from './create.ts';
 import { closeRailPopup } from './rail-popup.ts';
+import { onEscape } from './escape.ts';
 import { layoutTree, lineages, otherParents, shownTree, bytesText, agoText, type Lineage,
   type TreeRow } from './tree.ts';
 
@@ -642,7 +643,7 @@ export function initStart(host: HTMLElement, project: string | null = null) {
 // first, as initStart() takes it. `closable`: closed by its button, Escape
 // or a click outside it; never while an import runs (adr/0036).
 let overlay: HTMLElement | null = null;
-let overlayKeys: AbortController | null = null;
+let offEsc = () => {};
 let overlayClosable = true;
 
 // Whether the dialog may close: closable, and no import running
@@ -651,8 +652,7 @@ export const mayClose = (closable: boolean, importing: boolean): boolean => clos
 export function closeProjectDialog() {
   overlay?.remove();
   overlay = null;
-  overlayKeys?.abort();
-  overlayKeys = null;
+  offEsc();
 }
 
 // The dialog closed by the person, when it may close
@@ -669,9 +669,8 @@ export function openProjectDialog(project: string | null = null, closable = true
   const { root, first } = initStart(overlay, project);
   if (closable) root.prepend(button('\u00d7', closeAsked, 'start-close'));
   document.body.append(overlay);
-  overlayKeys = new AbortController();
-  window.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeAsked(); },
-    { signal: overlayKeys.signal });
+  // Escape asks to close; refused (no closing yet), it still takes the key
+  offEsc = onEscape(closeAsked, overlay);
   first();
 }
 

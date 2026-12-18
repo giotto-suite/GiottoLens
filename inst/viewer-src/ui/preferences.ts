@@ -12,6 +12,7 @@ import { SCALE_PRESETS } from '../render/colors.ts';
 import { CATEGORY_PALETTES } from '../core/constants.js';
 import { THEMES } from './theme.ts';
 import { closeRailPopup } from './rail-popup.ts';
+import { onEscape } from './escape.ts';
 
 // 'check': an 'on' / 'off' preference as a tick box; 'steps': a number
 // preference picked from `options` with a slider, and with `optional` a tick
@@ -313,8 +314,10 @@ export function openPreferences(section: string): void { _openAt?.(section); }
 export function initPreferencesButton(btn: HTMLElement, signal?: AbortSignal) {
   let overlay: HTMLElement | null = null;
   let stop = () => {};
+  let offEsc = () => {};
   const close = () => {
     stop();
+    offEsc();
     overlay?.remove();
     overlay = null;
     btn.classList.remove('active');
@@ -333,9 +336,9 @@ export function initPreferencesButton(btn: HTMLElement, signal?: AbortSignal) {
     overlay.append(box);
     stop = buildPreferences(body);
     document.body.append(overlay);
+    offEsc = onEscape(close, overlay);
     btn.classList.add('active');
   });
-  window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && overlay) close(); }, { signal });
   _openAt = section => {
     open.add(section);
     if (!overlay) btn.click();

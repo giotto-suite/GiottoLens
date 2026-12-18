@@ -7,6 +7,7 @@ import { state } from '../core/state.js';
 import { store, actions, type ImageVis } from '../core/store.ts';
 import { sendToR, onMessage, isConnected } from '../core/comms.js';
 import type { PanelHandle } from './dock.ts';
+import { onEscape } from '../ui/escape.ts';
 
 type RGB = [number, number, number];
 const hex = ([r, g, b]: number[]) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -67,8 +68,7 @@ function pickImageType(onPick: (type: ImageType) => void): void {
   const head = Object.assign(document.createElement('div'), { className: 'lens-modal-title', textContent: 'add image' });
   const tiles = Object.assign(document.createElement('div'), { className: 'img-type-tiles' });
   const cancel = Object.assign(document.createElement('button'), { className: 'lens-modal-cancel', textContent: 'cancel' });
-  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  const close = () => { overlay.remove(); offEsc(); };
   for (const t of IMAGE_TYPES) {
     const tile = Object.assign(document.createElement('button'), { className: 'img-type-tile' });
     tile.dataset.type = t.type;
@@ -79,10 +79,10 @@ function pickImageType(onPick: (type: ImageType) => void): void {
   }
   cancel.addEventListener('click', close);
   overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
-  document.addEventListener('keydown', onKey);
   box.append(head, tiles, cancel);
   overlay.append(box);
   document.body.append(overlay);
+  const offEsc = onEscape(close, overlay);
 }
 
 interface Row {

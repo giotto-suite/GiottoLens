@@ -91,3 +91,75 @@ test_that("a dialog closes the rail's popup and sits above every popup and flyou
     }
     expect_length(br$errors(), 0L)
 })
+
+test_that("Escape closes the top popup only, and the tool stays until nothing is open", {
+    p <- popup_viewer(); br <- p$br
+    esc <- function() {
+        br$session$Input$dispatchKeyEvent(type = "keyDown", key = "Escape", code = "Escape", windowsVirtualKeyCode = 27)
+        br$session$Input$dispatchKeyEvent(type = "keyUp", key = "Escape", code = "Escape", windowsVirtualKeyCode = 27)
+        pump_for(0.3)
+    }
+    mode <- function() br$js("window.__giottolens.store.getState().mode")
+    shown <- function(sel) br$js(sprintf("__pp.shown('%s')", sel)) > 0
+
+    # Lassoing, the picker open: Escape closes the picker and the lasso stays
+    br$js("window.__giottolens.actions.setMode('lasso')")
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().mode === 'lasso'", 10))
+    expect_true(br$js("__pp.click('[data-panel=layers] .color-by-browse')"))
+    expect_true(browser_wait(br, "!!document.querySelector('.picker')", 10))
+    esc()
+    expect_false(shown(".picker"))
+    expect_identical(mode(), "lasso")
+    # Escape in a colour input is its picker's: the input lets go, the lasso stays
+    expect_true(br$js("(() => { const c = document.querySelector('[data-panel=layers] input[type=color]');
+        c.focus(); return document.activeElement === c; })()"))
+    esc()
+    expect_identical(mode(), "lasso")
+    expect_false(br$js("document.activeElement?.matches('input[type=color]') ?? false"))
+    # Nothing open: Escape is the tool's again
+    esc()
+    expect_identical(mode(), "pan")
+
+    # The transcript lasso's results: Escape closes them first, the tool stays
+    br$js("window.__giottolens.actions.setMode('txlasso')")
+    r <- jsonlite::fromJSON(br$js("JSON.stringify(document.querySelector('.spatial-pane canvas').getBoundingClientRect())"))
+    cx <- r$left + r$width / 2; cy <- r$top + r$height / 2
+    ring <- lapply(seq(0, 2 * pi, length.out = 12), function(a) c(cx + 80 * cos(a), cy + 80 * sin(a)))
+    br$session$Input$dispatchMouseEvent(type = "mousePressed", x = ring[[1]][1], y = ring[[1]][2], button = "left", clickCount = 1)
+    for (p_ in ring[-1]) br$session$Input$dispatchMouseEvent(type = "mouseMoved", x = p_[1], y = p_[2], button = "left", buttons = 1)
+    br$session$Input$dispatchMouseEvent(type = "mouseReleased", x = ring[[12]][1], y = ring[[12]][2], button = "left", clickCount = 1)
+    expect_true(browser_wait(br, "__pp.shown('.spatial-pane .tx-lasso-panel.visible') > 0", 10))
+    esc()
+    expect_false(shown(".spatial-pane .tx-lasso-panel.visible"))
+    expect_identical(mode(), "txlasso")
+    esc()
+    expect_identical(mode(), "pan")
+
+    # Two open: the log, then info over it. One press each, newest first
+    br$js("__pp.click('#btn-log')")
+    expect_true(browser_wait(br, "!!document.querySelector('#log-drawer.open')", 10))
+    br$js("__pp.click('.tools-bar [data-act=info]')")
+    expect_true(browser_wait(br, "__pp.shown('.info-popover') > 0", 10))
+    esc()
+    expect_false(shown(".info-popover"))
+    expect_true(br$js("!!document.querySelector('#log-drawer.open')"))
+    esc()
+    expect_false(br$js("!!document.querySelector('#log-drawer.open')"))
+
+    # The save form and the modules menu close on it too
+    for (act in c("save", "modules")) {
+        sel <- if (act == "save") ".save-panel.visible" else ".modules-menu"
+        br$js(sprintf("__pp.click('.tools-bar [data-act=%s]')", act))
+        expect_true(browser_wait(br, sprintf("__pp.shown('%s') > 0", sel), 10))
+        esc()
+        expect_false(shown(sel))
+        expect_false(br$js(sprintf("document.querySelector('.tools-bar [data-act=%s]').classList.contains('active')", act)))
+    }
+
+    # Preferences, over a popup it closed: Escape closes the dialog
+    br$js("__pp.click('.tools-bar [data-act=preferences]')")
+    expect_true(browser_wait(br, "!!document.querySelector('.pref-dialog')", 10))
+    esc()
+    expect_false(br$js("!!document.querySelector('.start-overlay')"))
+    expect_length(br$errors(), 0L)
+})

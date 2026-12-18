@@ -18,6 +18,7 @@ import {
 import { categoryPalette } from '../render/colors.ts';
 import { initWorkflow, workflowView, closeLibrary, takeShowWanted, workflowDragging, layoutTools, lastTabLayout } from './workflow.ts';
 import { spaceOpen } from './workflow-editor.ts';
+import { onEscape } from '../ui/escape.ts';
 
 const model = emptyModel();
 const mounted = new Set();          // render functions of open panels
@@ -169,14 +170,13 @@ function closeHelp() {
   helpOpen?.box.remove();
   helpOpen?.btn.setAttribute('aria-expanded', 'false');
   document.removeEventListener('mousedown', onHelpOutside, true);
-  document.removeEventListener('keydown', onHelpKey, true);
+  helpOpen?.offEsc();
   helpOpen = null;
 }
 function onHelpOutside(e) {
   if (helpOpen && !helpOpen.box.contains(e.target) && e.target !== helpOpen.btn &&
       !helpOpen.btn.contains(e.target)) closeHelp();
 }
-function onHelpKey(e) { if (e.key === 'Escape') { e.stopPropagation(); closeHelp(); } }
 function openHelp(btn, step, p) {
   const same = helpOpen?.btn === btn;
   closeHelp();
@@ -199,9 +199,8 @@ function openHelp(btn, step, p) {
   box.style.left = `${left}px`;
   box.style.top = `${below ? r.bottom + 4 : Math.max(4, r.top - h - 4)}px`;
   btn.setAttribute('aria-expanded', 'true');
-  helpOpen = { box, btn, key: btn.dataset.helpKey };
+  helpOpen = { box, btn, key: btn.dataset.helpKey, offEsc: onEscape(closeHelp, box) };
   document.addEventListener('mousedown', onHelpOutside, true);
-  document.addEventListener('keydown', onHelpKey, true);
 }
 
 function helpButton(step, p) {
@@ -636,9 +635,8 @@ function openCatalog() {
   dlg.setAttribute('role', 'dialog');
   dlg.setAttribute('aria-label', 'Add analysis');
   bg.append(dlg);
-  const close = () => { bg.remove(); catalogOpen = null; document.removeEventListener('keydown', onKey); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
-  document.addEventListener('keydown', onKey);
+  const close = () => { bg.remove(); catalogOpen = null; offEsc(); };
+  const offEsc = onEscape(close, bg);
   bg.addEventListener('mousedown', e => { if (e.target === bg) close(); });
   const head = el('div', 'an-modal-hd');
   const x = el('button', 'tool-btn'); x.title = 'close'; x.append(icon('x'));

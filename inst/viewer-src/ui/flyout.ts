@@ -7,6 +7,7 @@
 // opens again.
 import type { PanelHandle } from '../panels/dock.ts';
 import { claimRail, releaseRail } from './rail-popup.ts';
+import { onEscape } from './escape.ts';
 
 export interface Flyout {
   open(): void;
@@ -33,14 +34,14 @@ export function railFlyout(button: HTMLElement, title: string, id: string,
     fly.style.left = `${r.right + 6}px`;
     fly.style.top = `${Math.max(4, r.top)}px`;
   };
-  const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  let offEsc = () => {};
   function open() {
     if (fly.isConnected) return;
     claimRail(close);
     document.body.append(fly);
     place();
     button.classList.add('active');
-    document.addEventListener('keydown', keys);
+    offEsc = onEscape(close, fly);
     if (!handle) handle = create(body);
     else handle.show?.();
   }
@@ -49,7 +50,7 @@ export function railFlyout(button: HTMLElement, title: string, id: string,
     fly.remove();
     releaseRail(close);
     button.classList.remove('active');
-    document.removeEventListener('keydown', keys);
+    offEsc();
   }
   const toggle = () => fly.isConnected ? close() : open();
   x.addEventListener('click', close);

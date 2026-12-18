@@ -9,6 +9,7 @@ import { prefs } from '../core/prefs.ts';
 import { state } from '../core/state.js';
 // @ts-ignore: plain JS module
 import { MAX_LIST_ROWS } from '../core/constants.js';
+import { onEscape } from '../ui/escape.ts';
 import { loadCatalog, sourceLabel, type CatalogSource } from '../data/catalog.ts';
 import { itemKey, refOf, parseItemKey, needItems } from '../data/items.ts';
 
@@ -118,12 +119,12 @@ export function openPicker(opts: PickerOptions): void {
     if (!root.contains(t) && !opts.anchor.contains(t)) closePicker();
   };
   const keys = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') closePicker();
-    else if (e.key === 'Enter' && document.activeElement === search)
+    if (e.key === 'Enter' && document.activeElement === search)
       (list.querySelector('.picker-item') as HTMLElement | null)?.click();
   };
   document.addEventListener('pointerdown', outside, true);
   document.addEventListener('keydown', keys);
+  const offEsc = onEscape(closePicker, root);
   addEventListener('resize', place);
 
   section.addEventListener('change', () => { search.value = ''; render(); search.focus(); });
@@ -131,6 +132,7 @@ export function openPicker(opts: PickerOptions): void {
 
   close = () => {
     close = null;
+    offEsc();
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('keydown', keys);
     removeEventListener('resize', place);

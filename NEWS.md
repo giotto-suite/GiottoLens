@@ -24,6 +24,12 @@
   rail's popup as they open. The Data panel used to stay on top of Preferences, and clickable
   through its dimmed background. While one is up the page behind it is out of reach: Tab
   stays in the dialog instead of opening the rail's popups behind it.
+* Escape closes the popup opened last, and does nothing else: the spatial tool no longer
+  drops back to pan when Escape closes the colour-by picker while you lasso. With nothing
+  open, Escape returns the tool to pan as before. Every popup, flyout, drawer and dialog
+  that closed on Escape now closes one press at a time, newest first. The save form, the
+  modules menu and the transcript lasso's results close on Escape too. Escape in a colour
+  swatch closes the browser's colour picker and nothing else.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;

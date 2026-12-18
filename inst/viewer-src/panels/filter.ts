@@ -7,6 +7,7 @@ import { createIcons, icons } from 'lucide';
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { filterMeta } from '../selection/selection.ts';
+import { onEscape } from '../ui/escape.ts';
 // @ts-ignore: plain JS module
 import { ruleLabel } from '../ui/rules.js';
 
@@ -72,7 +73,8 @@ export function filterButton(): { button: HTMLButtonElement; destroy(): void } {
   val.addEventListener('keydown', e => { if (e.key === 'Enter') apply(store.getState().rules.meta ? 'add' : 'replace'); });
   clear.addEventListener('click', () => actions.setRule('meta', null));
 
-  const close = () => { form.classList.remove('visible'); button.classList.remove('open'); };
+  let offEsc = () => {};
+  const close = () => { form.classList.remove('visible'); button.classList.remove('open'); offEsc(); };
   button.addEventListener('click', e => {
     e.stopPropagation();
     if (form.classList.contains('visible')) { close(); return; }
@@ -82,14 +84,14 @@ export function filterButton(): { button: HTMLButtonElement; destroy(): void } {
     Object.assign(form.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` });
     form.classList.add('visible');
     button.classList.add('open');
+    offEsc = onEscape(close, form);
     val.focus();
   });
   form.addEventListener('click', e => e.stopPropagation());
   const off = new AbortController();
   document.addEventListener('click', close, { signal: off.signal });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); }, { signal: off.signal });
   fillColumns();
   sync();
 
-  return { button, destroy() { off.abort(); offRules(); offCombine(); form.remove(); } };
+  return { button, destroy() { off.abort(); offEsc(); offRules(); offCombine(); form.remove(); } };
 }
