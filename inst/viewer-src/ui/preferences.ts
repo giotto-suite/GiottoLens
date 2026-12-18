@@ -11,6 +11,7 @@ import { prefs, prefDefaults, prefIsSet, onPrefs, type PrefName } from '../core/
 import { SCALE_PRESETS } from '../render/colors.ts';
 import { CATEGORY_PALETTES } from '../core/constants.js';
 import { THEMES } from './theme.ts';
+import { closeRailPopup } from './rail-popup.ts';
 
 // 'check': an 'on' / 'off' preference as a tick box; 'steps': a number
 // preference picked from `options` with a slider, and with `optional` a tick
@@ -320,6 +321,7 @@ export function initPreferencesButton(btn: HTMLElement, signal?: AbortSignal) {
   };
   btn.addEventListener('click', () => {
     if (overlay) { close(); return; }
+    closeRailPopup();
     overlay = el('div', 'start-overlay');
     overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) close(); });
     const box = el('div', 'start pref-dialog');
