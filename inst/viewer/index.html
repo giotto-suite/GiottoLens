@@ -174,11 +174,14 @@
     .save-status { color: var(--fg-3); font-size: 11px; font-family: monospace; min-height: 1.3em; }
     .save-status.error { color: var(--err-text); }
 
+    /* Above the overview map when it shows (--overview-h, its height, ui/overview.ts), as the
+       slow-drawing note is; kept inside the pane when that leaves little room */
     .tx-lasso-panel {
-      position: absolute; right: 12px; bottom: 60px;
+      position: absolute; right: 12px; --lasso-bottom: calc(64px + var(--overview-h, -10px) + 10px);
+      bottom: var(--lasso-bottom);
       background: color-mix(in srgb, var(--bg-1) 95%, transparent); border: 1px solid var(--bg-3); border-radius: 6px;
       display: none; flex-direction: column;
-      pointer-events: all; z-index: 10; width: 220px; max-height: 340px;
+      pointer-events: all; z-index: 10; width: 220px; max-height: min(340px, calc(100% - var(--lasso-bottom) - 12px));
     }
     .tx-lasso-panel.visible { display: flex; }
     .tx-lasso-hdr {
@@ -345,6 +348,8 @@
     .wf-libbtn svg { width: 11px; height: 11px; }
     .wf-libbtn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-fg); }
     .wf-lib { width: 260px; }
+    /* Hidden with the drawer by the panels toggle (panels/drawer.ts), back with it */
+    body.drawer-hidden :is(.wf-lib, .wf-about) { display: none; }
     .wf-lib .flyout-body { padding: 6px; gap: 4px; min-height: 0; }
     /* A library view (the flyout's, the tray's): search, a rail of its sections, the sections */
     .wf-libview { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; }
@@ -1385,25 +1390,27 @@
     .tool-btn svg { width: 15px; height: 15px; stroke-width: 1.75; pointer-events: none; }
     .tool-btn:hover { background: var(--bg-3); color: var(--fg-0); }
     .tool-btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-fg); }
-    /* The tray's rail: every control's icon looks the same, shown or hidden, as
-       the tools rail's icons; a shown one has a 2 px bar on the rail's outer
-       edge, away from the tray, as an editor's activity bar. No tile, so the
-       accent fill stays for tools and the selection. */
-    .tray-rail .tool-btn[data-tray] { position: relative; color: var(--fg-2); }
-    .tray-rail .tool-btn[data-tray].active { background: none; border-color: transparent; color: var(--fg-2); }
-    .tray-rail .tool-btn[data-tray]:hover { background: var(--bg-3); color: var(--fg-0); }
-    /* The bar: shown controls, not a page's section anchors (they keep their own look) */
-    .tray-rail .tool-btn[data-tray]:not(.tray-anchor)::before {
+    /* The two rails, the tools rail at the left and the tray's: every icon looks
+       the same, open or not, as plain tool buttons; what is open (a tray control
+       shown, or the panel, popover or drawer a tools button opens) has a 2 px bar
+       on the rail's outer edge, as an editor's activity bar. No tile, so the
+       accent fill stays for tools and the selection. The bar is on each rail's
+       left edge: the page's edge for the tools rail, away from the tray for its. */
+    :is(.tools-bar .tool-btn, .tray-rail .tool-btn[data-tray]) { position: relative; color: var(--fg-2); }
+    :is(.tools-bar .tool-btn, .tray-rail .tool-btn[data-tray]).active { background: none; border-color: transparent; color: var(--fg-2); }
+    :is(.tools-bar .tool-btn, .tray-rail .tool-btn[data-tray]):hover { background: var(--bg-3); color: var(--fg-0); }
+    /* The bar: not on a page's section anchors in the tray rail (they keep their own look) */
+    :is(.tools-bar .tool-btn, .tray-rail .tool-btn[data-tray]:not(.tray-anchor))::before {
       content: ''; position: absolute; left: -3px; top: 5px; bottom: 5px;
       width: 2px; border-radius: 1px; background: transparent; pointer-events: none;
     }
-    .tray-rail .tool-btn[data-tray].active:not(.tray-anchor)::before { background: var(--accent); }
+    :is(.tools-bar .tool-btn, .tray-rail .tool-btn[data-tray]:not(.tray-anchor)).active::before { background: var(--accent); }
     /* Bright themes: plain --accent is near 3:1 on the light rail; --accent-fg is about 6:1 */
-    :root[data-tone="light"] .tray-rail .tool-btn[data-tray].active:not(.tray-anchor)::before { background: var(--accent-fg); }
+    :root[data-tone="light"] :is(.tools-bar .tool-btn, .tray-rail .tool-btn[data-tray]:not(.tray-anchor)).active::before { background: var(--accent-fg); }
     /* The tray folded: what will open with it, in grey */
     #tray:not(.open) .tray-rail .tool-btn[data-tray].active:not(.tray-anchor)::before { background: var(--fg-3); }
-    /* Hover on a hidden one: a ghost of the bar */
-    .tray-rail .tool-btn[data-tray]:not(.active):not(.tray-anchor):hover::before { background: var(--fg-4); }
+    /* Hover on one not open: a ghost of the bar */
+    :is(.tools-bar .tool-btn, .tray-rail .tool-btn[data-tray]:not(.tray-anchor)):not(.active):hover::before { background: var(--fg-4); }
     .tool-sep { width: 1px; height: 16px; background: var(--bg-3); margin: 0 2px; flex-shrink: 0; }
     .tool-group { position: relative; }
     .tool-submenu {
@@ -1519,7 +1526,10 @@
       display: flex; flex-direction: column; gap: 10px;
     }
     .start.busy { opacity: 0.6; pointer-events: none; }
-    .start-overlay { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
+    /* The project and preferences dialogs: above every popup and flyout (the highest, the
+       Analysis help, is 1100) so none is left over a dialog and clickable through its scrim;
+       below the window gate (2900, 3000). Opening one closes the rail's popup. */
+    .start-overlay { position: fixed; inset: 0; z-index: 1200; background: var(--scrim); }
     .start-overlay .start {
       background: var(--bg-1); border: 1px solid var(--bg-2); border-radius: 8px; padding: 16px 18px;
     }
@@ -1708,7 +1718,7 @@
     .imp-step-bar > span { display: block; height: 100%; background: var(--accent-bg); }
     /* The dialog follows the theme; the start page is in the always-dark spatial pane */
   </style>
-  <script type="module" crossorigin src="./assets/index-C7srDeMv.js"></script>
+  <script type="module" crossorigin src="./assets/index-DRtPrVqW.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-BHncyuL9.css">
 </head>
 <body>
