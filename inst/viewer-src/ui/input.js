@@ -225,16 +225,35 @@ export function attachInput(view) {
   signal.addEventListener('abort', unsubAnnot);
 
   // ── Toolbar groups: one open at a time ────────────────────────────────────
-  const groups = [...view.root.querySelectorAll('.tool-group')];
-  for (const g of groups)
+  // A submenu closes on its button, on a tool picked from it, on a press
+  // anywhere outside it (another group's button too) and on Escape
+  let closeGroup = null;
+  function openGroup(g) {
+    closeGroup?.();
+    g.classList.add('open');
+    const outside = e => { if (!g.contains(e.target)) close(); };
+    const offEsc = onEscape(() => close(), g);
+    document.addEventListener('pointerdown', outside, true);
+    function close() {
+      g.classList.remove('open');
+      document.removeEventListener('pointerdown', outside, true);
+      offEsc();
+      if (closeGroup === close) closeGroup = null;
+    }
+    closeGroup = close;
+  }
+  for (const g of view.root.querySelectorAll('.tool-group'))
     g.querySelector('.tool-group-btn').addEventListener('click', () => {
-      const opening = !g.classList.contains('open');
-      groups.forEach(x => x.classList.remove('open'));
-      g.classList.toggle('open', opening);
+      if (g.classList.contains('open')) closeGroup?.(); else openGroup(g);
     });
+  signal.addEventListener('abort', () => closeGroup?.());
 
+  // A tool picked from a group's submenu closes the submenu
   view.root.querySelectorAll('.tool-btn[data-mode]').forEach(btn =>
-    btn.addEventListener('click', () => setMode(btn.dataset.mode))
+    btn.addEventListener('click', () => {
+      setMode(btn.dataset.mode);
+      if (btn.closest('.tool-group')) closeGroup?.();
+    })
   );
 
   el.clearMeasure.addEventListener('click', clearMeasurements);
