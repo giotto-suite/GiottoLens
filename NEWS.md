@@ -34,6 +34,9 @@
   dark while the drawer is hidden, and the workflow library flyout hides with it, where it
   used to float alone over the spatial view. Both come back with the panels, and a click on
   the dark button brings the drawer back.
+* The transcript lasso's results panel opens above the overview map, where it used to cover
+  it, and stays inside the spatial view when that is short. Its line to the lasso follows it
+  when the map is turned off or the window resized.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;

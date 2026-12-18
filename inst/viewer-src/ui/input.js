@@ -239,6 +239,13 @@ export function attachInput(view) {
 
   el.clearMeasure.addEventListener('click', clearMeasurements);
   el.txClose.addEventListener('click', hideTxPanel);
+  // The panel moves with the overview map and the view's size (the window,
+  // the dock): its line follows, once the layout has settled
+  const followPanel = () => requestAnimationFrame(updateTxConnector);
+  view.root.addEventListener('overview-height', followPanel, on);
+  const sized = new ResizeObserver(followPanel);
+  sized.observe(view.root);
+  signal.addEventListener('abort', () => sized.disconnect());
 
   // ── Canvas events ─────────────────────────────────────────────────────────
   canvas.addEventListener('click', e => {
