@@ -1,5 +1,5 @@
 // The spatial view as a dock panel (adr/0023): the deck.gl canvas, its tools,
-// HUD, scalebar and overlays, built here and kept by reference, so the panel
+// HUD, scalebar, overview and overlays, built here and kept by reference, so the panel
 // can move, close and open again. One Deck per view; closing the view
 // finalizes it and gives back its WebGL context, as the scatter panel does.
 import { Deck, OrthographicView } from 'deck.gl';
@@ -20,6 +20,7 @@ import { hideCellTooltip } from '../ui/tooltip.js';
 import { attachCellHover } from '../ui/cell-hover.ts';
 import { attachSlowNotice, noteMotion } from '../ui/slow-notice.ts';
 import { attachRegistration, onMainView } from '../ui/registration.ts';
+import { attachOverview } from '../ui/overview.ts';
 import { spatialView, setSpatialView, type SpatialView } from './current.ts';
 import type { PanelCtx, PanelHandle } from '../panels/dock.ts';
 import { noteDeckMetrics } from '../perf/hooks.ts';
@@ -205,6 +206,7 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
   attachInput(view);
   attachCellHover(view);
   attachSlowNotice(view);
+  attachOverview(view, (vs: any) => moveView(view, vs));
   const detachReg = attachRegistration(view);
 
   // Started at its first size; resizes (dragging a sash, the panels toggle)

@@ -37,6 +37,7 @@ export interface Prefs {
   network_dir: string;
   import_dir: string;
   perf_monitor: 'off' | 'on';
+  overview: 'on' | 'off';
 }
 export type PrefName = keyof Prefs;
 
@@ -48,6 +49,7 @@ export const BUILTIN: Prefs = {
   polygons_max_cells: 5000000, polygon_render_distance: 0, dot_density: 1, slow_warning: 'on', draw_polygons: 'on',
   outline_opacity: 0.8, fill_opacity: 0.9, expr_values: 'normalized', de_values: 'normalized',
   color_by: '', threads: 4, history: 10, network_dir: '', import_dir: '', perf_monitor: 'off',
+  overview: 'on',
 };
 
 let defaults: Prefs = { ...BUILTIN };

@@ -52,6 +52,10 @@ item, adr/0024); \code{"default"} takes \code{scale_style}.
 The spatial view and scatter plots are dark in every theme (see
 \link{LensViewer} \verb{$set_theme()}).
 \item \code{background}: color behind the cells, \code{"#rrggbb"}; unset, the theme's.
+\item \code{overview} ("Overview map"): \code{"on"}, the default, shows a small map of
+the whole dataset at the bottom right of the spatial view, with a box for
+the part in view; a click or drag on it moves the view there (from R,
+\link{LensViewer} \verb{$set_view()}). \code{"off"} hides it.
 \item \code{outline_color}, \code{outline_width}, \code{outline_opacity}: cell outlines.
 \item \code{selection_color}: the color selected cells draw in, \code{"#rrggbb"} (see
 \link{LensViewer} \verb{$set_selection_color()}).
