@@ -684,5 +684,10 @@ export function showStartPage(_host: HTMLElement, project: string | null) {
 // `signal` closes the dialog when the bar goes.
 export function initProjectButton(btn: HTMLElement, signal?: AbortSignal) {
   btn.addEventListener('click', () => { if (overlay) closeAsked(); else openProjectDialog(); });
-  signal?.addEventListener('abort', closeProjectDialog);
+  // Lit while the dialog is up, however it opened (this button, R, the start page)
+  const light = () => btn.classList.toggle('active', !!overlay?.isConnected);
+  const watch = new MutationObserver(light);
+  watch.observe(document.body, { childList: true });
+  light();
+  signal?.addEventListener('abort', () => { watch.disconnect(); closeProjectDialog(); });
 }
