@@ -368,3 +368,71 @@ test_that("the Data panel closes on a press outside it, and not on one inside", 
     expect_false(data_open())
     expect_length(br$errors(), 0L)
 })
+
+test_that("the workflow library closes on a press outside it, and not on one inside", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
+    on.exit(suppressMessages(v$close()), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() v$connected(), 30))
+    press <- function(sel) {
+        r <- jsonlite::fromJSON(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
+            return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()", sel)))
+        for (t in c("mousePressed", "mouseReleased"))
+            br$session$Input$dispatchMouseEvent(type = t, x = r$x, y = r$y, button = "left", clickCount = 1)
+        pump_for(0.4)
+    }
+    lib_open <- function() isTRUE(br$js("!!document.querySelector('.wf-lib')"))
+    br$js("document.querySelector('.tools-bar [data-act=analysis]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=workflow]')", 30))
+    br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .wf-libbtn')", 60))
+
+    press("[data-panel=analysis] .wf-libbtn")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-lib')", 10))
+    # Inside: its search box keeps it
+    press(".wf-lib .wf-lib-search")
+    expect_true(lib_open())
+    # The Analysis drawer, whose workflow it feeds, keeps it too
+    press("#drawer [data-panel=analysis] [data-mode=workflow]")
+    expect_true(lib_open())
+    # The panels hidden and shown: it hides and comes back with the drawer
+    press("#btn-panels")
+    expect_true(lib_open())
+    press("#btn-panels")
+    expect_true(browser_wait(br, "(() => { const l = document.querySelector('.wf-lib');
+        return !!l && getComputedStyle(l).display !== 'none'; })()", 10))
+    # Hidden again, the rail's Analysis button brings it back open with the drawer
+    press("#btn-panels")
+    press(".tools-bar [data-act=analysis]")
+    expect_true(browser_wait(br, "(() => { const l = document.querySelector('.wf-lib');
+        return !!l && getComputedStyle(l).display !== 'none'; })()", 10))
+    # Escape closes it, and its button shows it closed
+    br$session$Input$dispatchKeyEvent(type = "keyDown", key = "Escape", code = "Escape", windowsVirtualKeyCode = 27)
+    br$session$Input$dispatchKeyEvent(type = "keyUp", key = "Escape", code = "Escape", windowsVirtualKeyCode = 27)
+    pump_for(0.3)
+    expect_false(lib_open())
+    expect_true(browser_wait(br, "!document.querySelector('[data-panel=analysis] .wf-libbtn').classList.contains('active')", 10))
+    press("[data-panel=analysis] .wf-libbtn")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-lib')", 10))
+    # The view, at a point the library does not cover: closes it, and its button shows it closed
+    pt <- jsonlite::fromJSON(br$js("(() => { const p = document.querySelector('.spatial-pane').getBoundingClientRect(),
+        l = document.querySelector('.wf-lib');
+        for (let x = p.left + 20; x < p.right; x += 20) { const y = p.top + p.height / 2, e = document.elementFromPoint(x, y);
+          if (e && !l.contains(e) && document.querySelector('.spatial-pane').contains(e)) return JSON.stringify({ x, y }); }
+        return 'null'; })()"))
+    expect_false(is.null(pt))
+    for (t in c("mousePressed", "mouseReleased"))
+        br$session$Input$dispatchMouseEvent(type = t, x = pt$x, y = pt$y, button = "left", clickCount = 1)
+    pump_for(0.4)
+    expect_false(lib_open())
+    expect_true(browser_wait(br, "!document.querySelector('[data-panel=analysis] .wf-libbtn').classList.contains('active')", 10))
+    # Its button still toggles it
+    press("[data-panel=analysis] .wf-libbtn")
+    expect_true(browser_wait(br, "!!document.querySelector('.wf-lib')", 10))
+    press("[data-panel=analysis] .wf-libbtn")
+    expect_false(lib_open())
+    expect_length(br$errors(), 0L)
+})

@@ -71,6 +71,7 @@ import { onMessage, sendToR, isConnected, reportError } from '../core/comms.js';
 import { KINDS as VIEW_KINDS, KIND_ICON as VIEW_ICON, fitKinds } from './views.ts';
 import { groupsSummary, groupingsOpen, showGroupingPopover, hideGroupingPopover, groupingPopoverFor } from './groups.ts';
 import type { Grouping } from './groups.ts';
+import { onEscape } from '../ui/escape.ts';
 import type { Kind as ViewKind, ViewTable } from './views.ts';
 
 interface Item { kind: string; name: string; by: string }
@@ -1503,9 +1504,24 @@ function placeLibrary(): void {
   lib.style.top = `${Math.max(4, r.top)}px`;
 }
 
+// A press outside the library closes it, as the Data panel does. Not one in
+// the Analysis drawer, whose workflow it feeds (a drag there, a step set), nor
+// its about box, its button, or the panels toggle, which hides and shows it
+// with the drawer. Hidden with the drawer, nothing is outside it. A drag from
+// it into the workflow starts inside it
+function libOutside(e: PointerEvent): void {
+  const t = e.target as Element | null;
+  if (!lib || !t || document.body.classList.contains('drawer-hidden') || lib.contains(t) || about?.contains(t)
+    || t.closest?.('.wf-libbtn, #drawer, #btn-panels')) return;
+  closeLibrary();
+  refresh();
+}
+
+let offLibEsc = () => {};
 function openLibrary(): void {
   if (libOpen) return;
   libOpen = true;
+  document.addEventListener('pointerdown', libOutside, true);
   lib = el('div', 'flyout wf-lib');
   const head = el('div', 'flyout-head');
   const x = el('button', 'flyout-close', '×') as HTMLButtonElement;
@@ -1524,6 +1540,7 @@ function openLibrary(): void {
   body.append(flyView.root);
   lib.append(head, body);
   document.body.append(lib);
+  offLibEsc = onEscape(() => { closeLibrary(); refresh(); }, lib);
   placeLibrary();
   fillLibrary(flyView);
 }
@@ -1532,6 +1549,9 @@ export function closeLibrary(): void {
   hideAbout();
   if (!libOpen) return;
   libOpen = false;
+  document.removeEventListener('pointerdown', libOutside, true);
+  offLibEsc();
+  offLibEsc = () => {};
   lib?.remove();
   lib = null;
   flyView = null;
