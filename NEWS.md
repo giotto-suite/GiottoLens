@@ -9,6 +9,10 @@
   cell density, with a box for the part in view. Click or drag on it to move the view
   there. Preference `overview` ("Overview map", in the Preferences dialog's Appearance
   section) turns it off.
+* The tray's rail marks the controls shown with a 2 px accent bar on its outer edge. Every
+  icon on the rail now looks the same, shown or hidden (hidden ones are no longer faded), so
+  the bar alone says which are open. While the tray is folded the bars turn grey, marking
+  what opens with it.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;

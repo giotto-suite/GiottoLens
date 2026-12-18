@@ -359,7 +359,7 @@
     .wf-libpage .wf-lib-none { margin-bottom: 6px; }
     /* Room below the last section, so the rail can bring any header to the top */
     .wf-libpage::after { content: ''; display: block; height: calc(100% - 60px); }
-    .tray-rail .tool-btn.tray-anchor { color: var(--fg-3); opacity: 0.8; }
+    .tray-rail .tool-btn.tray-anchor { color: var(--fg-3); }
     .tray-rail .tool-btn.tray-anchor.active { color: var(--fg-0); opacity: 1; background: var(--bg-2); }
     .tray-rail .tool-btn.tray-anchor:hover { background: var(--bg-3); color: var(--fg-0); opacity: 1; }
     .wf-space-bar .wf-space-search { flex: 0 1 180px; width: 180px; }
@@ -1269,7 +1269,7 @@
     .tray-tools .wf-layouts { display: inline-flex; align-items: center; margin-left: 0; }
     .tray-tools .an-btn { display: inline-flex; align-items: center; padding: 2px 4px; }
     .tray-tools .an-btn svg { width: 12px; height: 12px; }
-    .tray-rail-sep { width: 20px; height: 1px; margin: 2px 0; background: var(--bg-3); }
+    .tray-rail-sep { width: 20px; height: 1px; margin: 2px 0; flex-shrink: 0; background: var(--fg-4); }
     /* The layers panel (panels/layers.ts): a collapsible section per layer */
     /* A section's header is a band, set off from its body and the next header */
     .layer-section { border-bottom: 1px solid var(--bg-3); }
@@ -1385,11 +1385,25 @@
     .tool-btn svg { width: 15px; height: 15px; stroke-width: 1.75; pointer-events: none; }
     .tool-btn:hover { background: var(--bg-3); color: var(--fg-0); }
     .tool-btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-fg); }
-    /* The tray's rail: its controls are shown most of the time, so shown is the
-       plain look and hidden is faded, with no accent */
-    .tray-rail .tool-btn[data-tray] { color: var(--fg-4); opacity: 0.6; }
-    .tray-rail .tool-btn[data-tray].active { background: none; border-color: transparent; color: var(--fg-2); opacity: 1; }   /* as the tools rail's icons */
-    .tray-rail .tool-btn[data-tray]:hover { background: var(--bg-3); color: var(--fg-0); opacity: 1; }
+    /* The tray's rail: every control's icon looks the same, shown or hidden, as
+       the tools rail's icons; a shown one has a 2 px bar on the rail's outer
+       edge, away from the tray, as an editor's activity bar. No tile, so the
+       accent fill stays for tools and the selection. */
+    .tray-rail .tool-btn[data-tray] { position: relative; color: var(--fg-2); }
+    .tray-rail .tool-btn[data-tray].active { background: none; border-color: transparent; color: var(--fg-2); }
+    .tray-rail .tool-btn[data-tray]:hover { background: var(--bg-3); color: var(--fg-0); }
+    /* The bar: shown controls, not a page's section anchors (they keep their own look) */
+    .tray-rail .tool-btn[data-tray]:not(.tray-anchor)::before {
+      content: ''; position: absolute; left: -3px; top: 5px; bottom: 5px;
+      width: 2px; border-radius: 1px; background: transparent; pointer-events: none;
+    }
+    .tray-rail .tool-btn[data-tray].active:not(.tray-anchor)::before { background: var(--accent); }
+    /* Bright themes: plain --accent is near 3:1 on the light rail; --accent-fg is about 6:1 */
+    :root[data-tone="light"] .tray-rail .tool-btn[data-tray].active:not(.tray-anchor)::before { background: var(--accent-fg); }
+    /* The tray folded: what will open with it, in grey */
+    #tray:not(.open) .tray-rail .tool-btn[data-tray].active:not(.tray-anchor)::before { background: var(--fg-3); }
+    /* Hover on a hidden one: a ghost of the bar */
+    .tray-rail .tool-btn[data-tray]:not(.active):not(.tray-anchor):hover::before { background: var(--fg-4); }
     .tool-sep { width: 1px; height: 16px; background: var(--bg-3); margin: 0 2px; flex-shrink: 0; }
     .tool-group { position: relative; }
     .tool-submenu {
