@@ -1,10 +1,9 @@
 // A flyout from a tools rail button: a panel beside the rail, over the dock,
 // for work that takes a while (the Data panel's queue and its pull, a job R
-// runs). Unlike the rail's popovers it stays open until its button, its ×,
-// Escape or another of the rail's popups closes it (ui/rail-popup.ts), never on
-// a click elsewhere, and it keeps its contents
+// runs). Its button, its ×, Escape, a click anywhere outside it or another of
+// the rail's popups (ui/rail-popup.ts) closes it, and it keeps its contents
 // while closed: built the first time it opens, caught up in show() when it
-// opens again.
+// opens again, so a queue or a pull outlasts it.
 import type { PanelHandle } from '../panels/dock.ts';
 import { claimRail, releaseRail } from './rail-popup.ts';
 import { onEscape } from './escape.ts';
@@ -35,6 +34,11 @@ export function railFlyout(button: HTMLElement, title: string, id: string,
     fly.style.top = `${Math.max(4, r.top)}px`;
   };
   let offEsc = () => {};
+  // A press outside it and its button closes it. Its button toggles it itself
+  const outside = (e: PointerEvent) => {
+    const t = e.target as Node;
+    if (!fly.contains(t) && !button.contains(t)) close();
+  };
   function open() {
     if (fly.isConnected) return;
     claimRail(close);
@@ -42,6 +46,7 @@ export function railFlyout(button: HTMLElement, title: string, id: string,
     place();
     button.classList.add('active');
     offEsc = onEscape(close, fly);
+    document.addEventListener('pointerdown', outside, true);
     if (!handle) handle = create(body);
     else handle.show?.();
   }
@@ -51,6 +56,7 @@ export function railFlyout(button: HTMLElement, title: string, id: string,
     releaseRail(close);
     button.classList.remove('active');
     offEsc();
+    document.removeEventListener('pointerdown', outside, true);
   }
   const toggle = () => fly.isConnected ? close() : open();
   x.addEventListener('click', close);

@@ -313,3 +313,58 @@ test_that("a tool picked from a spatial toolbar submenu closes the submenu", {
     }
     expect_length(br$errors(), 0L)
 })
+
+test_that("the Data panel closes on a press outside it, and not on one inside", {
+    # An object with a catalog, so the rail has its Data button
+    fx <- lens_bins_fixture()
+    v <- launch_lens(fx$g, spat_unit = "bin", feat_type = NULL, open = FALSE)
+    on.exit(v$close(), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE, after = FALSE)
+    expect_true(browser_wait(br, "window.__giottolens?.state.cells?.n === 900", 30))
+    expect_true(pump_until(function() v$connected(), 30))
+    # A real press and release at an element's centre, or near its right edge
+    press <- function(sel, right = FALSE) {
+        r <- jsonlite::fromJSON(br$js(sprintf("(() => { const r = document.querySelector('%s').getBoundingClientRect();
+            return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }); })()", sel)))
+        x <- if (right) r$right - 40 else r$x
+        for (t in c("mousePressed", "mouseReleased"))
+            br$session$Input$dispatchMouseEvent(type = t, x = x, y = r$y, button = "left", clickCount = 1)
+        pump_for(0.4)
+    }
+    data_open <- function() isTRUE(br$js("!!document.querySelector('.flyout-body[data-panel=data]')?.isConnected"))
+    lit <- function(act) isTRUE(br$js(sprintf("document.querySelector('.tools-bar [data-act=%s]').classList.contains('active')", act)))
+
+    press(".tools-bar [data-act=data]")
+    expect_true(browser_wait(br, "!!document.querySelector('.flyout-body[data-panel=data]')?.offsetParent", 10))
+    # Inside: its header stays
+    press(".flyout .flyout-title")
+    expect_true(data_open())
+    # The view, clear of the panel: closes it
+    press(".spatial-pane canvas", right = TRUE)
+    expect_false(data_open())
+    expect_false(lit("data"))
+
+    # Analysis with Data open: Data goes, the drawer opens
+    press(".tools-bar [data-act=data]")
+    expect_true(browser_wait(br, "!!document.querySelector('.flyout-body[data-panel=data]')?.offsetParent", 10))
+    press(".tools-bar [data-act=analysis]")
+    expect_false(data_open())
+    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open')", 10))
+    expect_true(lit("analysis"))
+    # Data over the drawer shown: Analysis uncovers it, and only a second click closes it
+    press(".tools-bar [data-act=data]")
+    expect_true(browser_wait(br, "!!document.querySelector('.flyout-body[data-panel=data]')?.offsetParent", 10))
+    press(".tools-bar [data-act=analysis]")
+    expect_false(data_open())
+    expect_true(br$js("!!document.querySelector('#drawer.open')"))
+    expect_true(lit("analysis"))
+    press(".tools-bar [data-act=analysis]")
+    expect_true(browser_wait(br, "!document.querySelector('#drawer.open')", 10))
+    # Its own button still toggles it, and opening again finds it as it was
+    press(".tools-bar [data-act=data]")
+    expect_true(browser_wait(br, "!!document.querySelector('.flyout-body[data-panel=data]')?.offsetParent", 10))
+    press(".tools-bar [data-act=data]")
+    expect_false(data_open())
+    expect_length(br$errors(), 0L)
+})

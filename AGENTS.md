@@ -654,8 +654,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   shown, with group `"tray"`, while the tray is open.
 - The tools rail (`panels/tools.ts`, `#tools-rail`, 36 px) is the page's own actions, fixed at
   the left edge outside the dock. The Data panel is a flyout from it (`ui/flyout.ts`
-  `railFlyout()`, `showData()`), not a tray control: it stays open until its button, × or
-  Escape, or another of the rail's popups opening, and keeps its contents while closed, so a queue or a pull outlasts it; it keeps
+  `railFlyout()`, `showData()`), not a tray control: its button, ×, Escape, a click
+  outside it or another of the rail's popups opening closes it, and it keeps its contents while closed, so a queue or a pull outlasts it; it keeps
   `data-panel="tools"` for the tests, and is not listed by `panels()`. The rail's popups (info, jobs, save,
   modules, Data) open at the same spot, so one is open at a time: each `claimRail()`s the spot
   on opening, which closes the one there, and `releaseRail()`s it on closing (`ui/rail-popup.ts`).
