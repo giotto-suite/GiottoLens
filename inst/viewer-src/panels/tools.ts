@@ -15,7 +15,7 @@ import { store } from '../core/store.ts';
 import { state } from '../core/state.js';
 import { railFlyout, type Flyout } from '../ui/flyout.ts';
 import { createDataPanel } from './data.ts';
-import { claimRail, releaseRail } from '../ui/rail-popup.ts';
+import { claimRail, releaseRail, railHolder, closeRailPopup } from '../ui/rail-popup.ts';
 import { onEscape } from '../ui/escape.ts';
 import { toggleDrawer, openDrawer, drawerAvailable, drawerHidden, onDrawerHidden } from './drawer.ts';
 
@@ -50,7 +50,19 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
   // shown, not while the panels toggle hides it (a click then shows it again)
   const anBtn = bar.querySelector('[data-act=analysis]') as HTMLElement;
   if (!drawerAvailable('analysis')) anBtn.style.display = 'none';
-  anBtn.addEventListener('click', () => toggleDrawer('analysis'));
+  // With a rail popup open over the drawer shown, a click on the button only
+  // closes the popup, uncovering the drawer: the press that closes the popup
+  // is not one that closes the drawer too. Noted on the window, ahead of the
+  // popups' own outside-press listeners on the document
+  let uncover = false;
+  window.addEventListener('pointerdown', e => {
+    uncover = anBtn.contains(e.target as Node) && !!railHolder()
+      && openDrawer() === 'analysis' && !drawerHidden();
+  }, { capture: true, signal: off.signal });
+  anBtn.addEventListener('click', () => {
+    if (uncover) { uncover = false; closeRailPopup(); return; }
+    toggleDrawer('analysis');
+  });
   const lightAnalysis = () => anBtn.classList.toggle('active', openDrawer() === 'analysis' && !drawerHidden());
   const offDrawer = store.subscribe(s => s.drawer, lightAnalysis, { fireImmediately: true });
   const offHidden = onDrawerHidden(lightAnalysis);

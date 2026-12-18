@@ -39,6 +39,11 @@
   when the map is turned off or the window resized.
 * The spatial toolbar's submenus (measure, draw, select) close on a tool picked from them, a
   click anywhere outside them and Escape; they used to stay open over the view.
+* The Data panel closes on a click anywhere outside it, as info and jobs do: clicking
+  Analysis, the view or a tray control with it open used to leave it over the drawer. With
+  the Analysis drawer already open under a tools rail popup, clicking Analysis closes the
+  popup and leaves the drawer showing; a second click closes the drawer. Its
+  queue and a pull under way carry on while it is closed.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
