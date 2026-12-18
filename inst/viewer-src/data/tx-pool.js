@@ -45,6 +45,6 @@ export function fetchTranscriptTile(tile, stride = 1, signal) {
       stride,
     });
     signal?.addEventListener('abort', onAbort, { once: true });
-    w.postMessage({ id, stride, tile: { url: tile.url, file: tile.file, bytes: tile.bytes } });
+    w.postMessage({ id, stride, tile: { url: tile.url, file: tile.file, bytes: tile.bytes, m: tile.m } });
   });
 }

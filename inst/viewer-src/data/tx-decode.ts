@@ -4,14 +4,22 @@
 // encoding it does not cover) go through hyparquet instead.
 import { tileSource, readColumns } from './parquet.ts';
 import { decodePoints, UnsupportedLayout, GENE_NONE } from './point-decode.ts';
+import { placePositions } from './place.ts';
 
 export const GENE_UNKNOWN = GENE_NONE;
 const COLUMNS = ['x_index', 'y_index', 'feat_ID'];
 
-export interface TileRef { url: string; file?: string; bytes?: number }
+export interface TileRef { url: string; file?: string; bytes?: number; m?: number[] }
 
 // `signal` aborts the fetch and stops decoding at the next column block.
 export async function decodeTranscriptTile(tile: TileRef, geneIndex: Map<string, number>, stride = 1,
+    signal?: AbortSignal) {
+  const out = await decodeTile(tile, geneIndex, stride, signal);
+  placePositions(out.pos, tile.m);
+  return out;
+}
+
+async function decodeTile(tile: TileRef, geneIndex: Map<string, number>, stride: number,
     signal?: AbortSignal) {
   const { file, metadata } = await tileSource(tile, COLUMNS, signal);
   const read = (a: number, b?: number) => { signal?.throwIfAborted(); return file.slice(a, b); };

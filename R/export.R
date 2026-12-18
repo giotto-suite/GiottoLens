@@ -28,13 +28,19 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
 # `marks` (whether the mark is drawn by default).
 .export_session <- function(gpoints, gpolygons, output, transfer = "auto",
                             images = list(), locations = NULL, mark = NULL,
-                            load = 1L, cells_file = "cells.parquet", catalog = FALSE) {
+                            load = 1L, cells_file = "cells.parquet", catalog = FALSE,
+                            samples = NULL) {
     layers <- list()
     extent <- NULL
     cells  <- NULL
     dir.create(dirname(output), recursive = TRUE, showWarnings = FALSE)
 
-    if (!is.null(gpolygons)) {
+    if (!is.null(samples)) {
+        # A giottoMulti: every sample's layers, placed (R/multi.R)
+        mx <- .export_multi_layers(samples, mark = mark)
+        layers <- mx$layers
+        cells <- list(table = mx$table)
+    } else if (!is.null(gpolygons)) {
         cells <- .build_cells(gpolygons@spatVector)
         layers$cells <- .layer_manifest(gpolygons@spatVector, "polygons", cells$tiles)
         layers$cells$geometry <- TRUE
@@ -50,9 +56,10 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
         )
     }
     if (!is.null(cells)) {
+        if (!is.null(samples)) extent <- mx$extent
         layers$cells$cells <- list(url = paste0("session/", cells_file), n = nrow(cells$table))
         .write_cells(cells$table, file.path(dirname(output), cells_file))
-        extent <- .merge_extent(extent, layers$cells$extent)
+        if (is.null(samples)) extent <- .merge_extent(extent, layers$cells$extent)
     }
     if (!is.null(gpoints)) {
         layers$transcripts <- .layer_manifest(gpoints@spatVector, "transcripts")
@@ -69,7 +76,9 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
     jsonlite::write_json(manifest, output, auto_unbox = TRUE, digits = NA)
     list(
         cell_ids = cells$table$cell_ID,
-        source   = if (!is.null(gpolygons)) "polygons" else if (!is.null(locations)) "locations",
+        source   = if (!is.null(samples)) {
+            if (isTRUE(layers$cells$geometry)) "polygons" else "locations"
+        } else if (!is.null(gpolygons)) "polygons" else if (!is.null(locations)) "locations",
         mark     = layers$cells$mark
     )
 }
@@ -85,7 +94,8 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
 }
 
 # Directories the server mounts under data/<layer>/ (layer name → store path)
-.layer_mounts <- function(gpoints = NULL, gpolygons = NULL) {
+.layer_mounts <- function(gpoints = NULL, gpolygons = NULL, samples = NULL) {
+    if (!is.null(samples)) return(.multi_mounts(samples))
     mounts <- list()
     if (!is.null(gpolygons)) mounts$polygons    <- gpolygons@spatVector@path
     if (!is.null(gpoints))   mounts$transcripts <- gpoints@spatVector@path
@@ -95,8 +105,10 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
 
 # ── internals ─────────────────────────────────────────────────────────────────
 
-# `cell_tiles`: per-tile offsets and centroid bounds from .build_cells()
-.layer_manifest <- function(store, layer, cell_tiles = NULL) {
+# `cell_tiles`: per-tile offsets and centroid bounds from .build_cells().
+# `mount`: the directory name its tile URLs use (the layer's, but for a
+# giottoMulti's samples)
+.layer_manifest <- function(store, layer, cell_tiles = NULL, mount = layer) {
     st <- .store_tiles(store)
 
     tiles <- lapply(seq_len(nrow(st)), function(i) {
@@ -106,8 +118,8 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
             xmin  = st$xmin[i], xmax = st$xmax[i],
             ymin  = st$ymin[i], ymax = st$ymax[i],
             n     = st$n[i],
-            url   = paste0("data/", layer, "/", file),    # Range reads
-            file  = paste0("files/", layer, "/", file),   # whole file
+            url   = paste0("data/", mount, "/", file),    # Range reads
+            file  = paste0("files/", mount, "/", file),   # whole file
             # Lets the viewer skip a size probe before its Range reads
             bytes = file.size(file.path(store@path, file))
         )

@@ -213,14 +213,14 @@ serve_lens <- function(...) {
 .resolve_object <- function(x, gpolygons = NULL, feat_type = "rna", spat_unit = "cell",
                             images = NULL, image_files = NULL, mark = NULL,
                             project = NULL) {
-    giotto <- inherits(x, "giotto")
+    giotto <- inherits(x, "giotto") || .is_multi(x)
     if (!giotto) .warn_layer_launch()
     mark <- .check_mark(mark)
     if (giotto) .check_project(x, project)
     # An object still in memory has no stores to check until it is written
     layers <- .resolve_layers(x, gpolygons, feat_type, spat_unit,
         stores = !giotto || !is.null(x@source))
-    imgs   <- .pick_images(x, images)
+    imgs   <- .pick_images(x, images, layers$samples)
     list(
         x           = if (giotto) x,
         project     = project,
@@ -310,6 +310,7 @@ serve_lens <- function(...) {
 
 # `stores`: whether to check that the layers are GiottoDisk stores
 .resolve_layers <- function(x, gpolygons, feat_type, spat_unit, stores = TRUE) {
+    if (.is_multi(x)) return(.resolve_multi_layers(x, feat_type, spat_unit, stores = stores))
     locations <- NULL
     if (inherits(x, "giotto")) {
         gpoints <- .pick_layer(x@feat_info, feat_type, "feat_type")
@@ -2775,12 +2776,12 @@ LensViewer <- R6::R6Class("LensViewer",
                 transfer = private$transfer, images = imgs$entries,
                 locations = object$layers$locations, mark = object$mark,
                 load = private$load_seq + 1L, cells_file = cells_file,
-                catalog = !is.null(catalog))
+                catalog = !is.null(catalog), samples = object$layers$samples)
             old <- setdiff(list.files(private$session, "^cells-[0-9]+\\.parquet$"), cells_file)
             unlink(file.path(private$session, old))
             private$clear_object()
-            private$set_routes(.layer_mounts(object$layers$gpoints, object$layers$gpolygons),
-                imgs$files)
+            private$set_routes(.layer_mounts(object$layers$gpoints, object$layers$gpolygons,
+                object$layers$samples), imgs$files)
             private$cells_file  <- cells_file
             private$image_names <- vapply(imgs$entries, `[[`, "", "name")
             private$image_files <- imgs$sources
@@ -2842,7 +2843,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 }
             }
             object$layers <- .resolve_layers(x, NULL, object$feat_type, object$spat_unit)
-            object$images <- .pick_images(x, object$pick_images)
+            object$images <- .pick_images(x, object$pick_images, object$layers$samples)
             private$project  <- src
             private$snapshot <- tag
             object

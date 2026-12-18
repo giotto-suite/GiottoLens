@@ -5,6 +5,7 @@ import { PALETTES } from '../core/constants.js';
 import { readTileColumns } from './parquet.ts';
 import { decodePolygons } from './wkb.ts';
 import { spatialView } from '../spatial/current.ts';
+import { placePositions } from './place.ts';
 
 // ── Tile visibility ───────────────────────────────────────────────────────────
 // `size`: the spatial view in CSS pixels (ui/dom.js viewportSize())
@@ -26,6 +27,7 @@ export function visibleTiles(viewState, tiles, { width, height }) {
 export async function fetchPolygonTile(tile, signal) {
   const cols = await readTileColumns(tile, ['geom'], signal);
   const polys = decodePolygons(cols.geom ?? []);
+  placePositions(polys.positions, tile.m);
   return { ...polys, offset: tile.offset ?? 0 };
 }
 

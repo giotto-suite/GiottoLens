@@ -93,3 +93,4 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0040](0040-polygons-limited-by-cells-in-view-and-a-scale-bar-length.md) | Polygons are limited by cells in view and switch at a scale bar length | Proposed | 2026-12-11 |
 | [0041](0041-dots-thinned-to-a-density-tooltip-found-when-the-pointer-rests.md) | Dots are thinned to a density, and their tooltip is found when the pointer rests | Proposed | 2026-12-11 |
 | [0042](0042-polygon-render-distance-optional-off-by-default.md) | The polygon render distance is optional, off by default | Proposed | 2026-12-11 |
+| [0045](0045-a-gmulti-is-one-object-its-samples-placed-per-tile.md) | A giottoMulti is shown as one object, its samples placed per tile | Proposed | 2026-12-18 |
