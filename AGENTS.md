@@ -635,7 +635,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   button, R's `analysis()` (`showDrawer()`) and `remove_panel()` (`closeDrawer()`) open and
   close it; its right edge drags (`sash()` from `tray.ts`). Store `drawer`, `drawerWidth`;
   `panels()` lists it with group `"drawer"`. The panels toggle hides it with the right tray
-  (`setDrawerHidden()`); modules leave it.
+  (`setDrawerHidden()`): its rail button goes dark (`onDrawerHidden()`) and what floats beside it
+  hides with it (`body.drawer-hidden`: the workflow library), all back with the panels; modules leave it.
 - A group's tab bar splits it (`splitGroup()`): the new pane is a group with no panels, kept
   in the saved layout, whose watermark (`Empty`) lists the `+` menu's kinds and closes it.
   Picked there, a single panel open elsewhere moves in (`showIn()`). A group emptied by a

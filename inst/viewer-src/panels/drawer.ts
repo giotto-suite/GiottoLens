@@ -75,9 +75,24 @@ export function openDrawer(): DrawerId | null {
 }
 const shownNow = () => !hidden && !!openDrawer();
 
+// The panels toggle hides the drawer, not closes it: it comes back with the
+// panels. While hidden its rail button is dark (onDrawerHidden) and what floats
+// beside it, the workflow library, hides with it (body.drawer-hidden)
+const hiddenWatchers = new Set<() => void>();
+export function onDrawerHidden(fn: () => void): () => void {
+  hiddenWatchers.add(fn);
+  return () => hiddenWatchers.delete(fn);
+}
+function setHidden(on: boolean): void {
+  if (hidden === on) return;
+  hidden = on;
+  document.body.classList.toggle('drawer-hidden', on);
+  for (const fn of hiddenWatchers) fn();
+}
+
 export function showDrawer(id: DrawerId): void {
   if (!drawerAvailable(id)) return;
-  hidden = false;
+  setHidden(false);
   actions.setDrawer(id);
   place();
 }
@@ -94,7 +109,7 @@ export function closeDrawer(id: string): boolean {
 export const drawerHidden = (): boolean => hidden;
 export function setDrawerHidden(on: boolean): void {
   if (hidden === on) return;
-  hidden = on;
+  setHidden(on);
   place();
 }
 
