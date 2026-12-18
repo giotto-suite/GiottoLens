@@ -44,6 +44,9 @@
   the Analysis drawer already open under a tools rail popup, clicking Analysis closes the
   popup and leaves the drawer showing; a second click closes the drawer. Its
   queue and a pull under way carry on while it is closed.
+* The workflow library closes on a click anywhere outside it and the Analysis drawer, whose
+  workflow it feeds, and on Escape. A step dragged from it into the workflow still drops
+  there, and hiding the panels hides it with the drawer; they come back together.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
