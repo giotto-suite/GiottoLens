@@ -7,6 +7,7 @@
 import { askR } from '../core/comms.js';
 // @ts-ignore: plain JS module
 import { escapeHtml } from './dom.js';
+import { claimRail, releaseRail } from './rail-popup.ts';
 
 export interface InfoItem { name: string; detail?: string | null }
 export interface InfoGroup { on: string; items: InfoItem[] }
@@ -109,6 +110,7 @@ export function infoButton(button: HTMLElement): () => void {
   const close = () => {
     seq++;
     pop.remove();
+    releaseRail(close);
     button.classList.remove('active');
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('keydown', keys);
@@ -123,6 +125,7 @@ export function infoButton(button: HTMLElement): () => void {
 
   button.addEventListener('click', async () => {
     if (pop.isConnected) { close(); return; }
+    claimRail(close);
     document.body.append(pop);
     button.classList.add('active');
     pop.innerHTML = `<div class="jobs-none">reading…</div>`;

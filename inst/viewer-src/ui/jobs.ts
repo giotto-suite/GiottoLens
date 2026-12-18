@@ -11,6 +11,7 @@
 import { onMessage, askR } from '../core/comms.js';
 // @ts-ignore: plain JS module
 import { escapeHtml } from './dom.js';
+import { claimRail, releaseRail } from './rail-popup.ts';
 
 export type JobState = 'running' | 'done' | 'error' | 'cancelled';
 // A step of a job's checklist (an import's): times in seconds since the
@@ -148,6 +149,7 @@ export function jobsButton(button: HTMLElement): () => void {
 
   const close = () => {
     pop.remove();
+    releaseRail(close);
     button.classList.remove('active');
     clearInterval(ticker);
     document.removeEventListener('pointerdown', outside, true);
@@ -160,6 +162,7 @@ export function jobsButton(button: HTMLElement): () => void {
   const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   button.addEventListener('click', () => {
     if (pop.isConnected) { close(); return; }
+    claimRail(close);
     document.body.append(pop);
     button.classList.add('active');
     render();

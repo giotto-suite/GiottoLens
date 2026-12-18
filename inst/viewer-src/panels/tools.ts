@@ -15,6 +15,7 @@ import { store } from '../core/store.ts';
 import { state } from '../core/state.js';
 import { railFlyout, type Flyout } from '../ui/flyout.ts';
 import { createDataPanel } from './data.ts';
+import { claimRail, releaseRail } from '../ui/rail-popup.ts';
 import { toggleDrawer, openDrawer, drawerAvailable } from './drawer.ts';
 
 // The Data panel is a flyout from the rail, not a tray control: it fetches
@@ -69,6 +70,7 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
 
 // Save the viewer's work (adr/0026): a name and a description, beside the
 // button. R saves it; a name taken asks again before replacing that save.
+// Its button, or another of the rail's popups opening, closes it.
 function saveForm(button: HTMLElement): () => void {
   const form = document.createElement('form');
   form.className = 'meta-sel-panel save-panel';
@@ -90,10 +92,16 @@ function saveForm(button: HTMLElement): () => void {
   let replace = '';
   const reset = () => { replace = ''; go.textContent = 'save'; };
   name.addEventListener('input', reset);
+  const close = () => {
+    form.classList.remove('visible');
+    button.classList.remove('active');
+    releaseRail(close);
+  };
   button.addEventListener('click', () => {
-    const open = form.classList.toggle('visible');
-    button.classList.toggle('active', open);
-    if (!open) return;
+    if (form.classList.contains('visible')) { close(); return; }
+    claimRail(close);
+    form.classList.add('visible');
+    button.classList.add('active');
     const r = button.getBoundingClientRect();
     Object.assign(form.style, { left: `${r.right + 6}px`, top: `${r.top}px` });
     status.textContent = '';
@@ -126,7 +134,7 @@ function saveForm(button: HTMLElement): () => void {
       go.disabled = false;
     }
   });
-  return () => form.remove();
+  return () => { close(); form.remove(); };
 }
 
 // The modules button's menu: modes for one task (panels/modules.ts), the one
@@ -146,9 +154,11 @@ function openModulesMenu(anchor: HTMLElement, onClose: () => void): void {
     menu.remove();
     doc.removeEventListener('click', onDoc);
     closeModulesMenu = null;
+    releaseRail(close);
     onClose();
   };
   closeModulesMenu = close;
+  claimRail(close);
   // Another menu opening closes this one by taking its class
   const watch = new MutationObserver(() => { if (!menu.classList.contains('open')) close(); });
   watch.observe(menu, { attributes: true, attributeFilter: ['class'] });

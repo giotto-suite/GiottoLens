@@ -16,6 +16,10 @@
 * The tools rail at the left does the same: a button whose panel, popover, dialog or drawer
   is open (Analysis, Data, info, save, jobs, Project, Preferences, a module) has the 2 px bar on
   the page's edge in place of the blue tile, and its icon keeps its usual colour.
+* One popup beside the tools rail at a time: opening info, jobs, save, the modules menu or
+  the Data panel closes whichever of them was open, so they no longer pile up at the same
+  spot. The save form, which only its own button used to close, closes this way too. The
+  Data panel keeps its queue and its pull while closed, as before.
 
 * Panning stays smooth with millions of cells. Zoomed out, dots are thinned to an even sample
   of at most `dot_density` per square pixel of the data on screen ("Dot density", default 1;
