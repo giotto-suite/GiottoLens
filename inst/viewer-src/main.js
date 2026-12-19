@@ -78,14 +78,16 @@ function recolorCells() {
 
 // ── Images ────────────────────────────────────────────────────────────────────
 // Opened in manifest order, then the ones R added after launch
-// (session/images_added.json); the first is shown. One that fails to open is
-// reported to R and left out.
+// (session/images_added.json); the first is shown, and with a giottoMulti the
+// first of each sample, so a view showing any sample has an image under it.
+// Each sample's channels take the colours in the same order. One that fails
+// to open is reported to R and left out.
 const IMAGE_COLORS = [[64, 128, 255], [0, 255, 128], [255, 64, 64], [255, 200, 0], [255, 0, 255], [0, 255, 255]];
 let imagePool = null;
 const pool = () => (imagePool ??= new ImagePool());
 
 function setImageDefaults(img, show) {
-  const channels = [...state.images.values()].filter(i => !i.rgb).length;
+  const channels = [...state.images.values()].filter(i => !i.rgb && i.entry.sample === img.entry.sample).length;
   actions.setImage(img.entry.name, img.rgb ? { show, rgb: true } : {
     show, color: IMAGE_COLORS[(channels - 1) % IMAGE_COLORS.length], contrast: img.contrast,
   });
@@ -97,11 +99,13 @@ async function loadImages(entries) {
   entries = [...entries, ...(Array.isArray(added) ? added : [])];
   if (!entries.length) return;
   const opened = await Promise.allSettled(entries.map(e => openImage(e, pool(), state.manifest.extent)));
+  const shown = new Set();   // samples with an image shown
   opened.forEach((r, i) => {
     if (r.status === 'rejected') { reportError(r.reason, `image '${entries[i].name}' is not shown`); return; }
-    const img = r.value, k = state.images.size;
+    const img = r.value, first = !shown.has(img.entry.sample);
+    shown.add(img.entry.sample);
     state.images.set(img.entry.name, img);
-    setImageDefaults(img, k === 0);
+    setImageDefaults(img, first);
   });
 }
 
