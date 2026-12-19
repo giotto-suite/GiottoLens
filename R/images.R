@@ -36,7 +36,7 @@
     entries <- list()
     files   <- list()
     sources <- character()
-    add <- function(nm, path, extent, affine = NULL, place = NULL) {
+    add <- function(nm, path, extent, affine = NULL, place = NULL, sample = NULL) {
         why <- if (!length(path) || is.na(path) || !nzchar(path)) "it has no file"
                else if (!file.exists(path)) paste0("'", path, "' does not exist")
                else if (!.is_tiff(path)) paste0("'", path, "' is not a TIFF file")
@@ -61,10 +61,12 @@
         )
         entry$affine <- affine
         entry$place  <- place
+        entry$sample <- sample
         entries[[length(entries) + 1L]] <<- entry
     }
     # A giottoMulti's sample placement goes on top of an image's own affine
     place <- attr(images, "place")
+    in_sample <- attr(images, "sample")
     for (nm in names(images)) {
         img <- images[[nm]]
         aff <- .image_affine(img)
@@ -74,7 +76,7 @@
         }
         add(nm, if (methods::.hasSlot(img, "file_path")) .image_source(img),
             as.vector(terra::ext(img@raster_object)),  # xmin, xmax, ymin, ymax
-            affine = aff)
+            affine = aff, sample = in_sample[[nm]])
     }
     for (nm in names(image_files)) add(nm, image_files[[nm]], NULL, place = "fit")
     list(entries = entries, files = files, sources = sources)

@@ -14,7 +14,7 @@ import { setViewState } from '../data/schedule.js';
 import { requestRender } from '../render/schedule.js';
 import { imageLayer } from '../render/image-layer.ts';
 import { landmarkLayers, type Side, type LandmarkDrag } from '../render/landmarks.ts';
-import { spatialView, type SpatialView } from '../spatial/current.ts';
+import { mainView, type SpatialView } from '../spatial/current.ts';
 import { clientToWorld, fitZoom, dragPan, spaceHeld } from './dom.js';
 import { setOverHandle } from './controller.ts';
 import {
@@ -106,12 +106,13 @@ export function landmarkClick(side: Side, pt: XY) {
 // moves preview it and mouseup drops it. A press and release without moving
 // stays a click.
 const DRAG_PX = 4;
-let _deck: any = null;            // the image's pane, in the open view (attachRegistration)
+let _deck: any = null;            // the image's pane, in the main view (attachRegistration)
+let _paneView: SpatialView | null = null;   // the view the pane was built in
 let _vs: any = null;              // its view state
 let _armed: { side: Side; id: string; pos: XY; x: number; y: number } | null = null;
 let _dropped = false;
 let _overMoving = false;
-const deckOf = (side: Side) => side === 'fixed' ? spatialView()?.deck : _deck;
+const deckOf = (side: Side) => side === 'fixed' ? mainView()?.deck : _deck;
 // The main view's controller is ui/controller.ts's to set; the pane has no
 // other writer
 const panController = (side: Side, pan: boolean) => side === 'fixed' ? setOverHandle(!pan)
@@ -214,7 +215,7 @@ function paneToData(reg: Registration): Affine | null {
 function fitPane() {
   const reg = store.getState().registration;
   const size = reg && imageSize(reg.image);
-  const pane = spatialView()?.el.regPane;
+  const pane = mainView()?.el.regPane;
   if (!reg || !size || !pane || !_deck) return;
   const corners = ([[0, 0], [size.width, 0], [0, size.height], [size.width, size.height]] as XY[]).map(c => apply(reg.orient, c));
   const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
@@ -230,8 +231,8 @@ function paneViewChange(vs: any) {
   _deck.setProps({ viewState: vs });
   const reg = store.getState().registration;
   const m = reg?.link && paneToData(reg);
-  const main = spatialView()?.viewState;
-  if (m && main) setViewState(mapView(vs, m, main));
+  const view = mainView(), main = view?.viewState;
+  if (m && main) setViewState(mapView(vs, m, main), view);
   requestRender();
 }
 
@@ -260,7 +261,7 @@ export function renderRegPane() {
 let _paneImage: string | null = null;
 let _paneOrient: Affine | null = null;
 function syncPane() {
-  const view = spatialView();
+  const view = mainView();
   if (!view) return;
   const { root: sp, el } = view;
   const on = registering();
@@ -270,11 +271,12 @@ function syncPane() {
     el.regPane.style.display = on ? '' : 'none';
     window.dispatchEvent(new Event('resize'));
     // The main view is half as wide: tiles and the scalebar follow
-    requestAnimationFrame(() => { const v = spatialView(); if (v?.viewState) setViewState({ ...v.viewState }); });
+    requestAnimationFrame(() => { const v = mainView(); if (v?.viewState) setViewState({ ...v.viewState }, v); });
   }
   if (!on) { _paneImage = null; return; }
   const reg = store.getState().registration!;
   if (!_deck) {
+    _paneView = view;
     _deck = new Deck({
       canvas: el.regCanvas, width: '100%', height: '100%',
       views: new OrthographicView({ id: 'reg', controller: true, flipY: false }),
@@ -330,6 +332,9 @@ export function attachRegistration(view: SpatialView): () => void {
   initPaneInput(view);
   syncPane();
   return () => {
+    // Another view closing leaves the pane to the view it is in
+    if (_paneView && _paneView !== view) return;
+    _paneView = null;
     const gl = _deck?.device?.gl;
     _deck?.finalize();
     gl?.getExtension('WEBGL_lose_context')?.loseContext();

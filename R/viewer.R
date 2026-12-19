@@ -369,6 +369,14 @@ serve_lens <- function(...) {
     list(xy = xy, grid = grid)
 }
 
+# A spatial view's id as R's methods take it: NULL (the main view) or one
+# string; whether it is open is the page's to say
+.check_view_id <- function(view, site) {
+    if (!is.null(view) && (!is.character(view) || length(view) != 1L || is.na(view) || !nzchar(view)))
+        stop("[", site, "] `view` must be a view's id, as in state()$views", call. = FALSE)
+    invisible(view)
+}
+
 # `also`: further keys that would have been accepted, for the error message
 .pick_layer <- function(slot_list, key, arg, also = NULL) {
     if (is.null(key)) return(NULL)
@@ -990,17 +998,30 @@ LensViewer <- R6::R6Class("LensViewer",
         },
 
         #' @description Read the viewer's state from the first connected tab:
-        #'   config (layers, colouring, rules, mode), view and counts.
+        #'   config (layers, colouring, rules, mode), the main spatial view
+        #'   (`view`), every open spatial view (`views`: id, rule source,
+        #'   sample, camera and bounds) and counts.
         #' @param timeout Seconds to wait for the browser
         state = function(timeout = 10) private$request("get_state", NULL, timeout),
 
-        #' @description Move the camera.
+        #' @description Move a spatial view's camera, or with a giottoMulti
+        #'   show one of its samples there.
         #' @param x,y Centre in data coordinates
         #' @param zoom deck.gl zoom (log2 pixels per unit)
         #' @param bounds `c(xmin, xmax, ymin, ymax)` to fit instead
-        set_view = function(x = NULL, y = NULL, zoom = NULL, bounds = NULL) {
+        #' @param view The view's id (`state()$views`); `NULL`: the main one
+        #'   (`"spatial"` when open, else the first opened)
+        #' @param sample A giottoMulti's sample for the view to show alone,
+        #'   fitted to it, or `""` for all of them; applied before the camera
+        set_view = function(x = NULL, y = NULL, zoom = NULL, bounds = NULL, view = NULL,
+                            sample = NULL) {
             target <- if (!is.null(x) && !is.null(y)) c(x, y)
-            private$request("set_view", list(target = target, zoom = zoom, bounds = bounds))
+            .check_view_id(view, "LensViewer$set_view")
+            if (!is.null(sample) && (!is.character(sample) || length(sample) != 1L || is.na(sample)))
+                stop("[LensViewer$set_view] `sample` must be a sample name, or \"\" for all",
+                    call. = FALSE)
+            private$request("set_view", list(target = target, zoom = zoom, bounds = bounds,
+                view = view, sample = sample))
         },
 
         #' @description Colour cells by a metadata column, or by one item of
@@ -1436,11 +1457,28 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(self)
         },
 
-        #' @description Save a PNG of the spatial view
+        #' @description Open another spatial view beside the main one. Every
+        #'   view shows the same cells, rules and colouring, with its own
+        #'   camera and selection source (`spatial:<id>`); with a giottoMulti
+        #'   it can show one sample.
+        #' @param sample A giottoMulti's sample for the view to show alone,
+        #'   `""` for all; `NULL`: what the view last pressed in shows
+        #' @return The new view's id, as `set_view(view =)` takes it.
+        add_view = function(sample = NULL) {
+            private$need_object("LensViewer$add_view")
+            if (!is.null(sample) && (!is.character(sample) || length(sample) != 1L || is.na(sample)))
+                stop("[LensViewer$add_view] `sample` must be a sample name, or \"\" for all",
+                    call. = FALSE)
+            private$request("add_view", list(sample = sample))$id
+        },
+
+        #' @description Save a PNG of a spatial view
         #' @param file Output path (default a temp file)
+        #' @param view The view's id; `NULL`: the main one
         #' @return The file path, invisibly.
-        screenshot = function(file = tempfile(fileext = ".png")) {
-            r <- private$request("screenshot")
+        screenshot = function(file = tempfile(fileext = ".png"), view = NULL) {
+            .check_view_id(view, "LensViewer$screenshot")
+            r <- private$request("screenshot", list(view = view))
             writeBin(jsonlite::base64_dec(sub("^data:image/png;base64,", "", r$png)), file)
             invisible(file)
         },
@@ -1648,17 +1686,23 @@ LensViewer <- R6::R6Class("LensViewer",
         },
 
         #' @description The data-space box on screen, `c(xmin, xmax, ymin, ymax)`
-        view_bounds = function() {
-            b <- unlist(self$state()$view$bounds)
+        #' @param view The view's id; `NULL`: the main one
+        view_bounds = function(view = NULL) {
+            .check_view_id(view, "LensViewer$view_bounds")
+            st <- self$state()
+            v <- if (is.null(view)) st$view else Find(function(v) identical(v$id, view), st$views)
+            b <- unlist(v$bounds)
             if (is.null(b))
-                stop("[LensViewer$view_bounds] no spatial view is open", call. = FALSE)
+                stop("[LensViewer$view_bounds] ", if (is.null(view)) "no spatial view is open"
+                    else paste0("no spatial view '", view, "'"), call. = FALSE)
             stats::setNames(b, c("xmin", "xmax", "ymin", "ymax"))
         },
 
-        #' @description Fit the view to cells (default: the selection)
+        #' @description Fit a view to cells (default: the selection)
         #' @param ids Cell IDs
         #' @param pad Margin around them, as a fraction of their extent
-        zoom_to = function(ids = self$selection, pad = 0.1) {
+        #' @param view The view's id; `NULL`: the main one
+        zoom_to = function(ids = self$selection, pad = 0.1, view = NULL) {
             private$need_object("LensViewer$zoom_to")
             idx <- match(as.character(ids), private$cell_ids)
             idx <- idx[!is.na(idx)]
@@ -1666,7 +1710,8 @@ LensViewer <- R6::R6Class("LensViewer",
             ctx <- private$eval_ctx()
             x <- range(ctx$x[idx]); y <- range(ctx$y[idx])
             px <- max(diff(x), 1) * pad; py <- max(diff(y), 1) * pad
-            invisible(self$set_view(bounds = c(x[1L] - px, x[2L] + px, y[1L] - py, y[2L] + py)))
+            invisible(self$set_view(bounds = c(x[1L] - px, x[2L] + px, y[1L] - py, y[2L] + py),
+                view = view))
         },
 
         #' @description Save the selection's rules, and how they combine, under

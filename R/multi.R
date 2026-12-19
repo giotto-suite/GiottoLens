@@ -9,6 +9,10 @@
 # and tile bounds already placed, so rules, hover and visibility all work in
 # that one frame.
 #
+# Each sample's cells are a contiguous range of the cell table, and its tiles
+# and images carry its index, so a spatial view can show one sample
+# (`layers.cells.samples`: name, m, offset, n, extent; adr/0046).
+#
 # PROTOTYPE: placement is the multi's one combinedSpace when it has exactly
 # one, else samples side by side in a row, a layout that belongs to the viewer
 # and is not written to the object.
@@ -125,6 +129,7 @@
     layers <- list()
     extent <- NULL
     tables <- list()
+    ranges <- list()
     if (poly) {
         tiles <- list()
         offset <- 0L
@@ -148,7 +153,9 @@
                 }
             }
             lm <- .layer_manifest(store, "polygons", ct, mount = paste0("polygons-", i))
-            lm$tiles <- .place_tiles(lm$tiles, l$m, next_index)
+            lm$tiles <- .place_tiles(lm$tiles, l$m, next_index, sample = i - 1L)
+            ranges[[i]] <- list(offset = offset, n = nrow(tb),
+                extent = .placed_extent(lm$extent, l$m))
             next_index <- next_index + length(lm$tiles)
             tiles <- c(tiles, lm$tiles)
             tables[[i]] <- tb
@@ -168,12 +175,30 @@
         }))
         grids <- lapply(samples, function(l) l$locations$grid)
         grid <- if (all(!vapply(grids, is.null, NA))) do.call(rbind, grids)
-        cells <- .build_cells_xy(xy)
+        # Grid chunks per sample, so each sample stays one range of the table
+        parts <- split(xy, factor(sub("::.*$", "", xy$cell_ID), levels = nm))
+        built <- lapply(parts, .build_cells_xy)
+        off <- 0L
+        for (i in seq_along(built)) {
+            t <- built[[i]]$tiles
+            t$offset <- t$offset + off
+            t$index <- t$index + (if (i > 1L) sum(vapply(built[seq_len(i - 1L)],
+                function(b) nrow(b$tiles), 0L)) else 0L)
+            t$sample <- i - 1L
+            built[[i]]$tiles <- t
+            tb <- built[[i]]$table
+            ranges[[i]] <- list(offset = off, n = nrow(tb), extent = .xy_extent(tb))
+            off <- off + nrow(tb)
+        }
+        cells <- list(table = do.call(rbind, lapply(built, `[[`, "table")),
+            tiles = do.call(rbind, lapply(built, `[[`, "tiles")))
+        rownames(cells$table) <- NULL
         if (!is.null(grid)) grid <- grid[match(cells$table$cell_ID, xy$cell_ID), , drop = FALSE]
         m <- .cell_mark(cells$table$x, cells$table$y, grid, mark)
+        chunks <- .chunk_manifest(cells$tiles)
+        for (k in seq_along(chunks)) chunks[[k]]$sample <- cells$tiles$sample[[k]]
         layers$cells <- list(type = "cells", geometry = FALSE, mark = m,
-            extent = .xy_extent(cells$table, m$size / 2),
-            tiles = .chunk_manifest(cells$tiles))
+            extent = .xy_extent(cells$table, m$size / 2), tiles = chunks)
         table <- cells$table
         extent <- layers$cells$extent
     }
@@ -188,7 +213,7 @@
             store <- l$gpoints@spatVector
             lm <- .layer_manifest(store, "transcripts",
                 mount = paste0("transcripts-", match(s, nm)))
-            lm$tiles <- .place_tiles(lm$tiles, l$m, next_index)
+            lm$tiles <- .place_tiles(lm$tiles, l$m, next_index, sample = match(s, nm) - 1L)
             next_index <- next_index + length(lm$tiles)
             tiles <- c(tiles, lm$tiles)
             tx_extent <- .merge_extent(tx_extent, .placed_extent(lm$extent, l$m))
@@ -198,17 +223,19 @@
             genes = as.list(genes))
         extent <- .merge_extent(extent, tx_extent)
     }
-    layers$cells$samples <- lapply(nm, function(s) list(name = s,
-        m = .affine_vector(samples[[s]]$m)))
+    layers$cells$samples <- lapply(seq_along(nm), function(i) c(list(name = nm[[i]],
+        m = .affine_vector(samples[[i]]$m)), ranges[[i]]))
     list(layers = layers, extent = extent, table = table)
 }
 
 # Tiles renumbered from `first` and placed by `m`: bounds (and cell bounds)
-# through it, and `m` itself when it moves anything
-.place_tiles <- function(tiles, m, first) {
+# through it, and `m` itself when it moves anything. `sample`: the 0-based
+# index of the sample they belong to
+.place_tiles <- function(tiles, m, first, sample = NULL) {
     lapply(seq_along(tiles), function(k) {
         t <- tiles[[k]]
         t$index <- first + k - 1L
+        t$sample <- sample
         if (.is_identity(m)) return(t)
         b <- .affine_box(m, t$xmin, t$xmax, t$ymin, t$ymax)
         t$xmin <- b[[1L]]; t$xmax <- b[[2L]]; t$ymin <- b[[3L]]; t$ymax <- b[[4L]]
@@ -236,15 +263,20 @@
 # ── Images ───────────────────────────────────────────────────────────────────
 
 # Each sample's images, named `sample::image`, with the placement of their
-# sample as attribute `place` (image name -> 3 x 3 affine)
+# sample as attribute `place` (image name -> 3 x 3 affine) and its 0-based
+# index as attribute `sample` (image name -> index)
 .pick_multi_images <- function(x, images, samples) {
     out <- list()
     place <- list()
+    which <- list()
     for (s in names(samples)) {
         imgs <- x[[s]]@images
         names(imgs) <- paste0(s, "::", names(imgs))
         out <- c(out, imgs)
-        for (n in names(imgs)) place[[n]] <- samples[[s]]$m
+        for (n in names(imgs)) {
+            place[[n]] <- samples[[s]]$m
+            which[[n]] <- match(s, names(samples)) - 1L
+        }
     }
     if (!is.null(images)) {
         if (isFALSE(images)) return(list())
@@ -256,6 +288,7 @@
         out <- out[images]
     }
     attr(out, "place") <- place[names(out)]
+    attr(out, "sample") <- which[names(out)]
     out
 }
 

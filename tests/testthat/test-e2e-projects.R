@@ -18,7 +18,7 @@ test_that("set_object() reloads the page onto another object and back, each from
     v$show_genes(c("Actb", "Cd3e"))
     v$set_view(x = 20, y = -30, zoom = 3)
     saved <- function() if (!is.null(priv$config_json)) jsonlite::fromJSON(priv$config_json)$state
-    expect_true(pump_until(function() identical(saved()$view$zoom, 3L) || identical(saved()$view$zoom, 3)))
+    expect_true(pump_until(function() identical(as.numeric(saved()$views$spatial$zoom), 3)))
     expect_identical(sort(saved()$genes), c("Actb", "Cd3e"))
 
     v$set_object(bx$g, spat_unit = "bin", feat_type = NULL)
@@ -35,7 +35,7 @@ test_that("set_object() reloads the page onto another object and back, each from
     # A reload of the same object keeps its camera (the config R holds)
     expect_true(pump_until(function() v$connected()))
     v$set_view(x = 20, y = -30, zoom = 3)
-    expect_true(pump_until(function() identical(as.numeric(saved()$view$zoom), 3)))
+    expect_true(pump_until(function() identical(as.numeric(saved()$views$spatial$zoom), 3)))
     br$session$Page$reload()
     expect_true(browser_wait(br, "window.__giottolens?.spatial?.viewState?.zoom === 3"))
     vs <- br$js("window.__giottolens.spatial.viewState.target")

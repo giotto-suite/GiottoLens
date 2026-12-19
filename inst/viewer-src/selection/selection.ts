@@ -129,9 +129,11 @@ export function strokeRule(prev: Rule | undefined, part: Rule, op: StrokeOp, sou
 // Subtracted strokes are negated parts of an intersection
 const asPart = (part: Rule, op: StrokeOp): Rule => op === 'subtract' ? { ...part, negate: !part.negate } : part;
 
-export function lassoSpatial(ring: Ring, op: StrokeOp = 'replace'): void {
-  const part: Rule = { source: 'spatial', kind: 'polygon', space: 'spatial', params: { rings: [ring] } };
-  actions.setRule('spatial', strokeRule(store.getState().rules.spatial, asPart(part, op), op, 'spatial'));
+// `source`: the spatial view's ('spatial', or 'spatial:<id>' for another
+// view, adr/0046); a stroke replaces or adds to that view's rule only
+export function lassoSpatial(ring: Ring, op: StrokeOp = 'replace', source = 'spatial'): void {
+  const part: Rule = { source, kind: 'polygon', space: 'spatial', params: { rings: [ring] } };
+  actions.setRule(source, strokeRule(store.getState().rules[source], asPart(part, op), op, source));
 }
 
 export function lassoScatter(ring: Ring, x: string, y: string, op: StrokeOp = 'replace', source = 'scatter'): void {
@@ -142,10 +144,12 @@ export function lassoScatter(ring: Ring, x: string, y: string, op: StrokeOp = 'r
 // Brush: the stroke's mask is built incrementally while dragging and handed
 // to the rule cache, so moves cost only the cells near the new segment (and,
 // when subtracting, one pass to invert it).
-let _brush: { mask: Uint8Array; path: Pt[]; radius: number; base: Rule | undefined; op: StrokeOp } | null = null;
-export function brushStart(p: Pt, radius: number, op: StrokeOp = 'replace'): void {
+let _brush: { mask: Uint8Array; path: Pt[]; radius: number; base: Rule | undefined; op: StrokeOp;
+  source: string } | null = null;
+export function brushStart(p: Pt, radius: number, op: StrokeOp = 'replace', source = 'spatial'): void {
   if (!state.cells) return;
-  _brush = { mask: new Uint8Array(state.cells.n), path: [p], radius, base: store.getState().rules.spatial, op };
+  _brush = { mask: new Uint8Array(state.cells.n), path: [p], radius, base: store.getState().rules[source], op,
+    source };
   markSegment(_brush.mask, state.cells, p, p, radius);
   commitBrush();
 }
@@ -164,8 +168,8 @@ export function brushEnd(): void {
 }
 function commitBrush(): void {
   if (!_brush) return;
-  const { mask, op } = _brush;
-  const stroke = asPart({ source: 'spatial', kind: 'stroke', space: 'spatial',
+  const { mask, op, source } = _brush;
+  const stroke = asPart({ source, kind: 'stroke', space: 'spatial',
     params: { path: _brush.path.slice(), radius: _brush.radius } }, op);
   if (op === 'subtract') {
     const inv = new Uint8Array(mask.length);
@@ -174,7 +178,7 @@ function commitBrush(): void {
   } else {
     primeMask(stroke, mask);
   }
-  actions.setRule('spatial', strokeRule(_brush.base, stroke, op, 'spatial'));
+  actions.setRule(source, strokeRule(_brush.base, stroke, op, source));
 }
 
 export function invertSelection(): void {

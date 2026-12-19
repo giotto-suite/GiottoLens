@@ -1,6 +1,8 @@
-// Builds the spatial view's deck.gl layers from the store and runtime state.
-// Called once per frame at most, through render/schedule.js, for the open
-// view (spatial/current.ts).
+// Builds a spatial view's deck.gl layers from the store and runtime state.
+// Called once per frame at most, through render/schedule.js, for each open
+// view (spatial/current.ts). A view showing one sample draws its cells,
+// tiles, transcripts and images only; a stroke or measurement in progress is
+// drawn in the view it is made in (adr/0046).
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import { TRANSCRIPT_ZOOM_THRESHOLD, POLYGON_ZOOM_THRESHOLD } from '../core/constants.js';
@@ -27,15 +29,22 @@ import { editedAnnotation, editedRing, handles, closeRing, annotHandleHover,
 import { landmarkHover, renderRegPane, registering } from '../ui/registration.ts';
 import { DataFilterExtension } from '@deck.gl/extensions';
 import { canvasColor } from '../ui/theme.ts';
+import { mainView, viewTiles } from '../spatial/current.ts';
+import { viewCellRange, viewCellCount, viewExtent, imageInView, txTileSample } from './samples.ts';
 
 // deck.gl compares `data` by reference: a new object each render means
 // re-triangulating every polygon and re-uploading every buffer. Build each
 // binary data object once per underlying array.
 const _memo = new WeakMap();
-// The outline level drawn last (data/simplify.ts lodLevel())
-let _lodTol = null;
-// The level each polygon tile shows: { tol, level } (render/poly-swap.ts)
-const _shown = new WeakMap();
+// Per view: the outline level drawn last (data/simplify.ts lodLevel()), the
+// level each polygon tile shows ({ tol, level }, render/poly-swap.ts) and the
+// zoom of its last frame, for its zoom speed
+const _perView = new WeakMap();
+const viewMemo = view => {
+  let m = _perView.get(view);
+  if (!m) _perView.set(view, m = { lodTol: null, shown: new WeakMap(), lastZoom: null, lastT: 0 });
+  return m;
+};
 // Polygon tiles that change level in one frame
 const SWAPS_PER_FRAME = 1;
 // Above this zoom speed (levels a second) tiles keep the level they show,
@@ -44,15 +53,14 @@ const HOLD_ZOOM_SPEED = 2;
 const HOLD_MAX_PX = 2;
 // Outlines narrower than this (pixels) are not drawn, except with cells selected
 const MIN_OUTLINE_PX = 0.1;
-let _lastZoom = null, _lastT = 0;
 // Per-tile dot data of the cells whose outlines are not drawn yet, by tile
 // index, kept per colour array. Not in _memo: `colors` is also the key of the
 // whole-table dot data there.
 const _tileDots = new WeakMap();
-// The whole cell table as runs for ui/cell-hover.ts: its tiles, each with its
-// box, where they cover every cell; else one run
-function allCellRuns(tiles, n) {
-  if (!tiles?.length) return [{ offset: 0, n }];
+// The cells a view draws as runs for ui/cell-hover.ts: its tiles, each with
+// its box, where they cover every cell; else one run
+function allCellRuns(tiles, n, from = 0) {
+  if (!tiles?.length || from) return [{ offset: from, n }];
   return once(tiles, () => {
     let sum = 0;
     for (const t of tiles) sum += t.n ?? 0;
@@ -96,9 +104,26 @@ function liveLayerProps(values, dims, gate) {
   return { data: _live.data, extensions: _live.extensions };
 }
 
+// A range of the whole cell table as mark data: built once per colour array
+// and range
+const _rangeData = new WeakMap();
+function cellRangeData(colors, ranks, from, to) {
+  let m = _rangeData.get(colors);
+  if (!m) _rangeData.set(colors, m = new Map());
+  const key = `${from}:${to}`;
+  let d = m.get(key);
+  if (!d) m.set(key, d = { length: to - from, attributes: {
+    getPosition:    { value: state.cellPositions.subarray(from * 2, to * 2), size: 2 },
+    getFillColor:   { value: colors.subarray(from * 4, to * 4), size: 4, normalized: true },
+    getFilterValue: { value: ranks.subarray(from, to), size: 1 },
+  } });
+  return d;
+}
+
 export function renderLayers(view) {
   const viewState = view?.viewState;
   if (!viewState) return;
+  const memo = viewMemo(view);
   const s = store.getState();
   const layers = [];
   const inOverview = viewState.zoom < TRANSCRIPT_ZOOM_THRESHOLD;
@@ -111,9 +136,10 @@ export function renderLayers(view) {
   // registered it has its own pane, and shows here only as a preview
   const reg = s.registration;
   const regOn = registering();
+  const regView = view === mainView();   // an image is registered in the main view
   if (s.layers.img.show && s.layers.img.alpha > 0 && state.images) {
-    const shown = [...state.images].filter(([name]) => s.images[name]?.show &&
-      !(regOn && name === reg.image && !reg.preview));
+    const shown = [...state.images].filter(([name, img]) => s.images[name]?.show &&
+      imageInView(view, img.entry) && !(regOn && regView && name === reg.image && !reg.preview));
     for (const [name, img] of [...shown.filter(([, i]) => i.rgb), ...shown.filter(([, i]) => !i.rgb)])
       layers.push(imageLayer('img-' + img.entry.url, img, s.images[name],
         modelMatrixOf(name, img, reg), s.layers.img.alpha));
@@ -121,11 +147,11 @@ export function renderLayers(view) {
 
   const onHoverCell = idxOf => info => {
     if (!info.picked || info.index < 0) { hideCellTooltip(); return; }
-    showCellTooltip(idxOf(info.index), info.x, info.y);
+    showCellTooltip(idxOf(info.index), info.x, info.y, view);
   };
 
   // The cells drawn as marks, for their tooltip (ui/cell-hover.ts)
-  setHoverTargets(null);
+  setHoverTargets(view, null);
   if (s.layers.poly.show && s.layers.poly.alpha > 0 && state.cells) {
     const cellLayer = state.manifest.layers.cells;
     const geometry  = !!cellLayer.geometry;
@@ -133,8 +159,9 @@ export function renderLayers(view) {
     // their mark where they do not
     const mark      = drawnMark(cellLayer, s.cellMark);
     const mode      = drawMode();
-    const inView    = geometry ? visibleTiles(viewState, cellLayer.tiles, viewportSize(view)) : [];
-    const polygons  = geometry && drawsPolygons(viewState.zoom, state.cells.n,
+    const [from, to] = viewCellRange(view);
+    const inView    = geometry ? visibleTiles(viewState, viewTiles(view, cellLayer.tiles), viewportSize(view)) : [];
+    const polygons  = geometry && drawsPolygons(viewState.zoom, viewCellCount(view),
       polygonsOn(s.cellMark), cellsInView(inView));
     const tiles     = polygons ? inView : [];
     const loaded    = tiles.map(t => [t, state.cache.get(`polygons:${t.index}`)]).filter(([, d]) => d);
@@ -149,7 +176,7 @@ export function renderLayers(view) {
     const selColor  = [...s.selectionColor, 255];
     const lineKey   = lineColor.join(',') + ';' + selColor.join(',');
     // outlines simplified by zoom (data/simplify.ts)
-    const tol       = _lodTol = mode === 'simplified' ? lodLevel(viewState.zoom, _lodTol) : 0;
+    const tol       = memo.lodTol = mode === 'simplified' ? lodLevel(viewState.zoom, memo.lodTol) : 0;
     noteLod(loaded.length ? tol : 0);
 
     // Levels are built in workers (data/poly-levels.ts); a tile keeps the level
@@ -160,12 +187,12 @@ export function renderLayers(view) {
     loaded.sort(([a], [b]) => dist(a) - dist(b));
     // during a fast zoom, tiles that show a level keep it
     const now = performance.now();
-    const speed = _lastZoom == null || now <= _lastT ? 0
-      : Math.abs(viewState.zoom - _lastZoom) / ((now - _lastT) / 1000);
-    _lastZoom = viewState.zoom;
-    _lastT = now;
+    const speed = memo.lastZoom == null || now <= memo.lastT ? 0
+      : Math.abs(viewState.zoom - memo.lastZoom) / ((now - memo.lastT) / 1000);
+    memo.lastZoom = viewState.zoom;
+    memo.lastT = now;
     const picked = pickLevels(loaded.map(([, d]) => {
-      const sh = _shown.get(d);
+      const sh = memo.shown.get(d);
       return { shown: sh?.level ?? null, shownTol: sh?.tol ?? null, want: tol, ready: levelOf(d, tol) };
     }), SWAPS_PER_FRAME, speed > HOLD_ZOOM_SPEED, Math.pow(2, viewState.zoom), HOLD_MAX_PX);
     noteSwaps(picked.swaps);
@@ -180,7 +207,7 @@ export function renderLayers(view) {
     loaded.forEach(([t, d], i) => {
       const p = picked.use[i];
       if (!p) return;
-      _shown.set(d, { tol: picked.tols[i], level: p });
+      memo.shown.set(d, { tol: picked.tols[i], level: p });
       drawn.add(t.index);
       const off = d.offset;
       const fillData = once(p, () => ({ length: p.length, startIndices: p.startIndices,
@@ -213,8 +240,8 @@ export function renderLayers(view) {
     // Cells of the tiles in view whose outlines are not drawn yet, as a dot or their mark
     const hoverRuns = [];
     // Cells as marks thinned to `dot_density` (render/marks.ts dotShare())
-    const ext   = state.manifest.extent;
-    const share = dotShare(state.cells.n, (ext.xmax - ext.xmin) * (ext.ymax - ext.ymin), viewState.zoom,
+    const ext   = viewExtent(view);
+    const share = dotShare(to - from, (ext.xmax - ext.xmin) * (ext.ymax - ext.ymin), viewState.zoom,
       prefs().dot_density);
     const ranks = cellRanks(state.cells.n);
     let tileDots = colors ? _tileDots.get(colors) : null;
@@ -241,18 +268,20 @@ export function renderLayers(view) {
     if (!polygons) {
       layers.push(cellMarkLayer({
         mark, zoom: viewState.zoom, trueSize: geometry, share,
-        data: once(colors, () => ({ length: state.cells.n, attributes: {
-          getPosition:    { value: state.cellPositions, size: 2 },
-          getFillColor:   { value: colors, size: 4, normalized: true },
-          getFilterValue: { value: ranks, size: 1 },
-        } })),
+        data: from === 0 && to === state.cells.n
+          ? once(colors, () => ({ length: state.cells.n, attributes: {
+            getPosition:    { value: state.cellPositions, size: 2 },
+            getFillColor:   { value: colors, size: 4, normalized: true },
+            getFilterValue: { value: ranks, size: 1 },
+          } }))
+          : cellRangeData(colors, ranks, from, to),
         opacity: s.layers.poly.alpha,
-        onHover: onHoverCell(i => i),
+        onHover: onHoverCell(i => from + i),
       }));
-      hoverRuns.push(...allCellRuns(cellLayer.tiles, state.cells.n));
+      hoverRuns.push(...allCellRuns(cellLayer.tiles, to - from, from));
     }
     if (hoverRuns.length)
-      setHoverTargets({ runs: hoverRuns, radius: markRadius(mark, viewState.zoom, geometry),
+      setHoverTargets(view, { runs: hoverRuns, radius: markRadius(mark, viewState.zoom, geometry),
         ranks: share < 1 ? ranks : null, share });
 
     const selStyle = {
@@ -292,6 +321,7 @@ export function renderLayers(view) {
     if (txSampleEl) txSampleEl.textContent = label ? `tx ${label}` : '';
     const radius = Math.max(0.5, Math.min(1.5, viewState.zoom - TRANSCRIPT_ZOOM_THRESHOLD + 0.5));
     for (const tx of txDrawTiles()) {
+      if (view.sample != null && txTileSample(Number(tx.key.slice(12))) !== view.sample) continue;
       layers.push(new ScatterplotLayer({
         id: `tx-${tx.key}`,
         data: once(tx.pos, () => ({ length: tx.length, attributes: {
@@ -356,19 +386,22 @@ export function renderLayers(view) {
     }
   }
 
-  // Landmarks of the image being registered, on the reference
-  if (regOn) layers.push(...landmarkLayers(reg, 'fixed', state.landmarkDrag, landmarkHover('fixed')));
+  // Landmarks of the image being registered, on the reference, in the view
+  // it is registered in
+  if (regOn && regView) layers.push(...landmarkLayers(reg, 'fixed', state.landmarkDrag, landmarkHover('fixed')));
 
-  // In-progress drawing
+  // In-progress drawing, in the view drawn in; measurements in the one
+  // measured in
   const path = (id, d, color, width = 2) => new PathLayer({
     id, data: [d], getPath: p => p, getColor: color, getWidth: width,
     widthUnits: 'pixels', widthMinPixels: 1,
   });
-  if (state.rectStart && state.rectPreview) {
+  const drawing = state.drawView === view.id, measuring = state.measureView === view.id;
+  if (drawing && state.rectStart && state.rectPreview) {
     const [x0, y0] = state.rectStart, [x1, y1] = state.rectPreview;
     layers.push(path('rect-preview', [[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]], canvasColor('pick')));
   }
-  if (state.drawRing.length >= 1) {
+  if (drawing && state.drawRing.length >= 1) {
     const preview = state.drawRing.length >= 2 ? [...state.drawRing, state.drawRing[0]] : state.drawRing;
     layers.push(path('draw-ring', preview, canvasColor('pick')));
     layers.push(new ScatterplotLayer({
@@ -376,13 +409,13 @@ export function renderLayers(view) {
       getFillColor: canvasColor('pick'), getRadius: 4, radiusUnits: 'pixels',
     }));
   }
-  if (state.txLassoRing?.length >= 2)
+  if (measuring && state.txLassoRing?.length >= 2)
     layers.push(path('tx-lasso-completed', [...state.txLassoRing, state.txLassoRing[0]], canvasColor('guide'), 1.5));
-  if (state.lassoRing.length >= 2)
+  if (drawing && state.lassoRing.length >= 2)
     layers.push(path('lasso-ring', [...state.lassoRing, state.lassoRing[0]],
       canvasColor(s.mode === 'txlasso' ? 'guide' : 'lasso'), 1.5));
 
-  if (s.mode === 'brush' && state.brushPos) {
+  if (drawing && s.mode === 'brush' && state.brushPos) {
     layers.push(new ScatterplotLayer({
       id: 'brush-cursor',
       data: [state.brushPos], getPosition: d => d,
@@ -395,7 +428,7 @@ export function renderLayers(view) {
     }));
   }
 
-  if (state.rulerStart && state.rulerEnd) {
+  if (measuring && state.rulerStart && state.rulerEnd) {
     layers.push(path('ruler-line', [state.rulerStart, state.rulerEnd], canvasColor('guide'), 1.5));
     layers.push(new ScatterplotLayer({
       id: 'ruler-points', data: [state.rulerStart, state.rulerEnd], getPosition: d => d,
@@ -404,5 +437,5 @@ export function renderLayers(view) {
   }
 
   view.deck.setProps({ layers });
-  renderRegPane();
+  if (regView) renderRegPane();
 }

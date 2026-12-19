@@ -11,7 +11,7 @@ import { setMetaInfo, prefetchColumns, pinColumns } from './data/meta.ts';
 import { fieldColumn, fieldExists, needFields, isItemKey, scaleKey, setItemPins } from './data/items.ts';
 import { openImage } from './data/images.ts';
 import { ImagePool } from './data/img-pool.ts';
-import { updateTiles, setViewState, onSetView } from './data/schedule.js';
+import { updateTiles, onSetView } from './data/schedule.js';
 import { initSelection, recompute } from './selection/selection.ts';
 import { onLive } from './selection/live.ts';
 import { cellColorBuffer, columnScale } from './render/colors.ts';
@@ -33,8 +33,9 @@ import { initModules, applyModule } from './panels/modules.ts';
 import { initSaved, savedList } from './panels/saved.ts';
 import { initAnalysis, analysisModel } from './panels/analysis.js';
 import { workflowModel } from './panels/workflow.ts';
-import { spatialView } from './spatial/current.ts';
-import { saveView } from './spatial/view.ts';
+import { spatialView, spatialViews } from './spatial/current.ts';
+import { initInput } from './ui/input.js';
+import { saveView, restoreViews } from './spatial/view.ts';
 import { applyTheme } from './ui/theme.ts';
 import './ui/modal.ts';   // a dialog up makes the page behind it inert
 import { initPersist, restoredConfig } from './core/persist.ts';
@@ -164,6 +165,7 @@ async function main() {
 
   // ── Store subscriptions ───────────────────────────────────────────────────
   initRenderScheduler();
+  initInput();   // the keyboard and the button's release, once for every view
   onLive(requestRender);
   initSelection();
   store.subscribe(s => s.colorBy, recolorCells);
@@ -174,12 +176,12 @@ async function main() {
   store.subscribe(s => s.colorBy, c => { if (isItemKey(c)) actions.noteItem(c); });
   store.subscribe(s => s.categoryStyles, recolorCells);
   store.subscribe(s => s.colorScales, recolorCells);
-  store.subscribe(s => s.layers, () => { invalidateTx(); updateTiles(spatialView()?.viewState); });
-  store.subscribe(s => s.cellMark, () => updateTiles(spatialView()?.viewState));
+  store.subscribe(s => s.layers, () => { invalidateTx(); updateTiles(); });
+  store.subscribe(s => s.cellMark, () => updateTiles());
   onPrefs((next, prev) => {
     if (['polygons_max_cells', 'polygon_render_distance', 'draw_polygons']
         .some(k => next[k] !== prev[k]))
-      updateTiles(spatialView()?.viewState);
+      updateTiles();
     if (next.dot_density !== prev.dot_density || next.overview !== prev.overview
         || next.theme !== prev.theme) requestRender();
   });
@@ -265,13 +267,9 @@ async function main() {
   // The saved config comes from R on connect ('restore'), over the defaults
   // set above, images included
   initPersist();
-  // A saved camera replaces the fitted one (a view not laid out yet starts
-  // from it itself)
-  store.persist.onFinishHydration(s => {
-    const view = spatialView();
-    if (s.view && view?.initialViewState) setViewState({ ...view.initialViewState,
-      target: [s.view.target[0], s.view.target[1], 0], zoom: s.view.zoom });
-  });
+  // Saved cameras and samples replace the fitted ones (a view not laid out
+  // yet starts from its own itself)
+  store.persist.onFinishHydration(s => restoreViews(s.views));
   onSetView(saveView);
   store.persist.rehydrate();
   initComms();   // after every handler is registered
@@ -315,7 +313,7 @@ function showEmpty(project) {
 
 // Handles for tests and debugging from the browser console
 window.__giottolens = { state, store, actions, dataUrl, panel: panelHandle, saved: savedList,
-  analysis: analysisModel, workflow: workflowModel, get spatial() { return spatialView(); },
+  analysis: analysisModel, workflow: workflowModel, get spatial() { return spatialView(); }, get views() { return spatialViews(); },
   get log() { return logEntries(); } };
 
 main().catch(err => {

@@ -35,6 +35,8 @@ R/
   protocol.R   message types, parsing, selection bitmasks
   rules.R      selection rules: validation, evaluation in R, summaries/code, lens_*() builders
   export.R     export_manifest(): manifest.json + cells.parquet from tile stores or spatial locations
+  multi.R      a giottoMulti shown as one object (adr/0045): each sample's layers from its child,
+               placed by a combinedSpace or a row layout; cells `sample::id`; tiles carry `m`
   marks.R      cell marks for cells without polygons: user mark, bin grid fit, neighbour spacing
   projects.R   opening projects: path check, snapshot list, default keys, recent projects,
                folder and file dialogs: RStudio's, else the OS's (.browse(); option
@@ -270,7 +272,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Manifest `layers.cells`: `cells` (the table), `tiles`, `geometry` (whether tiles hold
   polygons; outlines are fetched only then), `mark` (`shape`, `size` in data units, `angle`
   in degrees: the launch mark, inferred or from `launch_lens(mark =)`). The polygon store
-  stays mounted as `data/polygons/`.
+  stays mounted as `data/polygons/` (a giottoMulti's, one per sample, as `polygons-<i>`;
+  their tiles carry the placing affine `m`, applied after decoding by `data/place.ts`).
 - The drawn mark is the launch mark with the config's `cellMark` shape, size and angle on
   top (`drawnMark()` in `render/marks.ts`, `.drawn_mark()` in R; keep them the same); shape
   `dot` draws dots. `cellMark` is set by `set_mark()` (R only: there is no browser control)
@@ -345,17 +348,34 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Config and selection live in the zustand store and change only through `actions`. Renders
   follow store subscriptions through `requestRender()` (one per frame). `core/state.js` holds
   runtime data only (manifest, caches, loaded tables, in-progress drawing).
-- The spatial view is a panel that can be closed (adr/0023): its Deck, camera, canvas and
-  overlays are on the view `spatialView()` returns (`spatial/current.ts`), never on `state`
-  and never found by id. Code that draws, moves the camera or reads the view does nothing
-  without one; R commands that need one call `needView()`, which throws.
+- Spatial views are panels that can be closed and repeat (`spatial`, `spatial-2`, ...;
+  adr/0023, adr/0046): each one's Deck, camera, canvas and overlays are on its view
+  (`spatial/current.ts`), never on `state` and never found by id. `spatialView()` is the view
+  last pressed in (the keyboard, zoom to an annotation, a new view's camera), `mainView()`
+  `spatial` or else the first opened (R's commands without `view =`, registration);
+  `spatialViews()` all of them. Code that draws, moves a camera or reads a view does nothing
+  without one; R commands that need one call `needView(id)`, which throws.
+- Every view shows the same cells, rules and colouring. Each has its own camera (store
+  `views[id]`), selection source (`spatial` or `spatial:<id>`, `viewSource()`) and, with a
+  giottoMulti, sample (`view.sample`, an index into manifest `layers.cells.samples`; null:
+  all). A sample is a contiguous range of the cell table and its tiles and images carry its
+  index: a view showing one draws that range and plans those tiles only
+  (`render/samples.ts`, `viewTiles()`). Tiles are planned over every view's viewport from one
+  cache, at the finest transcript tier any view needs (`updateTiles()`).
+- Per-view state in a module is keyed by view (`render/render.js` `viewMemo()`, hover
+  targets in `ui/cell-hover.ts`). A stroke in progress belongs to the view it is drawn in
+  (`state.drawView`), the ruler and transcript lasso to the one measured in
+  (`state.measureView`), and each is drawn only there. The keyboard, the button's release and
+  the mode are the page's (`initInput()`, once); a view's toolbar and canvas are its own
+  (`attachInput(view)`).
 - Camera moves go through `setViewState()` so tiles load. Viewport size comes from the view's
   pane (`viewportSize(view)`, 0 x 0 until it is laid out), never `window` or the canvas before
   deck sizes it. A view starts (fits or takes the saved camera) at its first size.
 - deck.gl compares `data` by reference: build binary data objects once per array (`once()` in
   `render.js`). A new object per render re-triangulates polygons and re-uploads buffers.
-- Selected genes are saved by name and the camera (`view`) in data coordinates; a saved view
-  replaces the fitted one when the config is restored (a reload of the same object).
+- Selected genes are saved by name and each view's camera (`views[id]`, with its sample by
+  name) in data coordinates; a saved camera replaces the fitted one when the config is
+  restored (a reload of the same object).
 - The config except rules and combine mode is saved through R (`core/persist.ts`, adr/0009):
   sent on change as JSON text, kept verbatim in `private$config_json`, returned in `restore`.
   Nothing is sent before the restore, so defaults never overwrite it. Bump `CONFIG_VERSION`
@@ -490,7 +510,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 17)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 18)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -711,7 +731,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 ### R API (the agent API)
 
 `LensViewer` public methods: `select()`, `set_selection()`, `rules()`, `state()`, `describe()`,
-`wait_for_selection()`, `subset()`, `view_bounds()`, `set_view()`, `zoom_to()`, `color_by()`,
+`wait_for_selection()`, `subset()`, `view_bounds()`, `set_view()`, `add_view()`, `zoom_to()`, `color_by()`,
 `set_layer()`, `set_mark()`, `set_outline()`, `set_annotation_style()`, `set_selection_color()`, `set_theme()`, `set_module()`, `set_image()`, `add_image()`,
 `register_image()`, `clear_registration()`,
 `registered_image()`, `add_registered_image()`, `show_genes()`, `push_metadata()`, `catalog()`, `pull()`,

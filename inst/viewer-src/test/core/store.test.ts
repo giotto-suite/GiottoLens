@@ -75,15 +75,19 @@ describe('styles', () => {
 });
 
 describe('config', () => {
-  it('restores genes this object has, by name, and the camera', () => {
+  it('restores genes this object has, by name, and each view\'s camera', () => {
     state.geneIndex = new Map([['Actb', 0], ['Cd3e', 1]]);
-    const saved = { ...getConfig(), genes: ['Cd3e', 'Gone'], view: { target: [5, -5], zoom: 3 } };
+    const saved = { ...getConfig(), genes: ['Cd3e', 'Gone'], views: { spatial: { target: [5, -5], zoom: 3 } } };
     const s = mergeConfig(saved, store.getState());
     expect(s.genes).toEqual(['Cd3e']);
-    expect(s.view).toEqual({ target: [5, -5], zoom: 3 });
-    actions.setView({ target: [1, 2], zoom: 4 });
-    expect(getConfig().view).toEqual({ target: [1, 2], zoom: 4 });
-    actions.setView(null);
+    expect(s.views).toEqual({ spatial: { target: [5, -5], zoom: 3 } });
+    actions.setView('spatial', { target: [1, 2], zoom: 4 });
+    actions.setView('spatial-2', { target: [3, 4], zoom: 5, sample: 'b' });
+    expect(getConfig().views).toEqual({ spatial: { target: [1, 2], zoom: 4 },
+      'spatial-2': { target: [3, 4], zoom: 5, sample: 'b' } });
+    actions.setView('spatial-2', null);
+    expect(Object.keys(getConfig().views)).toEqual(['spatial']);
+    actions.setView('spatial', null);
   });
 
   it('getConfig returns only the savable part as JSON', () => {
@@ -109,6 +113,12 @@ describe('config', () => {
     it('drops controls closed in the dock, which left it for the tray', () => {
       expect(migrateConfig({ closedPanels: ['layers', 'spatial', 'cells'] }, 3).closedPanels).toEqual(['spatial']);
       expect(migrateConfig({ closedPanels: ['layers'] }, 4).closedPanels).toEqual(['layers']);
+    });
+
+    it('gives the one camera saved before several views to the first view', () => {
+      expect(migrateConfig({ view: { target: [1, 2], zoom: 3 } }, 7)).toEqual(
+        { views: { spatial: { target: [1, 2], zoom: 3 } } });
+      expect(migrateConfig({ view: null }, 7)).toEqual({ views: {} });
     });
   });
 });

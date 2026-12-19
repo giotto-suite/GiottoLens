@@ -1,5 +1,13 @@
 # GiottoLens (development version)
 
+* A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
+  one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
+  reductions to colour by and pull. Its cells are `sample::id`.
+* Spatial views can be opened more than once: a pane's `+` adds another beside it, and
+  `viewer$add_view()` does from R. Each view has its own camera and its own selection rule
+  (`spatial:<id>`); with a giottoMulti each can show one sample, picked at its top right or
+  with `viewer$set_view(sample =, view =)`. `screenshot()`, `view_bounds()` and `zoom_to()`
+  take `view =`, and `state()$views` lists them.
 * Opening an object whose transcript tiles are each written as several parquet files (Atera
   v1 from its zarr) no longer opens every file to count its rows: on a 60k-file store that
   was more than a minute of the open.
