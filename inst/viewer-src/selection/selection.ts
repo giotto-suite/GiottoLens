@@ -7,6 +7,7 @@ import { sendToR } from '../core/comms.js';
 import { combine, evaluate, primeMask, markSegment, encodeMask, resetMaskCache, ruleColumns, type Rule, type Ctx, type CompareOp } from './rules.ts';
 import { needColumns, pinColumns } from '../data/meta.ts';
 import type { Pt, Ring } from './geometry.ts';
+import { samples } from '../render/samples.ts';
 
 export function ctx(): Ctx | null {
   return state.cells ? { cells: state.cells, meta: state.meta } : null;
@@ -66,7 +67,29 @@ export function selectedPositions(mask: Uint8Array | null): Float32Array | null 
   for (let i = 0; i < n; i++) k += mask[i];
   const out = new Float32Array(k * 2);
   for (let i = 0, j = 0; i < n; i++) if (mask[i]) { out[j++] = x[i]; out[j++] = y[i]; }
+  splitBySample(out, mask);
   return out;
+}
+
+// Each sample's part of a positions array, for a view showing one sample
+// (adr/0046): cells keep the table's order and a sample is a contiguous range
+// of it, so its selected cells are a contiguous slice
+const _bySample = new WeakMap<Float32Array, Float32Array[]>();
+function splitBySample(out: Float32Array, mask: Uint8Array): void {
+  const ss = samples();
+  if (!ss.length) return;
+  let k = 0, prev = 0;
+  _bySample.set(out, ss.map(sm => {
+    for (let i = prev; i < sm.offset; i++) k += mask[i];
+    const from = k;
+    for (let i = sm.offset; i < sm.offset + sm.n; i++) k += mask[i];
+    prev = sm.offset + sm.n;
+    return out.subarray(from * 2, k * 2);
+  }));
+}
+export function samplePositions(positions: Float32Array | null, sample: number | null): Float32Array | null {
+  if (!positions || sample == null) return positions;
+  return _bySample.get(positions)?.[sample] ?? positions;
 }
 
 // ── Reporting to R ───────────────────────────────────────────────────────────

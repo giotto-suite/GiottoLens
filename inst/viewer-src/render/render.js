@@ -19,6 +19,7 @@ import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, cellsInView, outli
 import { prefs } from '../core/prefs.ts';
 import { setHoverTargets } from '../ui/cell-hover.ts';
 import { liveView } from '../selection/live.ts';
+import { samplePositions } from '../selection/selection.ts';
 import { SolidPolygonLayer, ScatterplotLayer, PathLayer, PolygonLayer, TextLayer } from 'deck.gl';
 import { imageLayer } from './image-layer.ts';
 import { Matrix4 } from '@math.gl/core';
@@ -89,19 +90,22 @@ function modelMatrixOf(name, img, reg) {
   return once(reg, () => new Matrix4(matrix4(currentTransform(reg))));
 }
 
-// The live brush layer's data and extension, kept for the drag
+// The live brush layer's data and extension, kept for the drag; its data per
+// cell range, one for each view's sample
 let _live = null;
-function liveLayerProps(values, dims, gate) {
+function liveLayerProps(values, dims, gate, from, to) {
   if (_live?.values !== values || _live.gate !== gate) _live = {
-    values, gate,
-    data: { length: state.cells.n, attributes: {
-      getPosition: { value: state.cellPositions, size: 2 },
-      getFilterValue: { value: values, size: dims },
-      ...(gate && { getFilterCategory: { value: gate, size: 1 } }),
-    } },
+    values, gate, data: new Map(),
     extensions: [new DataFilterExtension({ filterSize: dims, categorySize: gate ? 1 : 0 })],
   };
-  return { data: _live.data, extensions: _live.extensions };
+  const key = `${from}:${to}`;
+  let data = _live.data.get(key);
+  if (!data) _live.data.set(key, data = { length: to - from, attributes: {
+    getPosition: { value: state.cellPositions.subarray(from * 2, to * 2), size: 2 },
+    getFilterValue: { value: values.subarray(from * dims, to * dims), size: dims },
+    ...(gate && { getFilterCategory: { value: gate.subarray(from, to), size: 1 } }),
+  } });
+  return { data, extensions: _live.extensions };
 }
 
 // A range of the whole cell table as mark data: built once per colour array
@@ -289,7 +293,7 @@ export function renderLayers(view) {
       stroked: !(polygons || outlines), getLineWidth: 1, lineWidthUnits: 'pixels',
       getRadius: polygons || outlines ? 1.5 : 3, radiusUnits: 'pixels', radiusMinPixels: 1,
     };
-    const positions = live ? live.base : state.selPositions;
+    const positions = samplePositions(live ? live.base : state.selPositions, view.sample);
     if (positions?.length) {
       layers.push(new ScatterplotLayer({
         id: 'selected-cells',
@@ -305,7 +309,7 @@ export function renderLayers(view) {
       const { values, dims, gate, box } = live;
       layers.push(new ScatterplotLayer({
         id: `selected-live-${dims}-${gate ? 1 : 0}`,
-        ...liveLayerProps(values, dims, gate),
+        ...liveLayerProps(values, dims, gate, from, to),
         ...selStyle,
         filterRange: dims === 1 ? box[0] : box,
         ...(gate && { filterCategories: [1] }),
