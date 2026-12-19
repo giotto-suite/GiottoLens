@@ -1,5 +1,7 @@
 # GiottoLens (development version)
 
+* A giottoMulti opens with the first image of each sample shown, not only the first sample's,
+  and each sample's channels take the same colours in the same order.
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.
