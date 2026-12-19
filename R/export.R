@@ -111,6 +111,8 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
             # Lets the viewer skip a size probe before its Range reads
             bytes = file.size(file.path(store@path, file))
         )
+        # Not known for a file of a split tile (.store_tiles())
+        if (is.na(t$n)) t$n <- NULL
         if (!is.null(cell_tiles)) {
             ct <- cell_tiles[i, ]
             # Rows of this tile are cells offset .. offset + n - 1
@@ -138,8 +140,8 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
 # The tiles of a points or polygons store as the viewer reads them: index,
 # bounds, row count and parquet file (relative to the store directory). Plan
 # tiles without records have no file and are left out. A tile written as
-# several parquet files gives one row per file, with the tile's bounds and the
-# file's row count; its first file keeps the tile's index, the others take
+# several parquet files gives one row per file, with the tile's bounds and no
+# row count (NA); its first file keeps the tile's index, the others take
 # indices after the store's last tile. An untiled parquetGeomStore is one
 # tile: its one file, over its extent.
 .store_tiles <- function(store) {
@@ -156,10 +158,10 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
         index <- meta$tile[row]
         index[!first] <- max(c(store@tiles@metadata$tile, 0L)) + seq_len(sum(!first))
         file <- unlist(files, use.names = FALSE)
+        # A split tile's files are not opened for their counts: the page reads
+        # no point tile's `n`, and on a store of 60k files the opening was 75 s
         n <- meta$n_records[row]
-        split <- k[row] > 1L
-        n[split] <- vapply(file[split], function(f)
-            as.numeric(arrow::open_dataset(file.path(store@path, f))$num_rows), 0)
+        n[k[row] > 1L] <- NA_real_
         return(data.frame(index = as.integer(index), xmin = b[row, 1], xmax = b[row, 2],
             ymin = b[row, 3], ymax = b[row, 4], n = n, file = file, row.names = NULL))
     }

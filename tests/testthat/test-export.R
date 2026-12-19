@@ -84,7 +84,8 @@ test_that("a tile of several parquet files gives one row per file", {
         "source_id=u3/tile_index=002/part-00001-0.parquet",
         "source_id=u3/tile_index=002/part-00002-0.parquet"))
     expect_identical(out$index, c(1L, 2L, 3L))
-    expect_identical(out$n, c(3, 4, 6))
+    # A split tile's files are not opened for their counts
+    expect_identical(out$n, c(3, NA, NA))
     expect_identical(out$xmin, c(0, 10, 10))
 })
 
