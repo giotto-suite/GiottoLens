@@ -9,8 +9,9 @@
 .image_source <- function(img) img@file_path
 
 # Images to show: `images` is NULL (all of the object's), FALSE or an empty
-# vector (none), or image names.
-.pick_images <- function(x, images) {
+# vector (none), or image names. `samples`: a giottoMulti's (R/multi.R).
+.pick_images <- function(x, images, samples = NULL) {
+    if (.is_multi(x)) return(.pick_multi_images(x, images, samples))
     if (!inherits(x, "giotto") || isFALSE(images)) return(list())
     all <- x@images
     if (is.null(images)) return(all)
@@ -35,7 +36,7 @@
     entries <- list()
     files   <- list()
     sources <- character()
-    add <- function(nm, path, extent, affine = NULL, place = NULL) {
+    add <- function(nm, path, extent, affine = NULL, place = NULL, sample = NULL) {
         why <- if (!length(path) || is.na(path) || !nzchar(path)) "it has no file"
                else if (!file.exists(path)) paste0("'", path, "' does not exist")
                else if (!.is_tiff(path)) paste0("'", path, "' is not a TIFF file")
@@ -60,13 +61,22 @@
         )
         entry$affine <- affine
         entry$place  <- place
+        entry$sample <- sample
         entries[[length(entries) + 1L]] <<- entry
     }
+    # A giottoMulti's sample placement goes on top of an image's own affine
+    place <- attr(images, "place")
+    in_sample <- attr(images, "sample")
     for (nm in names(images)) {
         img <- images[[nm]]
+        aff <- .image_affine(img)
+        if (!.is_identity(place[[nm]])) {
+            own <- if (is.null(aff)) diag(3L) else rbind(matrix(aff, 2L, byrow = TRUE), c(0, 0, 1))
+            aff <- .affine_vector(place[[nm]] %*% own)
+        }
         add(nm, if (methods::.hasSlot(img, "file_path")) .image_source(img),
             as.vector(terra::ext(img@raster_object)),  # xmin, xmax, ymin, ymax
-            affine = .image_affine(img))
+            affine = aff, sample = in_sample[[nm]])
     }
     for (nm in names(image_files)) add(nm, image_files[[nm]], NULL, place = "fit")
     list(entries = entries, files = files, sources = sources)

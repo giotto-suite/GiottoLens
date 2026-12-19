@@ -9,7 +9,8 @@ vi.mock('../../core/comms.js', () => ({ sendToR: (type: string, data: any) => se
 
 const { state } = await import('../../core/state.js');
 const { recompute, sendSelection, noteRuleSeq, syncRuleSeq,
-  strokeOp, strokeRule, lassoSpatial, lassoScatter, brushStart, brushMove, brushEnd } = await import('../../selection/selection.ts');
+  strokeOp, strokeRule, lassoSpatial, lassoScatter, brushStart, brushMove, brushEnd,
+  selectedPositions, samplePositions } = await import('../../selection/selection.ts');
 const { store, actions } = await import('../../core/store.ts');
 const { evaluate, countMask } = await import('../../selection/rules.ts');
 
@@ -85,5 +86,20 @@ describe('stroke modifiers', () => {
     expect(r.kind).toBe('intersect');
     expect(n(r)).toBe(90);
     state.cells = null;
+  });
+});
+
+describe('a view showing one sample highlights its selected cells only', () => {
+  it('slices the selected positions by sample', () => {
+    const x = Float32Array.from([0, 1, 2, 3, 4, 5]);
+    state.cells = { n: 6, x, y: x, url: '', tiles: [] };
+    (state as any).manifest = { layers: { cells: { samples: [
+      { name: 'a', offset: 0, n: 2 }, { name: 'b', offset: 2, n: 4 }] } } };
+    const pos = selectedPositions(Uint8Array.from([1, 0, 0, 1, 1, 0]))!;
+    expect([...samplePositions(pos, null)!]).toEqual([0, 0, 3, 3, 4, 4]);
+    expect([...samplePositions(pos, 0)!]).toEqual([0, 0]);
+    expect([...samplePositions(pos, 1)!]).toEqual([3, 3, 4, 4]);
+    expect(samplePositions(pos, 1)).toBe(samplePositions(pos, 1));   // same data each frame
+    (state as any).manifest = null;
   });
 });

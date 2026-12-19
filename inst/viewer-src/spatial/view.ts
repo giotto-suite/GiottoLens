@@ -1,27 +1,31 @@
-// The spatial view as a dock panel (adr/0023): the deck.gl canvas, its tools,
+// A spatial view as a dock panel (adr/0023): the deck.gl canvas, its tools,
 // HUD, scalebar, overview and overlays, built here and kept by reference, so the panel
-// can move, close and open again. One Deck per view; closing the view
-// finalizes it and gives back its WebGL context, as the scatter panel does.
+// can move, close and open again. There can be several (adr/0046), each with
+// its own Deck, camera and selection source, and with a giottoMulti the
+// sample it shows; closing one finalizes its Deck and gives back its WebGL
+// context, as the scatter panel does.
 import { Deck, OrthographicView } from 'deck.gl';
 import { createIcons, icons } from 'lucide';
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 // @ts-ignore: plain JS module
-import { scheduleTiles, setViewState, abortAllTiles } from '../data/schedule.js';
+import { scheduleTiles, setViewState, abortAllTiles, updateTiles } from '../data/schedule.js';
 // @ts-ignore: plain JS module
 import { requestRender } from '../render/schedule.js';
 // @ts-ignore: plain JS module
 import { updateScalebar, fitZoom, dragPan, viewportSize } from '../ui/dom.js';
 // @ts-ignore: plain JS module
-import { attachInput, updateRulerLabel, updateTxConnector } from '../ui/input.js';
-// @ts-ignore: plain JS module
+import { attachInput, updateRulerLabel, updateTxConnector, forgetView } from '../ui/input.js';
 // @ts-ignore: plain JS module
 import { hideCellTooltip } from '../ui/tooltip.js';
 import { attachCellHover } from '../ui/cell-hover.ts';
 import { attachSlowNotice, noteMotion } from '../ui/slow-notice.ts';
 import { attachRegistration, onMainView } from '../ui/registration.ts';
 import { attachOverview } from '../ui/overview.ts';
-import { spatialView, setSpatialView, type SpatialView } from './current.ts';
+import { spatialView, spatialViews, mainView, addSpatialView, removeSpatialView, viewById,
+  viewSource, type SpatialView } from './current.ts';
+import { samples, sampleIndex, viewExtent } from '../render/samples.ts';
+import type { SavedView } from '../core/store.ts';
 import type { PanelCtx, PanelHandle } from '../panels/dock.ts';
 import { noteDeckMetrics } from '../perf/hooks.ts';
 import { zoomedBy } from './zoom.ts';
@@ -32,6 +36,7 @@ const TEMPLATE = `
   <div class="reg-pane-label reg-ref-label" data-el="regRefLabel"></div>
   <svg class="tx-connector"><line data-el="txLine" x1="0" y1="0" x2="0" y2="0" style="stroke: var(--canvas-guide)" stroke-width="1.5" display="none"/></svg>
   <div class="hud"><span class="hud-item" data-el="txSample"></span><span class="hud-item cursor-coords" data-el="coords"></span></div>
+  <select class="sample-pick" data-el="samplePick" title="the sample this view shows (viewer$set_view(sample =))" style="display:none"></select>
   <div class="toolbar">
     <button class="tool-btn active" data-mode="pan" title="pan (or, with any tool, hold Space or drag with the middle button)"><i data-lucide="hand"></i></button>
     <button class="tool-btn" data-el="fit" title="zoom to fit"><i data-lucide="maximize-2"></i></button>
@@ -76,26 +81,30 @@ const TEMPLATE = `
     <div class="tx-lasso-results" data-el="txResults"></div>
   </div>`;
 
-// The camera is saved with the config, a moment after it stops moving
-let viewTimer: ReturnType<typeof setTimeout> | undefined;
-export function saveView(viewState: any): void {
-  clearTimeout(viewTimer);
-  viewTimer = setTimeout(() => actions.setView({
+// Each view's camera and sample are saved with the config, a moment after it
+// stops moving
+const viewTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const sampleName = (view: SpatialView): string | null =>
+  view.sample == null ? null : samples()[view.sample]?.name ?? null;
+export function saveView(view: SpatialView, viewState: any): void {
+  clearTimeout(viewTimers.get(view.id));
+  viewTimers.set(view.id, setTimeout(() => actions.setView(view.id, {
     target: [viewState.target[0], viewState.target[1]], zoom: viewState.zoom,
-  }), 250);
+    ...(view.sample != null && { sample: sampleName(view) }),
+  }), 250));
 }
 
 // A camera move from deck.gl's controller or a drag pan
 function moveView(view: SpatialView, viewState: any): void {
-  saveView(viewState);
+  saveView(view, viewState);
   view.viewState = viewState;
   view.deck.setProps({ viewState });
   updateScalebar(view);
   updateRulerLabel();
   updateTxConnector();
-  onMainView(viewState);
+  if (view === mainView()) onMainView(viewState);
   requestRender();
-  scheduleTiles(viewState);
+  scheduleTiles();
   noteMotion();
 }
 
@@ -109,22 +118,23 @@ export function driveView(viewState: any): void {
 // the system asks for reduced motion. A step while one runs starts from the
 // step's end, so quick clicks add up.
 const ZOOM_MS = 180;
-let zoomAnim: { to: number; frame: number } | null = null;
+const zoomAnims = new Map<string, { to: number; frame: number }>();
 function zoomStep(view: SpatialView, steps: number): void {
   if (!view.viewState) return;
   const fromZoom = view.viewState.zoom;
+  const zoomAnim = zoomAnims.get(view.id) ?? null;
   if (zoomAnim) cancelAnimationFrame(zoomAnim.frame);
   // The limits are the fitted view's: after a wheel zoom deck.gl's controller
   // hands back a view state with maxZoomX/maxZoomY in place of maxZoom
   const lim = view.initialViewState ?? {};
   const to = zoomedBy({ zoom: zoomAnim?.to ?? fromZoom, minZoom: view.viewState.minZoom ?? lim.minZoom,
     maxZoom: view.viewState.maxZoom ?? lim.maxZoom }, steps).zoom;
-  if (to === fromZoom) { zoomAnim = null; return; }
+  if (to === fromZoom) { zoomAnims.delete(view.id); return; }
   // deck.gl draws at zoomX/zoomY when the view state has them, as the
   // controller's does after a wheel zoom or a drag: set all three
   const at = (zoom: number) => moveView(view, { ...view.viewState, zoom, zoomX: zoom, zoomY: zoom });
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    zoomAnim = null;
+    zoomAnims.delete(view.id);
     at(to);
     return;
   }
@@ -133,31 +143,72 @@ function zoomStep(view: SpatialView, steps: number): void {
     const t = Math.min(1, (now - t0) / ZOOM_MS);
     const ease = 1 - (1 - t) ** 3;
     at(fromZoom + (to - fromZoom) * ease);
-    if (t < 1 && zoomAnim) zoomAnim.frame = requestAnimationFrame(tick); else zoomAnim = null;
+    const a = zoomAnims.get(view.id);
+    if (t < 1 && a) a.frame = requestAnimationFrame(tick); else zoomAnims.delete(view.id);
   };
-  zoomAnim = { to, frame: requestAnimationFrame(tick) };
+  zoomAnims.set(view.id, { to, frame: requestAnimationFrame(tick) });
 }
 
-/** The view fitted to the manifest extent at the pane's size */
-export const fittedView = (): any => fitted();
+/** The view fitted to what it shows at the pane's size (the main view by default) */
+export const fittedView = (view: SpatialView | null = mainView()): any => fitted(view);
 
-// The view fitted to the manifest extent at the pane's size
-function fitted(): any {
-  const ext = state.manifest.extent;
-  const zoom = fitZoom(ext.xmax - ext.xmin, ext.ymax - ext.ymin) - 0.3;
+// The view fitted to what it shows (its sample, else everything) at the
+// pane's size
+function fitted(view: SpatialView | null): any {
+  const ext = viewExtent(view);
+  const zoom = fitZoom(ext.xmax - ext.xmin, ext.ymax - ext.ymin, viewportSize(view ?? undefined)) - 0.3;
   return { target: [(ext.xmin + ext.xmax) / 2, (ext.ymin + ext.ymax) / 2, 0],
     zoom, minZoom: zoom - 2, maxZoom: zoom + 12 };
 }
 
-// Once the pane has a size: the saved camera, else the fitted one
-function start(view: SpatialView): void {
-  view.initialViewState = fitted();
-  const saved = store.getState().view;
-  setViewState(saved ? { ...view.initialViewState, target: [saved.target[0], saved.target[1], 0], zoom: saved.zoom }
-    : view.initialViewState);
+// A saved camera over the view's fitted one
+const savedCamera = (view: SpatialView, saved: SavedView) =>
+  ({ ...view.initialViewState, target: [saved.target[0], saved.target[1], 0], zoom: saved.zoom });
+
+// Once the pane has a size: its saved camera, else the camera of the view it
+// was opened from (`seed`), else (the only view, opened again) the camera the
+// last one closed kept, else the fitted one
+function start(view: SpatialView, seed: SavedView | null, seedSample: number | null): void {
+  view.initialViewState = fitted(view);
+  const views = store.getState().views;
+  // A view given another sample before its first size fits to that sample
+  const fromSeed = seed && view.sample === seedSample ? seed : null;
+  const saved = views[view.id] ?? fromSeed ?? (spatialViews().length === 1 ? Object.values(views)[0] : undefined);
+  setViewState(saved ? savedCamera(view, saved) : view.initialViewState, view);
 }
 
-export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHandle {
+/** Shows sample `name` in a view (null: all of them) and fits the camera to it */
+export function setViewSample(view: SpatialView, name: string | null): void {
+  const i = sampleIndex(name);
+  if (name != null && i == null)
+    throw new Error(`no sample '${name}'; samples: ${samples().map(s => s.name).join(', ') || 'none'}`);
+  view.sample = i;
+  (view.el.samplePick as HTMLSelectElement).value = i == null ? '' : String(i);
+  if (!view.viewState) return;
+  view.initialViewState = fitted(view);
+  setViewState({ ...view.initialViewState }, view);
+  saveView(view, view.viewState);
+  requestRender();
+}
+
+/** Saved cameras and samples over the open views' (a restored config) */
+export function restoreViews(views: Record<string, SavedView> | undefined): void {
+  for (const [id, saved] of Object.entries(views ?? {})) {
+    const view = viewById(id);
+    if (!view) continue;
+    view.sample = sampleIndex(saved.sample);
+    (view.el.samplePick as HTMLSelectElement).value = view.sample == null ? '' : String(view.sample);
+    if (!view.initialViewState) continue;
+    view.initialViewState = fitted(view);
+    setViewState(savedCamera(view, saved), view);
+  }
+}
+
+export function createSpatialPanel(body: HTMLElement, ctx: PanelCtx): PanelHandle {
+  // A view opened beside another starts where that one is looking, showing
+  // the same sample
+  const from = spatialView();
+  const seed: SavedView | null = from?.viewState ? { target: from.viewState.target, zoom: from.viewState.zoom } : null;
   const root = document.createElement('div');
   root.className = 'spatial-pane';
   root.innerHTML = TEMPLATE;
@@ -170,7 +221,10 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
 
   const off = new AbortController();
   const canvas = root.querySelector('.deck-canvas') as HTMLCanvasElement;
-  const view: SpatialView = { root, canvas, deck: null, viewState: null, initialViewState: null,
+  const saved = store.getState().views[ctx.id];
+  const view: SpatialView = { id: ctx.id, source: viewSource(ctx.id),
+    sample: saved ? sampleIndex(saved.sample) : from?.sample ?? null,
+    root, canvas, deck: null, viewState: null, initialViewState: null,
     signal: off.signal, el, regDeck: null };
   view.deck = new Deck({
     canvas, width: '100%', height: '100%',
@@ -179,16 +233,28 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
     onViewStateChange: ({ viewState }: any) => moveView(view, viewState), layers: [],
     _onMetrics: (m: any) => noteDeckMetrics(m),
   } as any);
-  setSpatialView(view);
+  addSpatialView(view);
   dragPan(canvas, () => view.viewState, (vs: any) => moveView(view, vs), { signal: off.signal });
 
-  el.fit.addEventListener('click', () => { if (view.viewState) setViewState({ ...fitted() }); });
+  // A giottoMulti's samples: the view shows one or all of them
+  const pick = el.samplePick as HTMLSelectElement;
+  if (samples().length > 1) {
+    pick.replaceChildren(new Option('all samples', ''),
+      ...samples().map((s, i) => new Option(s.name, String(i))));
+    pick.value = view.sample == null ? '' : String(view.sample);
+    pick.style.display = '';
+    pick.addEventListener('change', () => setViewSample(view, pick.value === '' ? null : samples()[+pick.value].name),
+      { signal: off.signal });
+  }
+
+  el.fit.addEventListener('click', () => { if (view.viewState) setViewState({ ...fitted(view) }, view); });
   el.zoomIn.addEventListener('click', () => zoomStep(view, 1), { signal: off.signal });
   el.zoomOut.addEventListener('click', () => zoomStep(view, -1), { signal: off.signal });
-  // + and - (= and _ on the same keys) zoom too, but not while typing, and not
-  // with Cmd/Ctrl: that is the browser's own zoom
+  // + and - (= and _ on the same keys) zoom the view last pressed in too, but
+  // not while typing, and not with Cmd/Ctrl: that is the browser's own zoom
   document.addEventListener('keydown', e => {
     const t = e.target as HTMLElement | null;
+    if (spatialView() !== view) return;
     if (e.metaKey || e.ctrlKey || e.altKey || t?.closest?.('input, textarea, select, [contenteditable]')) return;
     if (e.key === '+' || e.key === '=') zoomStep(view, 1);
     else if (e.key === '-' || e.key === '_') zoomStep(view, -1);
@@ -214,10 +280,10 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
   const ro = new ResizeObserver(() => {
     const { width, height } = viewportSize(view);
     if (!width || !height) return;
-    if (!view.viewState) { start(view); return; }
+    if (!view.viewState) { start(view, seed, from?.sample ?? null); return; }
     updateScalebar(view);
     requestRender();
-    scheduleTiles(view.viewState, 50);
+    scheduleTiles(50);
   });
   ro.observe(root);
 
@@ -225,8 +291,9 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
     destroy() {
       // A camera not saved yet goes with its view: a restore removes the view
       // the page started with, and its fitted camera would land on the restored one
-      clearTimeout(viewTimer);
-      if (zoomAnim) { cancelAnimationFrame(zoomAnim.frame); zoomAnim = null; }
+      clearTimeout(viewTimers.get(view.id));
+      const anim = zoomAnims.get(view.id);
+      if (anim) { cancelAnimationFrame(anim.frame); zoomAnims.delete(view.id); }
       off.abort();
       ro.disconnect();
       detachReg();
@@ -234,8 +301,11 @@ export function createSpatialPanel(body: HTMLElement, _ctx: PanelCtx): PanelHand
       const gl = view.deck?.device?.gl;
       view.deck?.finalize();
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
-      if (spatialView() === view) setSpatialView(null);
-      abortAllTiles();
+      forgetView(view);
+      removeSpatialView(view);
+      // The others keep what they show; the last view's loads stop
+      if (spatialViews().length) updateTiles(); else abortAllTiles();
+      requestRender();
       root.remove();
     },
   };

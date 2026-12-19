@@ -164,7 +164,7 @@ export function useDrawMode(mode: DrawMode, cache: boolean = tileCache()): void 
   if (!DRAW_MODES.includes(mode)) throw new Error(`mode must be one of ${DRAW_MODES.join(', ')}`);
   setDrawMode(mode, cache);
   abortAllTiles({ release: true });
-  updateTiles(spatialView()?.viewState);
+  updateTiles();
   requestRender();
   syncControls();
 }
@@ -262,7 +262,7 @@ export function runBenchmark({ cold = true, speed = 1, mode, cache }:
   }, 1000);
   return new Promise((resolve, reject) => {
     running = { rec, t0: performance.now(), steps, total: pathDuration(steps), holdStart: -1, holdStep: -1,
-      finalStart: -1, resolve, reject, view, ext, fitZoom: fittedView().zoom };
+      finalStart: -1, resolve, reject, view, ext, fitZoom: fittedView(view).zoom };
     drawHud();
   });
 }

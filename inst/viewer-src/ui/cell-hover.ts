@@ -5,6 +5,7 @@
 // are not pickable. Polygon fills keep deck.gl's picking: their count is held
 // to polygons_max_cells.
 import { state } from '../core/state.js';
+import type { SpatialView } from '../spatial/current.ts';
 // @ts-ignore: plain JS module
 import { clientToWorld } from './dom.js';
 // @ts-ignore: plain JS module
@@ -25,8 +26,11 @@ export interface CellRun {
  *  only those whose rank is at most `share` */
 export interface HoverTargets { runs: CellRun[]; radius: number; ranks?: ArrayLike<number> | null; share?: number }
 
-let targets: HoverTargets | null = null;
-export function setHoverTargets(t: HoverTargets | null): void { targets = t; }
+// Per spatial view: each draws its own cells (adr/0046)
+const targets = new WeakMap<object, HoverTargets>();
+export function setHoverTargets(view: object, t: HoverTargets | null): void {
+  if (t) targets.set(view, t); else targets.delete(view);
+}
 
 /** Index of the cell nearest (x, y) within `radius` among `runs` of
  *  `positions` (x, y pairs), or -1. A run whose box is farther than
@@ -49,7 +53,7 @@ export function nearestCell(positions: ArrayLike<number>, runs: CellRun[],
 }
 
 /** Shows the tooltip of the mark under a resting pointer; a move hides it */
-export function attachCellHover(view: { canvas: HTMLCanvasElement; viewState: any; signal: AbortSignal }): void {
+export function attachCellHover(view: SpatialView): void {
   const { canvas, signal } = view;
   let timer = 0, ours = false;
   const drop = () => {
@@ -57,13 +61,13 @@ export function attachCellHover(view: { canvas: HTMLCanvasElement; viewState: an
     if (ours) { ours = false; hideCellTooltip(); }
   };
   const look = (clientX: number, clientY: number) => {
-    const vs = view.viewState;
-    if (!targets || !vs || !state.cellPositions) return;
+    const vs = view.viewState, t = targets.get(view);
+    if (!t || !vs || !state.cellPositions) return;
     const [x, y] = clientToWorld(clientX, clientY, canvas, vs);
-    const idx = nearestCell(state.cellPositions, targets.runs, x, y, targets.radius, targets.ranks, targets.share);
+    const idx = nearestCell(state.cellPositions, t.runs, x, y, t.radius, t.ranks, t.share);
     if (idx < 0) return;
     const r = canvas.getBoundingClientRect();
-    showCellTooltip(idx, clientX - r.left, clientY - r.top);
+    showCellTooltip(idx, clientX - r.left, clientY - r.top, view);
     ours = true;
   };
   canvas.addEventListener('mousemove', e => {

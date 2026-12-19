@@ -1,5 +1,6 @@
-// One render per animation frame, however many changes asked for one.
-import { spatialView } from '../spatial/current.ts';
+// One render per animation frame, however many changes asked for one, of
+// every open spatial view.
+import { spatialViews } from '../spatial/current.ts';
 import { store } from '../core/store.ts';
 import { renderLayers } from './render.js';
 import { noteRender } from '../perf/hooks.ts';
@@ -13,8 +14,8 @@ export function requestRender() {
     _pending = false;
     // A view behind another tab has no size: it catches up when shown (its
     // resize observer asks for a render)
-    const view = spatialView();
-    if (view?.root.clientWidth) {
+    for (const view of spatialViews()) {
+      if (!view.root.clientWidth) continue;
       const t0 = performance.now();
       renderLayers(view);
       noteRender(performance.now() - t0);

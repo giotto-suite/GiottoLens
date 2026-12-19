@@ -5,7 +5,7 @@
 // out of ui/input.js, which imports the handle modules.
 import { state } from '../core/state.js';
 import { store } from '../core/store.ts';
-import { spatialView } from '../spatial/current.ts';
+import { spatialViews } from '../spatial/current.ts';
 
 export const DRAG_MODES = ['lasso', 'txlasso', 'rect', 'freehand', 'brush'];
 
@@ -26,6 +26,6 @@ export function releaseHandle() {
 
 export function applyController() {
   const pan = !DRAG_MODES.includes(store.getState().mode) && !_overHandle;
-  spatialView()?.deck.setProps({
+  for (const view of spatialViews()) view.deck.setProps({
     controller: pan ? { doubleClickZoom: false } : { dragPan: false, doubleClickZoom: false } });
 }

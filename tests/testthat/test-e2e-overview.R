@@ -48,7 +48,7 @@ test_that("the spatial view's overview shows the data and the part in view, and 
     expect_equal(br$js("window.__giottolens.spatial.viewState.zoom"), zoom, tolerance = 1e-6)
     # The camera is saved with the config, as for any move
     expect_true(pump_until(function() {
-        t <- unlist(v$state()$config$view$target)
+        t <- unlist(v$state()$config$views$spatial$target)
         length(t) == 2L && abs(t[1] - (ext$xmin + (ext$xmax - ext$xmin) * 0.75)) < (ext$xmax - ext$xmin) * 0.03
     }, 10))
 

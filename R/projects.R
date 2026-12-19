@@ -224,6 +224,8 @@
 # ways of opening a snapshot agree.
 .default_keys <- function(x, spat_unit = NA, feat_type = NA, prefer_unit = NULL,
                           prefer_feat = NULL) {
+    if (.is_multi(x)) return(.default_multi_keys(x, spat_unit, feat_type, prefer_unit,
+        prefer_feat))
     auto <- function(key) is.atomic(key) && length(key) == 1L && is.na(key)
     pick <- function(have, prefer) {
         hit <- intersect(prefer, have)

@@ -6,7 +6,7 @@ import { onMessage, sendToR } from './comms.js';
 import { setViewState } from '../data/schedule.js';
 import { fitZoom, viewportSize, withZoom } from '../ui/dom.js';
 import { primeMask, decodeMask } from '../selection/rules.ts';
-import { listPanels } from '../panels/dock.ts';
+import { listPanels, openSpatialView } from '../panels/dock.ts';
 import { listControls } from '../panels/tray.ts';
 import { listDrawer } from '../panels/drawer.ts';
 import { noteRuleSeq, syncRuleSeq } from '../selection/selection.ts';
@@ -16,7 +16,9 @@ import { startRegistration, registrationPayload } from '../ui/registration.ts';
 import { apply, compose } from '../data/registration.ts';
 import { THEMES } from '../ui/theme.ts';
 import { setModule, isModule } from '../panels/modules.ts';
-import { spatialView, needView } from '../spatial/current.ts';
+import { mainView, spatialViews, needView, viewById } from '../spatial/current.ts';
+import { setViewSample } from '../spatial/view.ts';
+import { samples } from '../render/samples.ts';
 
 const LAYERS = ['poly', 'tx', 'annotations', 'img'];
 
@@ -24,9 +26,9 @@ const LAYERS = ['poly', 'tx', 'annotations', 'img'];
 // once it is loaded (one that is not yet has none)
 const fieldInfo = name => isItemKey(name) ? itemColumn(name) : state.metaInfo?.get(name);
 
-// Camera plus the data-space box on screen (xmin, xmax, ymin, ymax)
-function viewInfo(vs) {
-  const { width, height } = viewportSize();
+// A view's camera plus the data-space box on screen (xmin, xmax, ymin, ymax)
+function viewInfo(vs, view = mainView()) {
+  const { width, height } = viewportSize(view);
   const s = Math.pow(2, vs.zoom), [cx, cy] = vs.target;
   return {
     target: [cx, cy], zoom: vs.zoom,
@@ -38,7 +40,10 @@ export function initRemote() {
   onMessage('get_state', () => ({
     config: { ...getConfig(), annotations: undefined, layout: undefined },
     panels: [...listPanels(), ...listControls(), ...listDrawer()],
-    view: spatialView()?.viewState ? viewInfo(spatialView().viewState) : null,
+    view: mainView()?.viewState ? viewInfo(mainView().viewState) : null,
+    // Every open spatial view (adr/0046): its id, rule source and sample
+    views: spatialViews().filter(v => v.viewState).map(v => ({ id: v.id, source: v.source,
+      sample: v.sample == null ? null : samples()[v.sample]?.name ?? null, ...viewInfo(v.viewState, v) })),
     n_cells: state.cells?.n ?? 0,
     selected: store.getState().selection.count,
     metadata: state.metaInfo ? [...state.metaInfo.keys()] : [],
@@ -55,17 +60,22 @@ export function initRemote() {
 
   onMessage('rule_seq', ({ seq }) => { if (seq != null) syncRuleSeq(seq); });
 
-  onMessage('set_view', ({ target, zoom, bounds }) => {
-    let vs = { ...needView().viewState };
+  // `view`: a view's id (the main view by default). `sample`: a giottoMulti's
+  // sample to show (fits the camera to it; `""` shows them all), before any
+  // camera given
+  onMessage('set_view', ({ view: id, target, zoom, bounds, sample }) => {
+    const view = needView(id);
+    if (sample != null) setViewSample(view, sample === '' ? null : sample);
+    let vs = { ...view.viewState };
     if (bounds) {
       const [xmin, xmax, ymin, ymax] = bounds;
       vs.target = [(xmin + xmax) / 2, (ymin + ymax) / 2, 0];
-      vs = withZoom(vs, fitZoom(xmax - xmin, ymax - ymin) - 0.2);
+      vs = withZoom(vs, fitZoom(xmax - xmin, ymax - ymin, viewportSize(view)) - 0.2);
     }
     if (target) vs.target = [target[0], target[1], 0];
     if (zoom != null) vs = withZoom(vs, zoom);
-    setViewState(vs);
-    return viewInfo(vs);
+    setViewState(vs, view);
+    return viewInfo(vs, view);
   });
 
   // A metadata column or an item key; R sends an item's file with it
@@ -234,8 +244,23 @@ export function initRemote() {
     return { matched: names.length };
   });
 
-  onMessage('screenshot', () => {
-    const view = needView();
+  // Another spatial view beside the main one, showing `sample` (a
+  // giottoMulti's) or what the view it is opened from shows
+  onMessage('add_view', async ({ sample }) => {
+    const id = openSpatialView();
+    // The dock mounts a panel's content after adding it: a few frames
+    let view = viewById(id);
+    for (let i = 0; !view && i < 60; i++) {
+      await new Promise(r => requestAnimationFrame(r));
+      view = viewById(id);
+    }
+    if (!view) throw new Error('no spatial view could be opened');
+    if (sample != null) setViewSample(view, sample === '' ? null : sample);
+    return { id };
+  });
+
+  onMessage('screenshot', ({ view: id } = {}) => {
+    const view = needView(id);
     view.deck.redraw('screenshot');
     return { png: view.canvas.toDataURL('image/png') };
   });

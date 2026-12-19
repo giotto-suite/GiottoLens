@@ -1,15 +1,18 @@
-// Spatial-view tools: modes, drawing, measuring, selecting, keyboard. Bound
-// to one view (attachInput) and removed with it; the page-wide selection
-// actions are the selection bar's (ui/selbar.js).
+// Spatial-view tools: modes, drawing, measuring, selecting, keyboard. Each
+// view's toolbar and canvas are bound to it (attachInput) and go with it; the
+// keyboard, the button's release and the mode are the page's (initInput),
+// once however many views are open. A stroke or a measurement belongs to the
+// view it was made in (state.drawView, state.measureView; adr/0046). The
+// page-wide selection actions are the selection panel's.
 import { state } from '../core/state.js';
-import { spatialView } from '../spatial/current.ts';
+import { spatialViews, viewById, setActiveView } from '../spatial/current.ts';
 import { store, actions } from '../core/store.ts';
 import { requestRender } from '../render/schedule.js';
 import { fetchTranscriptTile, GENE_UNKNOWN } from '../data/tiles.js';
 import { lassoSpatial, brushStart, brushMove, brushEnd, strokeOp } from '../selection/selection.ts';
 import { generateAnnotId, nextAnnotName } from './annotations.js';
 import { annotDragStart, annotDragMove, annotDragEnd, cancelAnnotDrag, annotVertexRemove, EDIT_MODES } from './annot-edit.ts';
-import { applyController, overHandle, releaseHandle } from './controller.ts';
+import { applyController, overHandle, releaseHandle, DRAG_MODES } from './controller.ts';
 import { clientToWorld, worldToClient, pointInPolygon, escapeHtml, spaceHeld, setSpaceHeld } from './dom.js';
 import { hideCellTooltip } from './tooltip.js';
 import { onEscape } from './escape.ts';
@@ -19,11 +22,17 @@ import { landmarkClick, landmarkDragStart, landmarkDragMove, landmarkDragEnd, co
 let _lastClickAddedVertex = false; // so a double-click only removes its own vertex
 let _pressOnHandle = false;        // the press began on an annotation handle: its click draws nothing
 let _downPx = null;                // where the button went down: a click after a pan is no click
+// The lasso or freehand stroke in progress: whether it moved, its last point
+// in pixels, the modifier it started with, and its view
+const _stroke = { dragged: false, lastPx: null, op: 'replace', view: null };
 // Space held: a drag pans whatever the tool (dragPan in ui/dom.js), and the
 // tool is back on release. The store's mode is left alone, so it is not saved
 // as 'pan' and a polygon being clicked out keeps its vertices.
 const toolMode = () => spaceHeld() ? 'pan' : store.getState().mode;
 
+
+const MEASURE_MODES = ['ruler', 'txlasso'];
+const measureView = () => viewById(state.measureView);
 
 function rulerDist(a, b) {
   const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -31,7 +40,7 @@ function rulerDist(a, b) {
 }
 
 export function updateRulerLabel() {
-  const view = spatialView();
+  const view = measureView();
   const label = view?.el.ruler;
   if (!label || !view.viewState || !state.rulerStart || !state.rulerEnd) return;
   const mid = [(state.rulerStart[0] + state.rulerEnd[0]) / 2,
@@ -45,7 +54,8 @@ export function updateRulerLabel() {
 }
 
 export function updateTxConnector() {
-  const view  = spatialView();
+  const view  = measureView();
+  for (const v of spatialViews()) if (v !== view) v.el.txLine.setAttribute('display', 'none');
   const line  = view?.el.txLine;
   const panel = view?.el.txPanel;
   if (!line || !panel || !view.viewState || !state.txLassoRing?.length || !panel.classList.contains('visible')) {
@@ -83,31 +93,41 @@ export function setMode(m) {
 
 const GROUP_MODES = { draw: ['poly', 'rect', 'freehand'], select: ['lasso', 'brush'], measure: ['ruler', 'txlasso'] };
 
-function applyMode(mode) {
-  const view = spatialView();
-  if (!view) return;
-  const m = spaceHeld() ? 'pan' : mode;   // what the toolbar shows
+// The mode is the page's: every view's controller, cursor and toolbar follow it
+function applyMode(mode, views = spatialViews()) {
+  const m = spaceHeld() ? 'pan' : mode;   // what the toolbars show
   releaseHandle();
   applyController();
-  view.deck.setProps({
-    // A handle of the annotation being edited moves; otherwise the hand is
-    // for panning and every other tool points with a crosshair
-    getCursor: ({ isDragging }) => EDIT_MODES.includes(mode) && !spaceHeld() && overHandle() ? 'move'
-      : isDragging ? 'grabbing' : m === 'pan' ? 'grab' : 'crosshair',
-  });
+  for (const view of views) {
+    view.deck.setProps({
+      // A handle of the annotation being edited moves; otherwise the hand is
+      // for panning and every other tool points with a crosshair
+      getCursor: ({ isDragging }) => EDIT_MODES.includes(mode) && !spaceHeld() && overHandle() ? 'move'
+        : isDragging ? 'grabbing' : m === 'pan' ? 'grab' : 'crosshair',
+    });
+    view.root.querySelectorAll('.tool-btn[data-mode]').forEach(b =>
+      b.classList.toggle('active', b.dataset.mode === m)
+    );
+    view.root.querySelectorAll('.tool-group').forEach(g =>
+      g.querySelector('.tool-group-btn')?.classList.toggle('active', GROUP_MODES[g.dataset.group]?.includes(m)));
+  }
   refreshPaneCursor();
-  view.root.querySelectorAll('.tool-btn[data-mode]').forEach(b =>
-    b.classList.toggle('active', b.dataset.mode === m)
-  );
-  view.root.querySelectorAll('.tool-group').forEach(g =>
-    g.querySelector('.tool-group-btn')?.classList.toggle('active', GROUP_MODES[g.dataset.group]?.includes(m)));
 }
 
 function clearMeasurements() {
-  const el = spatialView()?.el;
   state.rulerStart = null; state.rulerEnd = null; state.rulerLocked = false;
-  el?.ruler.classList.remove('visible');
+  for (const v of spatialViews()) v.el.ruler.classList.remove('visible');
   hideTxPanel();
+}
+
+// A measurement moves to the view measured in: the old one's overlays go
+function measureIn(view) {
+  if (state.measureView === view.id) return;
+  const old = measureView();
+  if (old) old.el.ruler.classList.remove('visible');
+  state.rulerStart = null; state.rulerEnd = null; state.rulerLocked = false;
+  hideTxPanel();
+  state.measureView = view.id;
 }
 
 // The transcript lasso's results: shown, the panel takes Escape (ui/escape.ts)
@@ -119,7 +139,7 @@ function showTxPanel(panel) {
 }
 function hideTxPanel() {
   state.txLassoRing = null;
-  spatialView()?.el.txPanel.classList.remove('visible');
+  for (const v of spatialViews()) v.el.txPanel.classList.remove('visible');
   offTxEsc();
   offTxEsc = () => {};
   updateTxConnector();
@@ -133,9 +153,8 @@ function hideTxPanel() {
 const TX_LASSO_MAX_TILES = 100;
 let _txLassoRun = 0;
 
-async function _runTxLasso(ring) {
-  const el = spatialView()?.el;
-  if (!el) return;
+async function _runTxLasso(view, ring) {
+  const el = view.el;
   const { txPanel: panel, txTitle: title, txResults: list } = el;
   const run = ++_txLassoRun;
 
@@ -209,20 +228,16 @@ function addAnnotation(coords) {
   actions.addAnnotation({ id: generateAnnotId(), name, coords });
 }
 
-// ── Input ─────────────────────────────────────────────────────────────────────
-// The view's toolbar, canvas and keyboard; every listener goes with the view
+// ── A view's input ────────────────────────────────────────────────────────────
+// Its toolbar and canvas; every listener goes with the view
 export function attachInput(view) {
   const { canvas, el, signal } = view;
   const on = { signal };
   const world  = e => clientToWorld(e.clientX, e.clientY, canvas, view.viewState);
-  let lassoDragged = false;
-  let lassoLastPx  = null;
-  let lassoOp      = 'replace';
 
-  const unsub = store.subscribe(s => s.mode, applyMode, { fireImmediately: true });
-  signal.addEventListener('abort', unsub);
-  const unsubAnnot = store.subscribe(s => s.selectedAnnotId, releaseHandle);
-  signal.addEventListener('abort', unsubAnnot);
+  applyMode(store.getState().mode, [view]);
+  // The view pressed in is where the keyboard and the panels act
+  canvas.addEventListener('pointerdown', () => setActiveView(view), { capture: true, signal });
 
   // ── Toolbar groups: one open at a time ────────────────────────────────────
   // A submenu closes on its button, on a tool picked from it, on a press
@@ -277,6 +292,7 @@ export function attachInput(view) {
       return;
     }
     if (mode === 'ruler') {
+      measureIn(view);
       const pt = world(e);
       if (!state.rulerStart || state.rulerLocked) {
         state.rulerStart  = pt;
@@ -296,6 +312,8 @@ export function attachInput(view) {
     if (_pressOnHandle) { _pressOnHandle = false; return; }
     // The second click of a double-click finishes the ring; it adds no vertex
     if (e.detail > 1) return;
+    // A polygon started in another view starts again here
+    if (state.drawView !== view.id) { state.drawRing = []; state.drawView = view.id; }
     _lastClickAddedVertex = false;
     const r      = canvas.getBoundingClientRect();
     const picked = view.deck.pickObject({ x: e.clientX - r.left, y: e.clientY - r.top, radius: 4 });
@@ -312,7 +330,7 @@ export function attachInput(view) {
       requestRender();
       return;
     }
-    if (toolMode() !== 'poly') return;
+    if (toolMode() !== 'poly' || state.drawView !== view.id) return;
     if (_lastClickAddedVertex) state.drawRing.pop();
     _lastClickAddedVertex = false;
     if (state.drawRing.length >= 3) addAnnotation([...state.drawRing, state.drawRing[0]]);
@@ -331,6 +349,7 @@ export function attachInput(view) {
     if (e.button !== 0 || !view.viewState) return;
     _downPx = [e.clientX, e.clientY];
     const mode = toolMode();
+    if (DRAG_MODES.includes(mode) && !MEASURE_MODES.includes(mode)) state.drawView = view.id;
     // A handle of the selected annotation takes the press from any tool that
     // edits; anywhere else the tool goes on
     _pressOnHandle = EDIT_MODES.includes(mode) && annotDragStart(e, canvas);
@@ -341,12 +360,12 @@ export function attachInput(view) {
     } else if (mode === 'brush') {
       state.brushDown = true;
       state.brushPos  = world(e);
-      brushStart(state.brushPos, store.getState().brushRadius / Math.pow(2, view.viewState.zoom), strokeOp(e));
+      brushStart(state.brushPos, store.getState().brushRadius / Math.pow(2, view.viewState.zoom), strokeOp(e),
+        view.source);
     } else if (mode === 'lasso' || mode === 'freehand' || mode === 'txlasso') {
-      if (mode === 'txlasso') hideTxPanel();
-      lassoDragged = false;
-      lassoLastPx  = [e.clientX, e.clientY];
-      lassoOp      = strokeOp(e);   // the modifier held when the stroke starts
+      if (mode === 'txlasso') { measureIn(view); hideTxPanel(); state.drawView = view.id; }
+      // the modifier held when the stroke starts
+      Object.assign(_stroke, { dragged: false, lastPx: [e.clientX, e.clientY], op: strokeOp(e), view });
       state.lassoActive = true;
       state.lassoRing   = [world(e)];
     } else if (mode === 'rect') {
@@ -364,30 +383,46 @@ export function attachInput(view) {
     if (EDIT_MODES.includes(mode) && annotDragMove(coords, e)) requestRender();
     if (mode === 'landmark' && landmarkDragMove('fixed', coords, e)) requestRender();
 
-    if (mode === 'brush') {
+    // The brush outline follows the pointer from view to view, but not while
+    // a stroke is being drawn in another
+    if (mode === 'brush' && (!state.brushDown || state.drawView === view.id)) {
+      state.drawView = view.id;
       state.brushPos = coords;
       if (state.brushDown) brushMove(coords);
       requestRender();
     }
 
-    if (mode === 'ruler' && state.rulerStart && !state.rulerLocked) {
+    if (mode === 'ruler' && state.measureView === view.id && state.rulerStart && !state.rulerLocked) {
       state.rulerEnd = coords;
       updateRulerLabel();
       requestRender();
     }
 
-    if ((mode === 'lasso' || mode === 'freehand' || mode === 'txlasso') && state.lassoActive) {
-      const dx = e.clientX - lassoLastPx[0], dy = e.clientY - lassoLastPx[1];
+    if ((mode === 'lasso' || mode === 'freehand' || mode === 'txlasso') && state.lassoActive && _stroke.view === view) {
+      const dx = e.clientX - _stroke.lastPx[0], dy = e.clientY - _stroke.lastPx[1];
       if (Math.hypot(dx, dy) < (mode === 'freehand' ? 20 : 5)) return;
-      lassoLastPx = [e.clientX, e.clientY];
-      lassoDragged = true;
+      _stroke.lastPx = [e.clientX, e.clientY];
+      _stroke.dragged = true;
       state.lassoRing.push(coords);
       requestRender();
-    } else if (mode === 'rect' && state.rectStart) {
+    } else if (mode === 'rect' && state.rectStart && state.drawView === view.id) {
       state.rectPreview = coords;
       requestRender();
     }
   });
+
+  canvas.addEventListener('mouseleave', () => {
+    hideCellTooltip();
+    el.coords.textContent = '';
+  });
+}
+
+// ── The page's input ──────────────────────────────────────────────────────────
+// The mode, the button's release (it may come outside the view it went down
+// in) and the keyboard, once for the page
+export function initInput() {
+  store.subscribe(s => s.mode, m => applyMode(m));
+  store.subscribe(s => s.selectedAnnotId, releaseHandle);
 
   window.addEventListener('mouseup', e => {
     if (e.button !== 0) return;
@@ -401,11 +436,11 @@ export function attachInput(view) {
     }
     if ((mode === 'lasso' || mode === 'freehand' || mode === 'txlasso') && state.lassoActive) {
       state.lassoActive = false;
-      const ring = state.lassoRing;
+      const ring = state.lassoRing, view = _stroke.view;
       state.lassoRing = [];
-      if (lassoDragged && ring.length >= 3) {
-        if (mode === 'txlasso') _runTxLasso(ring);
-        else if (mode === 'lasso') lassoSpatial(ring, lassoOp);
+      if (_stroke.dragged && ring.length >= 3 && view) {
+        if (mode === 'txlasso') _runTxLasso(view, ring);
+        else if (mode === 'lasso') lassoSpatial(ring, _stroke.op, view.source);
         else addAnnotation([...ring, ring[0]]);
       }
       requestRender();
@@ -418,11 +453,6 @@ export function attachInput(view) {
       state.rectPreview = null;
       requestRender();
     }
-  }, on);
-
-  canvas.addEventListener('mouseleave', () => {
-    hideCellTooltip();
-    el.coords.textContent = '';
   });
 
   const holdPan = down => {
@@ -468,9 +498,20 @@ export function attachInput(view) {
       actions.removeAnnotation(annot);
       e.preventDefault();
     }
-  }, on);
-  document.addEventListener('keyup', e => { if (e.code === 'Space') holdPan(false); }, on);
+  });
+  document.addEventListener('keyup', e => { if (e.code === 'Space') holdPan(false); });
   // A release while the page is not focused never arrives
-  window.addEventListener('blur', () => holdPan(false), on);
-  signal.addEventListener('abort', () => { setSpaceHeld(false); resetDrawing(); cancelAnnotDrag(); });
+  window.addEventListener('blur', () => holdPan(false));
+}
+
+// A view that closes takes its stroke and measurement with it
+export function forgetView(view) {
+  if (_stroke.view === view) { _stroke.view = null; state.lassoActive = false; state.lassoRing = []; }
+  if (state.drawView === view.id) {
+    setSpaceHeld(false); resetDrawing(); cancelAnnotDrag(); state.drawView = null;
+  }
+  if (state.measureView === view.id) {
+    state.rulerStart = null; state.rulerEnd = null; state.rulerLocked = false;
+    state.txLassoRing = null; state.measureView = null;
+  }
 }

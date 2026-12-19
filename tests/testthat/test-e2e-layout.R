@@ -278,15 +278,17 @@ test_that("a group splits into an empty pane that lists what it can show", {
     g <- groups()
     expect_false(g[["density"]] %in% g0)
 
-    # Split down: the spatial view, open elsewhere, moves into the empty pane
+    # Split down: spatial views repeat (adr/0046), so the empty pane gets
+    # another, and the first stays where it is
     split("density", "below")
     expect_true(browser_wait(br, paste0("!!", empty)))
     pick("spatial")
     expect_true(browser_wait(br, sprintf("!%s", empty)))
     g <- groups()
-    expect_false(g[["spatial"]] %in% c(g0, g[["density"]]))
-    expect_identical(sum(v$panels()$id == "spatial"), 1L)
-    expect_true(browser_wait(br, "window.__giottolens.spatial?.viewState != null"))
+    expect_false(g[["spatial-2"]] %in% c(g0, g[["density"]]))
+    expect_true(g[["spatial"]] %in% g0)
+    expect_identical(sort(grep("^spatial", v$panels()$id, value = TRUE)), c("spatial", "spatial-2"))
+    expect_true(browser_wait(br, "window.__giottolens.views.length === 2 && window.__giottolens.views.every(w => w.viewState)"))
 
     # An empty pane survives a reload with the layout, and closes
     split("scatter", "below")

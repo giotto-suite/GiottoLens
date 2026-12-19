@@ -7,7 +7,7 @@
 // so R, once, on mouseup.
 import { state } from '../core/state.js';
 import { store, actions, type Annotation } from '../core/store.ts';
-import { spatialView } from '../spatial/current.ts';
+import { viewOfCanvas } from '../spatial/current.ts';
 // @ts-ignore: plain JS module
 import { spaceHeld } from './dom.js';
 import { setOverHandle } from './controller.ts';
@@ -87,7 +87,7 @@ export function annotHandleHover(info: { picked?: boolean }) {
 
 function pick(e: MouseEvent, canvas: HTMLCanvasElement, layerIds: string[]) {
   const r = canvas.getBoundingClientRect();
-  return spatialView()?.deck.pickObject({ x: e.clientX - r.left, y: e.clientY - r.top, radius: 6, layerIds });
+  return viewOfCanvas(canvas)?.deck.pickObject({ x: e.clientX - r.left, y: e.clientY - r.top, radius: 6, layerIds });
 }
 
 export function annotDragStart(e: MouseEvent, canvas: HTMLCanvasElement): boolean {

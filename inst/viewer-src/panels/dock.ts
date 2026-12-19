@@ -8,8 +8,9 @@
 // layout is config (store `layout`): it is saved through R and restored after
 // a reload. Charts (scatter, histogram, density, table) are rebuilt from metadata;
 // pushed panels from the payload R keeps and sends again on reconnect.
-// The spatial view is one per viewer, with its kind as id, and can be closed
-// and opened again from a "+" menu. The controls (cells, layers, ...) are not
+// Spatial views can repeat ('spatial', 'spatial-2', ...; adr/0046): a "+"
+// menu opens another beside its pane, and the last one closed stays closed
+// after a reload until one is added again. The controls (cells, layers, ...) are not
 // docked: they are the tray's (panels/tray.ts, adr/0027); nor is the Analysis
 // panel, the left tray's (panels/drawer.ts, adr/0032). A group's tab bar splits it, leaving an empty pane beside it
 // that lists what can be shown there; a pane emptied by closing or moving its
@@ -58,7 +59,7 @@ interface PanelType {
   available?(): boolean;
 }
 const TYPES = {
-  spatial:     { create: createSpatialPanel, single: true,
+  spatial:     { create: createSpatialPanel,
                  available: () => !!(state.cells || state.manifest?.layers?.transcripts) },
   scatter:     { create: createScatterPanel, meta: true },
   histogram:   { create: createHistogramPanel, meta: true },
@@ -74,6 +75,11 @@ const available = (kind: BuiltinKind) => typeOf(kind)!.available?.() ?? true;
 // What the "+" menus offer
 const builtins = () => (Object.keys(TYPES) as BuiltinKind[]).filter(k => available(k) && !typeOf(k)!.module);
 const isSingle = (kind: string | undefined) => !!kind && !!typeOf(kind)?.single;
+// Spatial views and single panels: never a chart's neighbour, nor kept when
+// this launch cannot show them
+const isFixedKind = (kind: string | undefined) => isSingle(kind) || kind === 'spatial';
+const isViewPanel = (p: IDockviewPanel) => p.api.component === 'spatial';
+const viewPanels = () => dock?.panels.filter(isViewPanel) ?? [];
 
 // What a panel gets from its dock slot
 export interface PanelCtx {
@@ -225,6 +231,8 @@ function showIn(kind: BuiltinKind, group: IDockviewGroupPanel): void {
   const open = isSingle(kind) ? dock?.getPanel(kind) : undefined;
   const to = dock?.groups.find(g => g.id === group.id);
   if (open && to && group.panels.length === 0) open.api.moveTo({ group: to, position: 'center' });
+  // Another spatial view goes beside the pane, to be seen next to the others
+  else if (kind === 'spatial' && group.panels.length) addBuiltin(kind, { referenceGroup: group.id, direction: 'right' });
   else addBuiltin(kind, { referenceGroup: group.id, direction: 'within' });
 }
 
@@ -273,20 +281,30 @@ function showBuiltin(kind: BuiltinKind): void {
   dock.getPanel(kind)?.api.setActive();
 }
 
-function addBuiltin(kind: BuiltinKind, position?: AddPanelOptions['position']): void {
-  if (!dock) return;
+function addBuiltin(kind: BuiltinKind, position?: AddPanelOptions['position']): string | undefined {
+  if (!dock) return undefined;
   if (isSingle(kind)) {
     actions.setPanelClosed(kind, false);
     const open = dock.getPanel(kind);
-    if (open) { open.api.setActive(); return; }
+    if (open) { open.api.setActive(); return kind; }
   }
-  const p = dock.addPanel({ id: isSingle(kind) ? kind : newId(kind), component: kind, title: kind,
+  if (kind === 'spatial') actions.setPanelClosed('spatial', false);
+  const first = kind === 'spatial' && !viewPanels().length;
+  const id = isSingle(kind) ? kind : newId(kind);
+  const p = dock.addPanel({ id, component: kind, title: id.replace(/-(\d+)$/, ' $1'),
     ...(position && { position }) });
-  // A view opened again in a group of its own gets its usual width; in a pane
-  // it fills, the pane's
+  // The only view, opened again in a group of its own, gets its usual width;
+  // in a pane it fills, the pane's
   const into = !!position && 'direction' in position && position.direction === 'within';
-  if (kind === 'spatial' && !into && p.group.panels.length === 1 && viewWidth() > 0)
+  if (first && !into && p.group.panels.length === 1 && viewWidth() > 0)
     queueMicrotask(() => p.group.api.setSize({ width: viewWidth() }));
+  return id;
+}
+
+/** Another spatial view, beside the main one (R's add_view()); its id */
+export function openSpatialView(): string | undefined {
+  const main = viewPanels().find(p => p.id === 'spatial') ?? viewPanels()[0];
+  return addBuiltin('spatial', main ? { referenceGroup: main.group.id, direction: 'right' } : undefined);
 }
 
 // The spatial view at the left, the scatter beside it and the table below
@@ -312,11 +330,11 @@ function placeFixed(host: HTMLElement | null = dockHost, all = false): void {
   if (!dock) return;
   const closed = store.getState().closedPanels;
   let view = false;
-  if (available('spatial') && !closed.includes('spatial') && !dock.getPanel('spatial')) {
+  if (available('spatial') && !closed.includes('spatial') && !viewPanels().length) {
     dock.addPanel({ id: 'spatial', component: 'spatial', title: 'spatial', position: { direction: 'left' } });
     view = true;
   }
-  if ((view || all) && host?.clientWidth) dock.getPanel('spatial')?.group.api.setSize({ width: viewWidth() });
+  if ((view || all) && host?.clientWidth) viewPanels()[0]?.group.api.setSize({ width: viewWidth() });
 }
 
 // Panel ids in layout order: groups left to right and top to bottom, then
@@ -339,14 +357,14 @@ function dropUnavailable(): void {
   for (const p of [...dock.panels]) {
     const kind = views.get(p.id)?.kind;
     if (kind && kind !== 'spec' && !typeOf(kind)) dock.removePanel(p);
-    else if (isSingle(kind) && !available(kind as BuiltinKind)) dock.removePanel(p);
+    else if (isFixedKind(kind) && !available(kind as BuiltinKind)) dock.removePanel(p);
   }
 }
 
 // Where a pushed panel goes without a `ref`: next to the active chart, else
 // the last one active, else any chart, never beside the spatial view
 let lastChart: string | null = null;
-const isChart = (p?: IDockviewPanel | null) => !!p && !isSingle(views.get(p.id)?.kind);
+const isChart = (p?: IDockviewPanel | null) => !!p && !isFixedKind(views.get(p.id)?.kind);
 function chartRef(): IDockviewPanel | undefined {
   if (!dock) return undefined;
   if (isChart(dock.activePanel)) return dock.activePanel!;
@@ -400,13 +418,21 @@ export function initDock(host: HTMLElement): void {
   dock.onDidRemovePanel((p: IDockviewPanel) => {
     // A restore replaces panels, it does not close them
     if (restoring) return;
-    // A control or the spatial view closed in the viewer or by R stays closed
-    // after a reload; a view closed by hand lets go of its tiles
+    // A single panel closed in the viewer or by R stays closed after a
+    // reload, and so does the last spatial view, which also lets go of the
+    // tiles and keeps its camera for when it comes back. Another view forgets
+    // its camera.
     if (isSingle(p.id)) actions.setPanelClosed(p.id, true);
+    if (isViewPanel(p)) {
+      if (viewPanels().some(v => v.id !== p.id)) actions.setView(p.id, null);
+      else {
+        actions.setPanelClosed('spatial', true);
+        abortAllTiles({ release: true });
+      }
+    }
     // A module's view closed by hand leaves its module
     const m = store.getState().module;
     if (m && typeOf(p.id)?.module && moduleView() === p.id) actions.setModule(null);
-    if (p.id === 'spatial') abortAllTiles({ release: true });
     // Closed in the viewer: R stops keeping (and restoring) a pushed panel
     if (!byR.delete(p.id) && payloads.has(p.id)) sendToR('panel_closed', { id: p.id });
     payloads.delete(p.id);
@@ -440,7 +466,7 @@ export function focusView(id: string | null): void {
     return;
   }
   let p = dock.getPanel(id);
-  if (!p && isSingle(id) && available(id as BuiltinKind)) { showBuiltin(id as BuiltinKind); p = dock.getPanel(id); }
+  if (!p && isFixedKind(id) && available(id as BuiltinKind)) { showBuiltin(id as BuiltinKind); p = dock.getPanel(id); }
   if (!p) return;
   p.api.setActive();
   if (p.api.isMaximized()) { markAlone(p.group, true); return; }
@@ -488,7 +514,7 @@ export function togglePanels(): void {
   // after it narrows, so focusView() keeps and gives back its width as laid
   // out beside the tray.
   const relayout = () => { if (dockHost) dock?.layout(dockHost.clientWidth, dockHost.clientHeight); };
-  if (!show) focusView('spatial');
+  if (!show) focusView(viewPanels()[0]?.id ?? 'spatial');
   setTrayHidden(!show);
   setDrawerHidden(!show);
   relayout();

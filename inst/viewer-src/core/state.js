@@ -27,7 +27,11 @@ export const state = {
   // Transcript zoom tier (stride sampling), see data/tiles.js txDrawTiles()
   txZoomTier: -1,
 
-  // In-progress drawing and measuring
+  // In-progress drawing and measuring, shown in one spatial view: strokes in
+  // the one drawn in (`drawView`), the ruler and transcript lasso in the one
+  // measured in (`measureView`), by panel id (adr/0046)
+  drawView:     null,
+  measureView:  null,
   drawRing:     [],
   lassoRing:    [],
   lassoActive:  false,

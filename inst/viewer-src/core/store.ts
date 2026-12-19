@@ -57,7 +57,8 @@ export interface Annotation {
 }
 
 // The camera as saved: centre and zoom (deck.gl's OrthographicView)
-export interface SavedView { target: [number, number]; zoom: number }
+// A spatial view's camera, and the sample it shows (a giottoMulti's; none: all)
+export interface SavedView { target: [number, number]; zoom: number; sample?: string | null }
 
 export interface Config {
   layers: Record<LayerName, LayerVis>;
@@ -94,7 +95,7 @@ export interface Config {
   libraryClosed: string[];      // the library flyout's sections closed by hand (panels/workflow.ts)
   layerSections: Record<string, boolean>;   // the layers panel's sections opened or closed by hand (panels/layers.ts)
   registration: Registration | null;  // an image being registered (data/registration.ts)
-  view: SavedView | null;       // the camera; null: fitted to the data
+  views: Record<string, SavedView>;   // each spatial view's camera, by panel id; none: fitted
   theme: Theme | null;          // the page's colours (ui/theme.ts); null: the theme preference
 }
 
@@ -154,7 +155,7 @@ export const initialConfig = (): Config => ({
   libraryClosed: [],
   layerSections: {},
   registration: null,
-  view: null,
+  views: {},
   theme: null,
 });
 
@@ -162,7 +163,7 @@ export const initialConfig = (): Config => ({
 // the combine mode are left out: R restores those itself, since it evaluates
 // them. Bump CONFIG_VERSION and add a step to `migrate` when a saved field
 // changes meaning.
-const CONFIG_VERSION = 7;
+const CONFIG_VERSION = 8;
 const UNSAVED: (keyof Config)[] = ['rules', 'combine'];
 type Saved = Partial<Config>;
 
@@ -231,6 +232,14 @@ export function migrateConfig(saved: unknown, version: number): Saved {
     if (Array.isArray(list)) s.trayShown = { '': list as string[] };
     else delete s.trayShown;
   }
+  // 8: a camera per spatial view (was one, `view`)
+  if (version < 8) {
+    const old = s as Saved & { view?: SavedView | null };
+    if ('view' in old) {
+      s.views = old.view ? { spatial: old.view } : {};
+      delete old.view;
+    }
+  }
   return s;
 }
 
@@ -281,7 +290,11 @@ export const actions = {
   },
   addGenes(names: string[]) { set(s => ({ genes: [...new Set([...s.genes, ...names])] })); },
   clearGenes() { set({ genes: [] }); },
-  setView(view: SavedView | null) { set({ view }); },
+  // A view's camera (and sample); null forgets it
+  setView(id: string, view: SavedView | null) {
+    const { [id]: _, ...rest } = get().views;
+    set({ views: view ? { ...rest, [id]: view } : rest });
+  },
   setColorBy(col: string | null) { set({ colorBy: col }); },
   // An item to the front of the recent list
   noteItem(key: string) {

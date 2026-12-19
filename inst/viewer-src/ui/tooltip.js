@@ -4,7 +4,7 @@ import { cellId } from '../data/cells.ts';
 import { metaValue, onColumnsLoaded, prefetchState } from '../data/meta.ts';
 import { isItemKey, itemColumn, fieldLabel, onItemsLoaded } from '../data/items.ts';
 import { escapeHtml } from './dom.js';
-import { spatialView } from '../spatial/current.ts';
+import { spatialView, spatialViews } from '../spatial/current.ts';
 
 function fmtVal(v) {
   if (v == null) return 'NA';
@@ -19,7 +19,7 @@ function fmtVal(v) {
 }
 
 const MAX_ROWS = 12;
-let _shown = null;   // { idx, x, y } of the visible tooltip
+let _shown = null;   // { idx, x, y, view } of the visible tooltip
 
 function buildHTML(idx) {
   const id = cellId(state.cells, idx, () => { if (_shown?.idx === idx) showCellTooltip(idx, _shown.x, _shown.y); });
@@ -47,19 +47,20 @@ function buildHTML(idx) {
 }
 
 // Columns that arrive while the tooltip is up show at once
-onColumnsLoaded(() => { if (_shown) showCellTooltip(_shown.idx, _shown.x, _shown.y); });
-onItemsLoaded(() => { if (_shown) showCellTooltip(_shown.idx, _shown.x, _shown.y); });
+onColumnsLoaded(() => { if (_shown) showCellTooltip(_shown.idx, _shown.x, _shown.y, _shown.view); });
+onItemsLoaded(() => { if (_shown) showCellTooltip(_shown.idx, _shown.x, _shown.y, _shown.view); });
 
 function isSuppressed() {
   return state.lassoActive || state.brushDown
       || state.drawRing.length > 0 || state.rectStart != null;
 }
 
-export function showCellTooltip(idx, x, y) {
-  const view = spatialView();
+// `x`, `y`: pixels in `view`, the spatial view the pointer is in
+export function showCellTooltip(idx, x, y, view = spatialView()) {
   const el = view?.el.tooltip;
   if (!el || idx == null || !state.cells || isSuppressed()) { hideCellTooltip(); return; }
-  _shown = { idx, x, y };
+  if (_shown?.view && _shown.view !== view) _shown.view.el.tooltip.classList.remove('visible');
+  _shown = { idx, x, y, view };
   el.innerHTML = buildHTML(idx);
 
   const paneRect = view.root.getBoundingClientRect();
@@ -78,5 +79,5 @@ export function showCellTooltip(idx, x, y) {
 
 export function hideCellTooltip() {
   _shown = null;
-  spatialView()?.el.tooltip.classList.remove('visible');
+  for (const v of spatialViews()) v.el.tooltip.classList.remove('visible');
 }

@@ -78,6 +78,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-registered_image}{\code{LensViewer$registered_image()}}
     \item \href{#method-LensViewer-add_registered_image}{\code{LensViewer$add_registered_image()}}
     \item \href{#method-LensViewer-show_genes}{\code{LensViewer$show_genes()}}
+    \item \href{#method-LensViewer-add_view}{\code{LensViewer$add_view()}}
     \item \href{#method-LensViewer-screenshot}{\code{LensViewer$screenshot()}}
     \item \href{#method-LensViewer-log}{\code{LensViewer$log()}}
     \item \href{#method-LensViewer-perf}{\code{LensViewer$perf()}}
@@ -735,7 +736,9 @@ with \code{m} a two-column matrix, or one of the helpers' results:
 \if{latex}{\out{\hypertarget{method-LensViewer-state}{}}}
 \subsection{\code{LensViewer$state()}}{
   Read the viewer's state from the first connected tab:
-config (layers, colouring, rules, mode), view and counts.
+config (layers, colouring, rules, mode), the main spatial view
+(\code{view}), every open spatial view (\code{views}: id, rule source,
+sample, camera and bounds) and counts.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$state(timeout = 10)}
@@ -754,10 +757,18 @@ config (layers, colouring, rules, mode), view and counts.
 \if{html}{\out{<a id="method-LensViewer-set_view"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-set_view}{}}}
 \subsection{\code{LensViewer$set_view()}}{
-  Move the camera.
+  Move a spatial view's camera, or with a giottoMulti
+show one of its samples there.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$set_view(x = NULL, y = NULL, zoom = NULL, bounds = NULL)}
+    \preformatted{LensViewer$set_view(
+  x = NULL,
+  y = NULL,
+  zoom = NULL,
+  bounds = NULL,
+  view = NULL,
+  sample = NULL
+)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -766,6 +777,10 @@ config (layers, colouring, rules, mode), view and counts.
       \item{\code{x, y}}{Centre in data coordinates}
       \item{\code{zoom}}{deck.gl zoom (log2 pixels per unit)}
       \item{\code{bounds}}{\code{c(xmin, xmax, ymin, ymax)} to fit instead}
+      \item{\code{view}}{The view's id (\code{state()$views}); \code{NULL}: the main one
+(\code{"spatial"} when open, else the first opened)}
+      \item{\code{sample}}{A giottoMulti's sample for the view to show alone,
+fitted to it, or \code{""} for all of them; applied before the camera}
     }
     \if{html}{\out{</div>}}
   }
@@ -1265,19 +1280,46 @@ an image of the same name.
 }
 
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-add_view"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-add_view}{}}}
+\subsection{\code{LensViewer$add_view()}}{
+  Open another spatial view beside the main one. Every
+view shows the same cells, rules and colouring, with its own
+camera and selection source (\verb{spatial:<id>}); with a giottoMulti
+it can show one sample.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$add_view(sample = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{sample}}{A giottoMulti's sample for the view to show alone,
+\code{""} for all; \code{NULL}: what the view last pressed in shows}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The new view's id, as \code{set_view(view =)} takes it.
+  }
+}
+
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-LensViewer-screenshot"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-screenshot}{}}}
 \subsection{\code{LensViewer$screenshot()}}{
-  Save a PNG of the spatial view
+  Save a PNG of a spatial view
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$screenshot(file = tempfile(fileext = ".png"))}
+    \preformatted{LensViewer$screenshot(file = tempfile(fileext = ".png"), view = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{file}}{Output path (default a temp file)}
+      \item{\code{view}}{The view's id; \code{NULL}: the main one}
     }
     \if{html}{\out{</div>}}
   }
@@ -1515,7 +1557,14 @@ viewer shows)}
   The data-space box on screen, \code{c(xmin, xmax, ymin, ymax)}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$view_bounds()}
+    \preformatted{LensViewer$view_bounds(view = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{view}}{The view's id; \code{NULL}: the main one}
+    }
     \if{html}{\out{</div>}}
   }
 }
@@ -1524,10 +1573,10 @@ viewer shows)}
 \if{html}{\out{<a id="method-LensViewer-zoom_to"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-zoom_to}{}}}
 \subsection{\code{LensViewer$zoom_to()}}{
-  Fit the view to cells (default: the selection)
+  Fit a view to cells (default: the selection)
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$zoom_to(ids = self$selection, pad = 0.1)}
+    \preformatted{LensViewer$zoom_to(ids = self$selection, pad = 0.1, view = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -1535,6 +1584,7 @@ viewer shows)}
     \describe{
       \item{\code{ids}}{Cell IDs}
       \item{\code{pad}}{Margin around them, as a fraction of their extent}
+      \item{\code{view}}{The view's id; \code{NULL}: the main one}
     }
     \if{html}{\out{</div>}}
   }

@@ -1474,6 +1474,13 @@
       pointer-events: all; user-select: none;
     }
     .spatial-pane .zoom-ctl { right: 12px; }
+    /* a giottoMulti's sample picker (spatial/view.ts), top right */
+    .spatial-pane .sample-pick {
+      position: absolute; top: 12px; right: 12px; z-index: 5;
+      background: color-mix(in srgb, var(--bg-1) 85%, transparent); color: var(--fg-1);
+      border: 1px solid var(--bg-3); border-radius: 5px; padding: 3px 6px;
+      font: 11px monospace;
+    }
     .spatial-pane .shot-ctl { right: 88px; }   /* the zoom box's 68 px, then 8 px apart */
     .spatial-pane :is(.zoom-ctl, .shot-ctl) .tool-btn { width: 28px; height: 28px; padding: 0; }
     .spatial-pane :is(.zoom-ctl, .shot-ctl) .tool-btn svg { width: 16px; height: 16px; }

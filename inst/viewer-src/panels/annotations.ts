@@ -4,7 +4,7 @@
 // lasso stroke of the same ring), or deleted. A note until there are any.
 import { store, actions, type Annotation } from '../core/store.ts';
 // @ts-ignore: plain JS module
-import { fitZoom, escapeHtml, withZoom } from '../ui/dom.js';
+import { fitZoom, escapeHtml, withZoom, viewportSize } from '../ui/dom.js';
 // @ts-ignore: plain JS module
 import { setViewState } from '../data/schedule.js';
 import { createIcons, icons } from 'lucide';
@@ -24,9 +24,9 @@ function zoomTo(a: Annotation) {
   const xs = a.coords.map(p => p[0]), ys = a.coords.map(p => p[1]);
   const xmin = Math.min(...xs), xmax = Math.max(...xs);
   const ymin = Math.min(...ys), ymax = Math.max(...ys);
-  const zoom = Math.min(fitZoom(Math.max(xmax - xmin, 1), Math.max(ymax - ymin, 1)) - 0.4,
+  const zoom = Math.min(fitZoom(Math.max(xmax - xmin, 1), Math.max(ymax - ymin, 1), viewportSize(view)) - 0.4,
                         view.initialViewState?.maxZoom ?? Infinity);
-  setViewState(withZoom({ ...vs, target: [(xmin + xmax) / 2, (ymin + ymax) / 2, 0] }, zoom));
+  setViewState(withZoom({ ...vs, target: [(xmin + xmax) / 2, (ymin + ymax) / 2, 0] }, zoom), view);
 }
 
 export function createAnnotationsPanel(body: HTMLElement): PanelHandle {
