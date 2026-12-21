@@ -1,5 +1,5 @@
-// The spatial view's overview: a small map of the data's whole extent at the
-// bottom right, the cells' density as its backdrop and a box for the part in
+// The spatial view's overview: a small map of what the view shows (the data's
+// whole extent, or with a giottoMulti its sample's) at the bottom right, the cells' density as its backdrop and a box for the part in
 // view. A press or drag on it centres the camera there at the same zoom.
 // Preference `overview` ("off") hides it; so does a pane too small to hold it
 // and registration's split view.
@@ -13,6 +13,7 @@ import { prefs } from '../core/prefs.ts';
 // @ts-ignore: plain JS module
 import { viewportSize } from './dom.js';
 import type { SpatialView } from '../spatial/current.ts';
+import { viewCellRange, viewExtent } from '../render/samples.ts';
 
 export interface Extent { xmin: number; xmax: number; ymin: number; ymax: number }
 /** The overview's size in CSS pixels and its CSS pixels per data unit */
@@ -82,7 +83,7 @@ export function densityAlpha(x: ArrayLike<number>, y: ArrayLike<number>, n: numb
 }
 
 interface Parts { root: HTMLElement; canvas: HTMLCanvasElement; box: HTMLElement }
-interface Drawn { cells: unknown; width: number; height: number; dpr: number; theme: string }
+interface Drawn { cells: unknown; sample: number | null; width: number; height: number; dpr: number; theme: string }
 
 const parts = new WeakMap<SpatialView, Parts>();
 const drawn = new WeakMap<SpatialView, Drawn>();
@@ -105,7 +106,7 @@ export function attachOverview(view: SpatialView, move: (viewState: any) => void
 
   // Centres the camera on the point under the pointer, keeping the zoom
   const centre = (e: PointerEvent) => {
-    const lay = layouts.get(view), ext = state.manifest?.extent;
+    const lay = layouts.get(view), ext = state.manifest && viewExtent(view);
     if (!lay || !ext || !view.viewState) return;
     const r = root.getBoundingClientRect();
     const px = Math.min(Math.max(e.clientX - r.left, 0), lay.width);
@@ -152,7 +153,7 @@ function setOverviewHeight(view: SpatialView, h: string | null): void {
 export function updateOverview(view: SpatialView): void {
   const p = parts.get(view);
   if (!p) return;
-  const ext: Extent | undefined = state.manifest?.extent;
+  const ext: Extent | undefined = state.manifest ? viewExtent(view) : undefined;
   const vp = viewportSize(view);
   const lay = prefs().overview === 'off' || !ext || !view.viewState || !vp.width ? null
     : overviewLayout(ext, vp);
@@ -182,9 +183,9 @@ function drawBackdrop(view: SpatialView, p: Parts, ext: Extent, lay: OverviewLay
   const dpr = window.devicePixelRatio || 1;
   const theme = `${document.documentElement.dataset.theme ?? ''}/${document.documentElement.dataset.tone ?? ''}`;
   const last = drawn.get(view);
-  if (last && last.cells === state.cells && last.width === lay.width && last.height === lay.height
+  if (last && last.cells === state.cells && last.sample === view.sample && last.width === lay.width && last.height === lay.height
       && last.dpr === dpr && last.theme === theme) return;
-  drawn.set(view, { cells: state.cells, width: lay.width, height: lay.height, dpr, theme });
+  drawn.set(view, { cells: state.cells, sample: view.sample, width: lay.width, height: lay.height, dpr, theme });
 
   const c = p.canvas;
   p.root.style.width = `${lay.width}px`;
@@ -196,7 +197,9 @@ function drawBackdrop(view: SpatialView, p: Parts, ext: Extent, lay: OverviewLay
   ctx.clearRect(0, 0, c.width, c.height);
   const cells = state.cells;
   if (!cells?.n) return;
-  const alpha = densityAlpha(cells.x, cells.y, cells.n, ext, c.width, c.height);
+  const [from, to] = viewCellRange(view);
+  const alpha = densityAlpha(cells.x.subarray(from, to), cells.y.subarray(from, to), to - from,
+    ext, c.width, c.height);
   const img = ctx.createImageData(c.width, c.height);
   for (let i = 0; i < alpha.length; i++) {
     const o = i * 4;
