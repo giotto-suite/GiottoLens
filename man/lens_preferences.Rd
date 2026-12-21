@@ -78,6 +78,11 @@ are thinned to at most this many per square pixel of the data's extent on
 screen (default 1): an even sample of the cells, the same in every view,
 that fills in as the view zooms in. Selected cells always draw. \code{0} draws
 every cell.
+\item \code{tx_density} ("Transcript density"): with every transcript shown (no genes
+picked), transcripts are thinned the same way, to at most this many per
+square pixel of the data's extent on screen (default 0.5). With genes
+picked, their transcripts are drawn in full once zoomed in. \code{0} draws
+every transcript.
 \item \code{slow_warning} ("Slow drawing warning"): \code{"on"} shows a small note at the
 bottom right of the spatial view, once a page, when panning or zooming
 runs well under 60 frames a second, with a link to the Performance

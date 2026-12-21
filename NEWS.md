@@ -1,5 +1,9 @@
 # GiottoLens (development version)
 
+* With no genes picked, transcripts are thinned to a density, like cells drawn as dots: an even
+  sample that fills in as you zoom in. Dense data such as Atera v1 now pans at full frame rate
+  zoomed in. Preference `tx_density` ("Transcript density", default 0.5 a square pixel) sets
+  the density. Picked genes still draw in full once zoomed in.
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.

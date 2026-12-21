@@ -34,6 +34,7 @@
         integer = TRUE),
     polygon_render_distance = list(type = "number", default = 0, min = 0, max = 1e6),
     dot_density = list(type = "number", default = 1, min = 0, max = 100),
+    tx_density = list(type = "number", default = 0.5, min = 0, max = 100),
     slow_warning = list(type = "choice", default = "on", choices = c("on", "off")),
     outline_opacity = list(type = "number", default = 0.8, min = 0, max = 1),
     fill_opacity = list(type = "number", default = 0.9, min = 0, max = 1),
@@ -192,6 +193,11 @@
 #'   screen (default 1): an even sample of the cells, the same in every view,
 #'   that fills in as the view zooms in. Selected cells always draw. `0` draws
 #'   every cell.
+#' * `tx_density` ("Transcript density"): with every transcript shown (no genes
+#'   picked), transcripts are thinned the same way, to at most this many per
+#'   square pixel of the data's extent on screen (default 0.5). With genes
+#'   picked, their transcripts are drawn in full once zoomed in. `0` draws
+#'   every transcript.
 #' * `slow_warning` ("Slow drawing warning"): `"on"` shows a small note at the
 #'   bottom right of the spatial view, once a page, when panning or zooming
 #'   runs well under 60 frames a second, with a link to the Performance

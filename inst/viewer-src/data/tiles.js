@@ -41,10 +41,10 @@ export { fetchTranscriptTile };
 // A transcript tile that failed is retried after this long
 const RETRY_MS = 10000;
 
-// Transcript points are decoded at the sampling stride the zoom tier needs;
-// a tile cached at a coarser stride is fetched again when the view zooms in.
-export const TX_STRIDES = [16, 4, 1, 1];
-export const txStride = () => TX_STRIDES[Math.min(3, Math.max(0, state.txZoomTier))];
+// Transcript points are decoded at the sampling stride the views need
+// (data/schedule.js, data/tx-budget.ts); a tile cached at a coarser stride is
+// fetched again when the view zooms in.
+export const txStride = () => state.txStride;
 
 // A load is aborted (abortTiles()) when its tile leaves the view: its queued
 // or in-flight requests stop and it frees its place for tiles in view.
@@ -96,7 +96,9 @@ export function abortTiles(keep) {
 let _drawKey = '';
 export function invalidateTx() {
   const { genes, colorAll, txPalette } = store.getState();
-  _drawKey = `${genes.join(',')}|${colorAll}|${txPalette}|${state.txZoomTier}`;
+  // With genes picked, tiles are thinned to the stride; otherwise they hold
+  // every point decoded, and the stride only decides what is decoded
+  _drawKey = `${genes.join(',')}|${colorAll}|${txPalette}|${genes.length ? state.txStride : ''}`;
 }
 
 export function txDrawTiles() {
@@ -118,18 +120,23 @@ function buildTileDraw({ pos, geneIdxs, stride: tileStride = 1 }) {
   const filtering = selected.size > 0;
   const useColor  = filtering || colorAll;
   const pal       = PALETTES[txPalette] ?? PALETTES[0];
-  // Tiles may hold finer samples than the current tier needs (decoded when
-  // zoomed in); thin them to the tier
-  const stride    = Math.max(1, Math.round(txStride() / tileStride));
+  const n         = geneIdxs.length;
+  // With every transcript shown, every point decoded, scrambled so any first
+  // k are an even sample (data/tx-budget.ts drawCount()). With genes picked,
+  // tiles holding finer samples than the stride needs (decoded when zoomed
+  // in) are thinned to it.
+  const stride    = filtering ? Math.max(1, Math.round(txStride() / tileStride)) : 1;
+  const step      = filtering ? 0 : scrambleStep(n);
   let count = 0;
-  for (let i = 0; i < geneIdxs.length; i += stride)
+  for (let i = 0; i < n; i += stride)
     if (!filtering || selected.has(geneIdxs[i])) count++;
   if (!count) return null;
   const outPos    = new Float32Array(count * 2);
   const outColors = new Uint8Array(count * 4);
   let off = 0;
-  for (let i = 0; i < geneIdxs.length; i += stride) {
-    const gi = geneIdxs[i];
+  for (let j = 0, r = 0; j < n; j += stride) {
+    const i = step ? r : j, gi = geneIdxs[i];
+    if (step && (r += step) >= n) r -= n;
     if (filtering && !selected.has(gi)) continue;
     outPos[off * 2]     = pos[i * 2];
     outPos[off * 2 + 1] = pos[i * 2 + 1];
@@ -138,7 +145,21 @@ function buildTileDraw({ pos, geneIdxs, stride: tileStride = 1 }) {
     outColors[off * 4 + 2] = c[2]; outColors[off * 4 + 3] = useColor ? 210 : 160;
     off++;
   }
-  return { length: count, pos: outPos, colors: outColors };
+  // `stride`: the points held are every stride-th of the tile's rows;
+  // `scrambled`: in an order whose every prefix is an even sample
+  return { length: count, pos: outPos, colors: outColors, stride: tileStride * stride, scrambled: !filtering };
+}
+
+// The step of a walk over n rows (r -> r + step mod n) that visits each once
+// and spreads every prefix evenly: the golden ratio's share of n, made coprime
+// with n. Rows are in Morton order, so evenly spread rows are evenly spread
+// points.
+export function scrambleStep(n) {
+  if (n < 3) return 1;
+  let s = Math.max(1, Math.round(n * 0.6180339887498949));
+  const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+  while (gcd(s, n) !== 1) s++;
+  return s;
 }
 
 function updateStatus() {
