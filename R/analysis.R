@@ -173,7 +173,7 @@
         return(GiottoClass::setGiotto(g, net, verbose = FALSE))
     }
     xy <- as.data.frame(GiottoClass::getSpatialLocations(g, output = "data.table"))
-    xy <- xy[order(xy$cell_ID), c("cell_ID", "sdimx", "sdimy")]
+    xy <- xy[order(xy$cell_ID), c("cell_ID", "x_index", "y_index")]
     tmp <- tempfile(fileext = ".rds")
     saveRDS(list(xy, params), tmp, compress = FALSE)
     key <- unname(tools::md5sum(tmp))

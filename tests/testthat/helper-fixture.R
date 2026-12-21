@@ -113,8 +113,8 @@ lens_bins_fixture <- local({
         grid <- expand.grid(col = 0:29, row = 0:29)
         a  <- 10 * pi / 180
         xy <- data.frame(
-            sdimx = 2 * (grid$col * cos(a) - grid$row * sin(a)) + 50,
-            sdimy = 2 * (grid$col * sin(a) + grid$row * cos(a)) - 80,
+            x_index = 2 * (grid$col * cos(a) - grid$row * sin(a)) + 50,
+            y_index = 2 * (grid$col * sin(a) + grid$row * cos(a)) - 80,
             cell_ID = sprintf("bin_%02d_%02d", grid$row, grid$col)
         )
         m <- matrix(rep(c(1, 0, 0, 1), length.out = 2L * nrow(xy)), 2L,

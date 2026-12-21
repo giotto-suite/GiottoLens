@@ -17,7 +17,7 @@ lens_analysis_fixture <- local({
         rate <- matrix(1, 60L, length(ids))
         for (k in 1:3) rate[(k - 1L) * 10L + 1:10, type == c("A", "B", "C")[k]] <- 12
         m <- matrix(stats::rpois(length(rate), rate), 60L, dimnames = list(genes, ids))
-        xy <- data.frame(sdimx = grid$col * 10, sdimy = -grid$row * 10, cell_ID = ids)
+        xy <- data.frame(x_index = grid$col * 10, y_index = -grid$row * 10, cell_ID = ids)
         g <- sw(GiottoClass::giotto())
         g <- sw(GiottoClass::setGiotto(g, GiottoClass::createExprObj(
             Matrix::Matrix(m, sparse = TRUE), spat_unit = "cell", feat_type = "rna",

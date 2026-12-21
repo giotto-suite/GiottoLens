@@ -1,5 +1,6 @@
 # GiottoLens (development version)
 
+* Reads spatial locations as `x_index` / `y_index` (GiottoClass 0.9.1).
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.
