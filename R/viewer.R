@@ -347,8 +347,8 @@ serve_lens <- function(...) {
 # has array_row and array_col.
 .spat_locations <- function(x, spat_unit) {
     sl <- GiottoClass::getSpatialLocations(x, spat_unit = spat_unit, output = "data.table")
-    xy <- data.frame(cell_ID = as.character(sl$cell_ID), x = as.numeric(sl$sdimx),
-        y = as.numeric(sl$sdimy))
+    xy <- data.frame(cell_ID = as.character(sl$cell_ID), x = as.numeric(sl$x_index),
+        y = as.numeric(sl$y_index))
     bad <- !is.finite(xy$x) | !is.finite(xy$y)
     if (any(bad)) {
         message("[launch_lens] ", sum(bad), " cell(s) without a location are not shown")

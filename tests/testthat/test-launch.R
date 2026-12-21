@@ -398,8 +398,8 @@ test_that("R evaluates rules on the cells of the object shown", {
     expect_length(v$selection, 100L)
     v$set_object(bx$g, spat_unit = "bin", feat_type = NULL, discard = TRUE)
     v$select(box)
-    expect_length(v$selection, sum(bx$xy$sdimx >= 0 & bx$xy$sdimx <= 100 &
-        bx$xy$sdimy >= -100 & bx$xy$sdimy <= 0))
+    expect_length(v$selection, sum(bx$xy$x_index >= 0 & bx$xy$x_index <= 100 &
+        bx$xy$y_index >= -100 & bx$xy$y_index <= 0))
     expect_true(all(startsWith(v$selection, "bin_")))
     expect_length(list.files(lens_priv(v)$session, "^cells-"), 1L)
 })
