@@ -24,8 +24,8 @@ export const state = {
   pending:   new Map(),     // "layer:idx" → AbortController of the load in flight
   failed:    new Map(),     // transcript tile → time it failed (retried later)
 
-  // Transcript zoom tier (stride sampling), see data/tiles.js txDrawTiles()
-  txZoomTier: -1,
+  // Transcript decode stride: every n-th point (data/tx-budget.ts)
+  txStride: 16,
 
   // In-progress drawing and measuring, shown in one spatial view: strokes in
   // the one drawn in (`drawView`), the ruler and transcript lasso in the one

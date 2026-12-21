@@ -16,6 +16,7 @@ import { drawMode, noteSwaps, noteLodPx, noteLod } from '../perf/hooks.ts';
 import { viewportSize } from '../ui/dom.js';
 import { showCellTooltip, hideCellTooltip } from '../ui/tooltip.js';
 import { cellMarkLayer, drawnMark, polygonsOn, drawsPolygons, cellsInView, outlineScale, markRadius, dotShare, cellRanks } from './marks.ts';
+import { budgeted, txShare, drawCount } from '../data/tx-budget.ts';
 import { prefs } from '../core/prefs.ts';
 import { setHoverTargets } from '../ui/cell-hover.ts';
 import { liveView } from '../selection/live.ts';
@@ -320,9 +321,11 @@ export function renderLayers(view) {
   // Transcript points
   const txSampleEl = view.el.txSample;
   if (!inOverview && s.layers.tx.show && s.layers.tx.alpha > 0) {
-    const tier = Math.min(3, Math.max(0, state.txZoomTier));
-    const label = ['1/16', '1/4', null, null][tier];
-    if (txSampleEl) txSampleEl.textContent = label ? `tx ${label}` : '';
+    // The share of the points drawn: the budget's (data/tx-budget.ts), else
+    // the zoom tier's stride
+    const share = budgeted() ? txShare(view, viewState.zoom) : 1 / state.txStride;
+    const label = share >= 1 ? '' : budgeted() ? `${+(share * 100).toPrecision(2)}%` : `1/${state.txStride}`;
+    if (txSampleEl) txSampleEl.textContent = label && `tx ${label}`;
     const radius = Math.max(0.5, Math.min(1.5, viewState.zoom - TRANSCRIPT_ZOOM_THRESHOLD + 0.5));
     for (const tx of txDrawTiles()) {
       if (view.sample != null && txTileSample(Number(tx.key.slice(12))) !== view.sample) continue;
@@ -332,6 +335,8 @@ export function renderLayers(view) {
           getPosition:  { value: tx.pos,    size: 2 },
           getFillColor: { value: tx.colors, size: 4, normalized: true },
         } })),
+        // A scrambled tile draws its first points: the budget's share of them
+        ...(tx.scrambled && { numInstances: drawCount(share, tx) }),
         opacity: s.layers.tx.alpha,
         getRadius: radius, radiusUnits: 'pixels', radiusMinPixels: 0.5,
       }));

@@ -10,7 +10,8 @@ import { TRANSCRIPT_ZOOM_THRESHOLD, MAX_TRANSCRIPT_TILES } from '../core/constan
 import { drawsPolygons, polygonsOn, cellsInView } from '../render/marks.ts';
 import { widen, nearestFirst, trimPolygons } from './poly-cache.ts';
 import { tileCache } from '../perf/hooks.ts';
-import { visibleTiles, loadTile, abortTiles, invalidateTx, txStride } from './tiles.js';
+import { visibleTiles, loadTile, abortTiles, invalidateTx } from './tiles.js';
+import { TX_STRIDES, budgeted, txShare, shareStride } from './tx-budget.ts';
 import { requestRender } from '../render/schedule.js';
 import { updateScalebar, viewportSize } from '../ui/dom.js';
 import { viewCellCount } from '../render/samples.ts';
@@ -42,14 +43,18 @@ export function updateTiles() {
       for (const t of ts) if (!polyTiles.has(t.index)) polyTiles.set(t.index, t);
     }
     if (layers.tx.show && txLayer && viewState.zoom >= TRANSCRIPT_ZOOM_THRESHOLD) {
-      txViews.push(viewState);
+      txViews.push(view);
       for (const t of visibleTiles(viewState, viewTiles(view, txLayer.tiles), size)) txTiles.set(t.index, t);
     }
   }
-  // One sampling tier for all views: the finest any of them needs, so a tile
-  // is decoded once (a coarser view draws more points than it needs)
-  const tier = Math.max(...(txViews.length ? txViews : views.map(v => v.viewState)).map(txTier));
-  if (tier !== state.txZoomTier) { state.txZoomTier = tier; invalidateTx(); }
+  // One decode stride for all views: the finest any of them needs, so a tile
+  // is decoded once (a coarser view thins it further). With every transcript
+  // shown, the budget's (data/tx-budget.ts); with genes picked, the zoom tier's.
+  const strideOf = budgeted()
+    ? v => shareStride(txShare(v, v.viewState.zoom))
+    : v => TX_STRIDES[txTier(v.viewState)];
+  const stride = Math.min(...(txViews.length ? txViews : views).map(strideOf));
+  if (stride !== state.txStride) { state.txStride = stride; invalidateTx(); }
   const inScope   = new Set([
     ...[...polyTiles.keys()].map(i => `polygons:${i}`),
     ...[...txTiles.keys()].map(i => `transcripts:${i}`),
@@ -71,10 +76,9 @@ export function updateTiles() {
 
   if (txViews.length) {
     // Nearest to a view's centre first
-    const dist = t => Math.min(...txViews.map(({ target: [cx, cy] }) =>
+    const dist = t => Math.min(...txViews.map(({ viewState: { target: [cx, cy] } }) =>
       Math.hypot((t.xmin + t.xmax) / 2 - cx, (t.ymin + t.ymax) / 2 - cy)));
     const txPending = [...state.pending.keys()].filter(k => k.startsWith('transcripts:')).length;
-    const stride = txStride();
     [...txTiles.values()]
       .filter(t => !(state.cache.get(`transcripts:${t.index}`)?.stride <= stride) && !state.pending.has(`transcripts:${t.index}`))
       .sort((a, b) => dist(a) - dist(b))

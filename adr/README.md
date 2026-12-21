@@ -95,3 +95,4 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0042](0042-polygon-render-distance-optional-off-by-default.md) | The polygon render distance is optional, off by default | Proposed | 2026-12-11 |
 | [0045](0045-a-gmulti-is-one-object-its-samples-placed-per-tile.md) | A giottoMulti is shown as one object, its samples placed per tile | Proposed | 2026-12-18 |
 | [0046](0046-several-spatial-views-each-may-show-one-sample.md) | Several spatial views share the cells; each has its own camera, rule and sample | Proposed | 2026-12-18 |
+| [0047](0047-transcripts-thinned-to-a-density-from-a-scrambled-prefix.md) | With every transcript shown, transcripts are thinned to a density, drawn as a scrambled prefix | Proposed | 2026-12-21 |

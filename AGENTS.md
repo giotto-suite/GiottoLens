@@ -76,6 +76,7 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               catalog.ts (the object's sources, fetched once), items.ts (item keys, the
               item cache, fields: a column or an item),
               tiles.js, schedule.js, wkb.ts, tx-decode.ts + tx-worker.ts + tx-pool.js,
+              tx-budget.ts (transcript density and decode stride, adr/0047),
               images.ts (pixel sources per level), j2k.ts + img-worker.ts + img-pool.ts,
               registration.ts (affines, landmark fit, flips and turns)
   selection/  rules.ts (evaluate/combine/masks), geometry.ts, selection.ts (tools),

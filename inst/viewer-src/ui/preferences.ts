@@ -74,6 +74,8 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
       title: 'Ticked: in a dataset with more cells than the max, cells draw as dots until the scale bar shows this length or less, then as their polygons. Unticked: polygons draw wherever the cells on screen are within the max.' },
     { id: 'dot_density', label: 'Dot density', kind: 'number', min: 0, max: 100, step: 0.25,
       title: 'Zoomed out, cells drawn as dots are thinned to at most this many per square pixel of the data on screen, an even sample that fills in as you zoom in. 0: every cell.' },
+    { id: 'tx_density', label: 'Transcript density', kind: 'number', min: 0, max: 100, step: 0.25,
+      title: 'With no genes picked, transcripts are thinned to at most this many per square pixel of the data on screen, an even sample that fills in as you zoom in. Picked genes draw in full once zoomed in. 0: every transcript.' },
     { id: 'slow_warning', label: 'Slow drawing warning', kind: 'check',
       title: 'A note at the bottom right of the spatial view when panning or zooming drops well under 60 frames a second, pointing here.' },
   ] }] },

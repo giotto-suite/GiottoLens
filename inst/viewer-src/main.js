@@ -179,7 +179,7 @@ async function main() {
   store.subscribe(s => s.layers, () => { invalidateTx(); updateTiles(); });
   store.subscribe(s => s.cellMark, () => updateTiles());
   onPrefs((next, prev) => {
-    if (['polygons_max_cells', 'polygon_render_distance', 'draw_polygons']
+    if (['polygons_max_cells', 'polygon_render_distance', 'draw_polygons', 'tx_density']
         .some(k => next[k] !== prev[k]))
       updateTiles();
     if (next.dot_density !== prev.dot_density || next.overview !== prev.overview
@@ -187,6 +187,9 @@ async function main() {
   });
   store.subscribe(s => [s.genes, s.txPalette, s.colorAll], invalidateTx,
     { equalityFn: (a, b) => a.every((v, i) => v === b[i]) });
+  // Picking the first gene or dropping the last switches the transcript
+  // budget off or on (data/tx-budget.ts), and with it the decode stride
+  store.subscribe(s => s.genes.length === 0, () => updateTiles());
   followTheme();
 
   initAnnotations();
