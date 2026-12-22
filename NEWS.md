@@ -59,6 +59,11 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* A run can be kept in the lineage: "Keep as a snapshot" (`analyses()$keep(id)`) saves the
+  object its steps made, its groups in the cell metadata, as a kept child of the snapshot
+  shown, offered to open; "To the workflow" (`analyses()$to_workflow(id)`) makes its steps a
+  workflow tab continuing from that snapshot, ending with a Save step.
+
 * An analyses drawer (the tools rail's flask, swapped with the workflow's): an icon per
   analysis with its count of runs, and the run shown with its values and a run button.
   Picking an analysis shows the tissue and the run's results side by side, the other panes

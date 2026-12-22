@@ -2363,8 +2363,16 @@ LensViewer <- R6::R6Class("LensViewer",
             root <- paste0("snapshot:", private$snapshot)
             hooks <- list(root = root, session = private$session_columns(),
                 on_change = function(wf) private$runs_changed())
+            src <- private$project
             private$lens_runs <- .LensRuns$new(make = function() make(NULL, hooks),
-                on_change = function(runs) private$runs_changed())
+                on_change = function(runs) private$runs_changed(),
+                host = list(session = private$session_id,
+                    snapshots = function() GiottoDisk::snapshotInfo(src),
+                    from = function() {
+                        info <- GiottoDisk::snapshotInfo(src)
+                        list(name = info$name[info$tag == private$snapshot][1L], tag = private$snapshot)
+                    },
+                    workflows = function() self$workflows()))
         },
         # A run's view of the session's own columns: the categorical columns of
         # the viewer's metadata, keyed by their file (named by content), and
@@ -2678,6 +2686,15 @@ LensViewer <- R6::R6Class("LensViewer",
                     stats::setNames(list(dat$value), one(dat$param)))),
                 analyses_run = runs$start(one(dat$run)),
                 analyses_rename = runs$rename(one(dat$run), one(dat$label)),
+                analyses_keep = runs$keep(one(dat$run)),
+                analyses_to_workflow = runs$to_workflow(one(dat$run)),
+                # The snapshot a run was kept as, shown: its session (adr/0044)
+                analyses_open_kept = {
+                    kept <- runs$list()$kept[runs$list()$id == one(dat$run)]
+                    if (!length(kept) || is.na(kept)) stop("[analyses_open_kept] that run is not kept",
+                        call. = FALSE)
+                    self$checkout(kept)
+                },
                 analyses_remove = runs$remove(one(dat$run)))
         }, error = function(e) {
             private$report("error", conditionMessage(e))
@@ -4725,7 +4742,8 @@ LensViewer <- R6::R6Class("LensViewer",
                         analysis_history = , analysis_feature = , analysis_open =
                             priv$analysis_message(ws, parsed$type, dat),
                         analyses_open = , analyses_add = , analyses_set = , analyses_run = ,
-                        analyses_rename = , analyses_remove =
+                        analyses_rename = , analyses_remove = , analyses_keep = ,
+                        analyses_to_workflow = , analyses_open_kept =
                             priv$analyses_message(ws, parsed$type, dat),
                         workflow_open = , workflow_add = , workflow_move = , workflow_remove = , workflow_set = ,
                         workflow_note = ,

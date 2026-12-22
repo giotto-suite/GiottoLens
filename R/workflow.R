@@ -954,6 +954,23 @@
     out
 }
 
+# The object of object key `okey` saved as kept snapshot `name` of its project
+# (an analysis run kept to the lineage, R/analyses.R), in the worker that holds
+# it: nothing crosses to R's main session. Returns its tag.
+.cw_keep <- function(g, okey, name, extra, session, state = NULL, checkpoint = NULL) {
+    w <- if (is.null(state)) get0(".lens_c", envir = globalenv(), inherits = FALSE) else state
+    if (is.null(w) || is.null(w$get)) stop("lens_missing_input")
+    obj <- w$get(g, okey, w, checkpoint)
+    if (is.null(obj)) stop("lens_missing_input")
+    if (length(w$in_memory(obj)))
+        stop("it holds polygons or points in memory, which a snapshot cannot keep")
+    saved <- suppressMessages(GiottoDisk::snapshotSave(obj@source, obj, name = name, keep = TRUE,
+        creator = "GiottoLens", session = session,
+        method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds",
+        extra = extra, verbose = FALSE))
+    unlist(saved@versions$snapshot)[[1L]]
+}
+
 # One feature's `values` per cell in the object of object key `okey` (the
 # object a step read): an item the viewer reads to colour the cells by a gene
 # of a result
@@ -2455,6 +2472,18 @@
                 out <- merge(out, m, by = "cell_ID", all = TRUE, sort = FALSE)
             }
             out
+        },
+
+        # The object after the last object step saved as kept snapshot `name`
+        # (`extra`, `session` as snapshotSave() takes them), after running the
+        # workflow; returns its tag
+        keep = function(name, extra = list(), session = NULL) {
+            self$run()
+            pl <- Filter(function(e) e$object && is.null(e$blocked), private$plan())
+            if (!length(pl)) stop("[LensWorkflow$keep] no step made an object to keep", call. = FALSE)
+            okey <- pl[[length(pl)]]$okey
+            private$runner$call(.cw_keep, list(okey = okey, name = name, extra = extra,
+                session = session, checkpoint = private$checkpoint_of(okey)), label = "steps: keep")
         },
 
         # The object after the last object step, after running the workflow
