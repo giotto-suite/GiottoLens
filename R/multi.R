@@ -88,7 +88,7 @@
 # A sample's native extent (xmin, xmax, ymin, ymax): its cells', else its
 # points'
 .sample_extent <- function(l) {
-    if (!is.null(l$gpolygons)) return(unlist(l$gpolygons@spatVector@params$disk_extent))
+    if (!is.null(l$gpolygons)) return(unlist(l$gpolygons@geometry@params$disk_extent))
     if (!is.null(l$locations)) return(c(range(l$locations$xy$x), range(l$locations$xy$y)))
     unlist(l$gpoints@spatVector@params$disk_extent)
 }
@@ -136,7 +136,7 @@
         next_index <- 0L
         for (i in seq_along(samples)) {
             l <- samples[[i]]
-            store <- l$gpolygons@spatVector
+            store <- l$gpolygons@geometry
             cells <- .build_cells(store)
             tb <- cells$table
             p <- .apply_affine(l$m, tb$x, tb$y)
@@ -254,7 +254,7 @@
     mounts <- list()
     for (i in seq_along(samples)) {
         l <- samples[[i]]
-        if (!is.null(l$gpolygons)) mounts[[paste0("polygons-", i)]] <- l$gpolygons@spatVector@path
+        if (!is.null(l$gpolygons)) mounts[[paste0("polygons-", i)]] <- l$gpolygons@geometry@path
         if (!is.null(l$gpoints)) mounts[[paste0("transcripts-", i)]] <- l$gpoints@spatVector@path
     }
     mounts

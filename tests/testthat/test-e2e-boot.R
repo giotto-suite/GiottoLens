@@ -83,7 +83,7 @@ test_that("an object in memory is written into a project and drawn from untiled 
     sw <- function(...) suppressMessages(suppressWarnings(...))
     g <- sw(GiottoClass::giotto())
     g <- sw(GiottoClass::setGiotto(g, GiottoClass::createGiottoPolygon(
-        GiottoDisk::storeRead(fx$gpolygons@spatVector, output = "terra"), name = "cell",
+        GiottoDisk::storeRead(fx$gpolygons@geometry, output = "terra"), name = "cell",
         verbose = FALSE), verbose = FALSE))
     g <- sw(GiottoClass::setGiotto(g, GiottoClass::createGiottoPoints(
         GiottoDisk::storeRead(fx$gpoints@spatVector, output = "terra"), verbose = FALSE),

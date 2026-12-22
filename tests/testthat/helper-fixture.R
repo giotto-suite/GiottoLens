@@ -41,8 +41,9 @@ lens_fixture <- local({
     pv  <- terra::vect(sq(cen$x, cen$y))
     pv$poly_ID <- sprintf("cell_%03d", seq_len(nrow(cen)))
     gpolygons <- sw(GiottoClass::createGiottoPolygon(pv, name = "cell", verbose = FALSE))
-    pgs <- sw(GiottoDisk::storeWrite(GiottoDisk::parquetGeomStore(), gpolygons[]))
-    gpolygons@spatVector <- sw(GiottoDisk::storeWrite(
+    pgs <- sw(GiottoDisk::storeWrite(GiottoDisk::parquetGeomStore(),
+        GiottoClass::as.terra(gpolygons)))
+    gpolygons@geometry <- sw(GiottoDisk::storeWrite(
         GiottoDisk::parquetGeomTileStore(), pgs, threshold = 30L))
 
     meta <- data.frame(
