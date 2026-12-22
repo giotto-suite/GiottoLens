@@ -37,9 +37,13 @@
     public = list(
         # `make()`: a new run's workflow (rooted at the snapshot shown, with the
         # session's columns); `on_change(runs)`: after any change
-        initialize = function(make, on_change = NULL) {
+        # `host`: what keeping a run needs of the viewer: list(from() (the
+        # snapshot shown: name, tag), snapshots() (the project's), session,
+        # workflows() (its workflow project))
+        initialize = function(make, on_change = NULL, host = NULL) {
             private$make <- make
             private$on_change <- on_change
+            private$host <- host
         },
 
         # The analyses offered: id, label, kind, icon, brief
@@ -87,12 +91,14 @@
         # Run `id`'s workflow: set its steps' values, read its results
         get = function(id) private$run_of(id, "LensRuns$get")$wf,
 
-        # The runs: id, analysis, label, name (its columns' prefix), status
+        # The runs: id, analysis, label, name (its columns' prefix), status,
+        # kept (the snapshot it was kept as, NA if not)
         list = function() {
             rs <- unname(private$runs)
             data.frame(id = vapply(rs, `[[`, "", "id"), analysis = vapply(rs, `[[`, "", "analysis"),
                 label = vapply(rs, `[[`, "", "label"), name = vapply(rs, `[[`, "", "name"),
-                status = vapply(rs, function(r) private$status(r$wf), ""), row.names = NULL)
+                status = vapply(rs, function(r) private$status(r$wf), ""),
+                kept = vapply(rs, function(r) r$kept$name %||% NA_character_, ""), row.names = NULL)
         },
 
         rename = function(id, label) {
@@ -109,6 +115,46 @@
             private$runs[[id]] <- NULL
             private$changed()
             invisible(self)
+        },
+
+        # Keep run `id` in the lineage: the object its steps made (its group
+        # columns, networks, enrichments) saved as a kept child of the snapshot
+        # shown, named `name` (default: the run's name, made free). The run
+        # stays, marked with it. Returns the snapshot's name
+        keep = function(id, name = NULL) {
+            site <- "LensRuns$keep"
+            r <- private$run_of(id, site)
+            if (!identical(private$status(r$wf), "done"))
+                stop("[", site, "] '", r$label, "' has not run since it last changed: run it first",
+                    call. = FALSE)
+            taken <- private$taken_names()
+            if (is.null(name)) {
+                name <- r$name
+                n <- 1L
+                while (name %in% taken) name <- paste0(r$name, "_", n <- n + 1L)
+            } else if (!is.character(name) || length(name) != 1L ||
+                    !grepl("^[A-Za-z0-9_-]{1,64}$", name) || name %in% taken)
+                stop("[", site, "] `name` must be a free snapshot name: letters, digits, '_' or '-'",
+                    call. = FALSE)
+            from <- private$host$from()
+            tag <- r$wf$keep(name, session = private$host$session, extra = list(lens_kept = list(
+                analysis = r$analysis, run = r$label, from = from$tag)))
+            private$runs[[id]]$kept <- list(name = name, tag = tag, at = as.numeric(Sys.time()))
+            private$changed()
+            invisible(name)
+        },
+
+        # Run `id`'s steps as a workflow of the lineage: a new tab of the
+        # workflow project continuing from the snapshot shown, its values as
+        # the run's, ending with a Save step. Returns the tab's id
+        to_workflow = function(id) {
+            r <- private$run_of(id, "LensRuns$to_workflow")
+            set <- private$host$workflows()
+            tab <- set$add(r$label, input = private$host$from()$name)
+            ch <- set$get(tab)
+            ch$restore(r$wf$snapshot(), function(f) NULL)
+            ch$add("save", params = list(name = r$name))
+            invisible(tab)
         },
 
         # The runs' per-cell outputs, as viewer columns named `<run name>_<column>`
@@ -132,7 +178,7 @@
             runs = unname(lapply(private$runs, function(r) {
                 ws <- r$wf$state()
                 list(id = r$id, analysis = r$analysis, label = r$label, name = r$name,
-                    status = private$status(r$wf), busy = isTRUE(ws$busy),
+                    kept = r$kept$name, status = private$status(r$wf), busy = isTRUE(ws$busy),
                     ready = !identical(ws$ready, FALSE), steps = ws$steps %||% list())
             }))),
 
@@ -143,7 +189,8 @@
         # file in result_tables()
         snapshot = function() list(version = 1L, seq = private$seq,
             runs = unname(lapply(private$runs, function(r) list(id = r$id, analysis = r$analysis,
-                label = r$label, name = r$name, created = r$created, workflow = r$wf$snapshot())))),
+                label = r$label, name = r$name, created = r$created, kept = r$kept,
+                workflow = r$wf$snapshot())))),
         result_tables = function() unlist(lapply(unname(private$runs), function(r)
             r$wf$result_tables()), recursive = FALSE),
 
@@ -163,8 +210,9 @@
                 }
                 wf <- private$make()
                 left <- c(left, wf$restore(r$workflow, read_table))
+                kept <- if (is.list(r$kept) && one(r$kept$name) && one(r$kept$tag)) r$kept[c("name", "tag", "at")]
                 private$runs[[r$id]] <- list(id = r$id, analysis = r$analysis, label = r$label,
-                    name = private$free_name(r$label), wf = wf,
+                    name = private$free_name(r$label), wf = wf, kept = kept,
                     created = if (is.numeric(r$created)) r$created else as.numeric(Sys.time()))
             }
             private$seq <- max(c(0L, as.integer(snap$seq),
@@ -182,7 +230,10 @@
     private = list(
         make = NULL,
         on_change = NULL,
+        host = NULL,
         runs = list(),
+        # Snapshot names taken in the project, deleted ones included
+        taken_names = function() as.character(private$host$snapshots()$name),
         seq = 0L,
 
         run_of = function(id, site) {

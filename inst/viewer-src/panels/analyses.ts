@@ -34,6 +34,7 @@ interface StepState {
 }
 interface Run {
   id: string; analysis: string; label: string; name: string; status: string; busy: boolean;
+  kept?: string | null;    // the snapshot it was kept as in the lineage
   ready: boolean; steps: StepState[];
 }
 interface AnalysesState { catalog: Analysis[]; runs: Run[] }
@@ -156,7 +157,37 @@ function drawMain(main: HTMLElement): void {
   run.type = 'button';
   run.disabled = !isConnected() || r.busy || r.status === 'done';
   run.addEventListener('click', () => sendToR('analyses_run', { run: r.id }));
-  main.append(run);
+  main.append(run, keepBlock(r));
+}
+
+// Keeping a run in the lineage: a child snapshot of the one shown (offered
+// to open, not opened), or its steps as a workflow of the lineage
+function keepBlock(r: Run): HTMLElement {
+  const box = el('div', 'as-keep');
+  const done = r.status === 'done' && isConnected();
+  const keep = el('button', 'an-btn as-keep-btn', 'Keep as a snapshot') as HTMLButtonElement;
+  keep.type = 'button';
+  keep.title = 'save the object this run made as a kept child of the snapshot shown';
+  keep.disabled = !done || r.busy;
+  keep.addEventListener('click', () => sendToR('analyses_keep', { run: r.id }));
+  const wf = el('button', 'an-btn as-to-wf', 'To the workflow') as HTMLButtonElement;
+  wf.type = 'button';
+  wf.title = 'its steps as a new workflow tab, continuing from the snapshot shown, ending with a Save step';
+  wf.disabled = !isConnected();
+  wf.addEventListener('click', () => sendToR('analyses_to_workflow', { run: r.id }));
+  box.append(keep, wf);
+  if (r.kept) {
+    const line = el('div', 'as-kept');
+    line.append(el('span', '', `kept as ${r.kept}`));
+    const open = el('button', 'an-btn as-open-kept', 'open') as HTMLButtonElement;
+    open.type = 'button';
+    open.title = "show that snapshot: this one's work is kept with it";
+    open.disabled = !isConnected();
+    open.addEventListener('click', () => sendToR('analyses_open_kept', { run: r.id }));
+    line.append(open);
+    box.append(line);
+  }
+  return box;
 }
 
 // The analysis's runs: the one shown, a new one, its name, removal
@@ -165,7 +196,7 @@ function switcher(a: Analysis, r: Run | null): HTMLElement {
   bar.append(el('span', 'as-title', a.label));
   const sel = el('select', 'as-runs') as HTMLSelectElement;
   for (const x of runsOf(a.id)) {
-    const o = el('option', '', `${x.label} · ${x.status}`) as HTMLOptionElement;
+    const o = el('option', '', `${x.label} · ${x.status}${x.kept ? ' · kept' : ''}`) as HTMLOptionElement;
     o.value = x.id;
     o.selected = x.id === r?.id;
     sel.append(o);

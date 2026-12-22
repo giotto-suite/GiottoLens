@@ -111,3 +111,71 @@ test_that("an analysis picked in its drawer shows the tissue and its results sid
     expect_false(br$js("!!document.querySelector('.as-results')"))
     expect_length(br$errors(), 0L)
 })
+
+test_that("a run is kept in the lineage as a child snapshot, or as a workflow tab", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    priv <- lens_priv(v)
+    home <- priv$snapshot
+    runs <- v$analyses()
+    id <- runs$add("niches", params = list(composition = list(groups = "band"), niches = list(k = 3)))
+    expect_error(runs$keep(id), "has not run since")
+    suppressMessages(runs$run(id))
+    expect_error(runs$keep(id, name = "bad name"), "free snapshot name")
+
+    # A kept child: the run's object, its niches in its cell metadata
+    name <- suppressMessages(runs$keep(id))
+    expect_identical(name, "niches_1")
+    info <- GiottoDisk::snapshotInfo(priv$project)
+    row <- info[info$name == name, ]
+    expect_true(row$keep)
+    expect_identical(row$extra[[1L]]$lens_kept$from, home)
+    expect_identical(row$extra[[1L]]$lens_kept$run, "Niches 1")
+    g <- suppressMessages(GiottoClass::loadGiotto(td, name = name, verbose = FALSE))
+    expect_identical(as.vector(table(GiottoClass::pDataDT(g)$niche)), c(200L, 200L, 200L))
+    # The run stays, marked with it; a second keep takes a free name
+    expect_identical(runs$list()$kept, name)
+    expect_identical(suppressMessages(runs$keep(id)), "niches_1_2")
+    expect_identical(priv$snapshot, home)
+
+    # Its steps as a workflow of the lineage, continuing from the snapshot shown
+    tab <- runs$to_workflow(id)
+    ch <- v$workflows()$get(tab)
+    expect_identical(ch$steps()$id, c("spatial_network", "composition", "niches", "save"))
+    expect_identical(ch$input()$tag, home)
+    expect_identical(ch$snapshot()$spine[[3L]]$values$k, runs$get(id)$snapshot()$spine[[3L]]$values$k)
+})
+
+test_that("the drawer keeps a run as a snapshot, offered to open", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    runs <- v$analyses()
+    id <- runs$add("niches", params = list(composition = list(groups = "band"), niches = list(k = 3)))
+    br$js("document.querySelector('.tool-btn[data-act=analyses]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.as-icon[data-analysis=niches]')", 30))
+    br$js("document.querySelector('.as-icon[data-analysis=niches]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.as-keep-btn')", 30))
+    expect_true(br$js("document.querySelector('.as-keep-btn').disabled"))
+    suppressMessages(runs$run(id))
+    expect_true(browser_wait(br, "!document.querySelector('.as-keep-btn').disabled", 30))
+    home <- lens_priv(v)$snapshot
+    br$js("document.querySelector('.as-keep-btn').click()")
+    expect_true(pump_until(function() identical(runs$list()$kept, "niches_1"), 120))
+    expect_true(browser_wait(br, "document.querySelector('.as-kept')?.textContent.includes('niches_1')", 30))
+    # Offered, not opened; open shows it
+    expect_identical(lens_priv(v)$snapshot, home)
+    br$js("document.querySelector('.as-open-kept').click()")
+    expect_true(pump_until(function() !identical(lens_priv(v)$snapshot, home), 60))
+    expect_length(br$errors(), 0L)
+})

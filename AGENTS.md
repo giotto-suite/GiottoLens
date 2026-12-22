@@ -337,6 +337,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   the viewer's categorical columns (`session_columns()`: items `src = "session:<file>"`,
   keyed by content); `.cw_card(columns =)` puts them on the object by cell ID first.
   Workflows never get that hook: they never read viewer state.
+- Keeping a run (`$keep()`, page `analyses_keep`) saves the object after its last object step
+  as a kept child snapshot, in the worker that holds it (`.cw_keep()`; `extra$lens_kept` =
+  analysis, run, the snapshot it came from); the run is marked `kept`. `$to_workflow()`
+  (`analyses_to_workflow`) adds a tab of the workflow project continuing from the snapshot
+  shown, restores the run's steps into it and ends it with a Save step.
 - `explore(step, wf)` (page: `workflow_explore`) switches the viewer to the snapshot a done
   step made (`snapshot_of()`): a Save step's by name, or its checkpoint kept as a snapshot of
   its own (`explored()`: `<step>_explored`, `keep = TRUE`, `extra$lens_explore` = the
@@ -577,7 +582,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 22)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 23)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.

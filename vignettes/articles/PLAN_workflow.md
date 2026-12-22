@@ -739,7 +739,11 @@ into analysis modules, in a session on one snapshot.
    columns with it. **Built (2026-12-22)**: adr/0045, panels/analyses.ts. One `analyses`
    module for every analysis, its results drawn by result shape through `views.ts`; no pin
    to dock yet.
-5. Keep: child snapshot from a session; module steps to a workflow tab.
+5. Keep: child snapshot from a session; module steps to a workflow tab. **Built
+   (2026-12-22)**, differently from "Keeping results" above: the kept snapshot is the run's
+   own object after its last object step, saved in the worker (`.cw_keep()`), so it holds
+   what the run made (its group column under its own name, networks, enrichments) without
+   copying the session's columns onto the snapshot shown. Pair tables in `@misc`: later.
 6. Then the pair-enrichment and feature-list modules; pair tables into `@misc`.
 
 ### Decided (2026-12-15)
