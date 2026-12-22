@@ -984,7 +984,7 @@
 # is returned as `checkpoint` (none for an object with terra objects in memory).
 .cw_card <- function(g, code, object, report, key, okey, parent, p, writes, rebase, alt,
                      keep, state = NULL, inputs = list(), checkpoint = NULL, save = NULL,
-                     cp = NULL) {
+                     cp = NULL, columns = NULL) {
     w <- if (is.null(state)) get0(".lens_c", envir = globalenv(), inherits = FALSE) else state
     if (is.null(w) || is.null(w$get)) stop("lens_missing_input")
     before <- w$get(g, parent, w, checkpoint)
@@ -999,6 +999,9 @@
     run_env <- function() {
         env <- new.env(parent = globalenv())
         env$g <- before
+        # An analysis run's session columns, by cell ID (R/analyses.R)
+        if (!is.null(columns)) env$g <- GiottoClass::addCellMetadata(before,
+            new_metadata = columns, by_column = TRUE, column_cell_ID = "cell_ID")
         for (n in names(inputs)) assign(n, inputs[[n]], envir = env)
         env
     }
@@ -1132,12 +1135,13 @@
                               cap_mb = getOption("GiottoLens.analysis_cache_mb", 4096),
                               selections = NULL, input = NULL, resolve = NULL,
                               on_saved = NULL, check_save = NULL, checkpoints = NULL,
-                              save_name = NULL, writable = NULL) {
+                              save_name = NULL, writable = NULL, session = NULL) {
             if (is.null(root) && is.null(input))
                 stop("[LensWorkflow] a workflow needs a `root` or an `input`", call. = FALSE)
             private$runner <- runner
             private$on_change <- on_change
             private$selections <- selections
+            private$session <- session
             private$root <- root
             private$from <- input
             private$resolve <- resolve %||% function(name) NA_character_
@@ -2531,6 +2535,7 @@
         loose = list(),          # detached steps by id: as spine's, and group; in order
         clip = NULL,             # what $copy() took: list(steps, nodes, wires)
         selections = NULL,       # list(names(), freeze(name), frozen(key), ids(key))
+        session = NULL,          # an analysis run's: list(items(), values(names)), R/analyses.R
         value_nodes = list(),    # value nodes by name: list(name, type, value (R))
         view_list = list(),      # view nodes by id: list(id, step, result, view)
         view_seq = 0L,
@@ -2937,6 +2942,13 @@
                 private$from$name)
             root <- root %||% "snapshot:"
             avail <- lapply(private$info$items, function(it) c(it, list(src = root)))
+            # An analysis run's: the session's own columns (R/analyses.R), keyed
+            # by their content; the object's of the same name win
+            if (!is.null(private$session)) {
+                have <- vapply(avail, function(it) paste(it$kind, it$name), "")
+                avail <- c(avail, Filter(function(it) !paste(it$kind, it$name) %in% have,
+                    private$session$items()))
+            }
             parent <- root
             cells <- root
             blocked_above <- NULL
@@ -3099,6 +3111,7 @@
                 e$needs <- needs
                 e$inputs <- Filter(function(it) is.null(it$by) && !identical(it$kind, "variable"),
                     reads)
+                e$reads <- reads
                 # The steps that wrote what it reads (the object shown: none)
                 e$from <- unique(unlist(lapply(reads, `[[`, "by")))
                 e$bound <- bound
@@ -3296,6 +3309,11 @@
                 rebase = e$declared && !step$changes_cells, alt = e$alt,
                 keep = unique(c(e$keep, private$recent)),
                 inputs = lapply(e$selections, function(key) private$selections$ids(key)),
+                columns = {
+                    cols <- unique(unlist(lapply(e$reads, function(it)
+                        if (startsWith(it$src %||% "", "session:")) it$name)))
+                    if (length(cols)) private$session$values(cols)
+                },
                 checkpoint = private$checkpoint_of(e$parent), save = e$save,
                 cp = if (e$object && !is.null(private$checkpoints) &&
                     isTRUE(getOption("GiottoLens.workflow_checkpoints", TRUE)))

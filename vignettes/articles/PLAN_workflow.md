@@ -731,7 +731,9 @@ into analysis modules, in a session on one snapshot.
 2. Explore on a workflow step (Save step's snapshot or checkpoint). **Built (2026-12-15)**: a
    checkpoint is not pinned in place (reruns overwrite its name) but kept as a snapshot of its
    own, `<step>_explored`, reused when explored again (`viewer$explore()`, `explored()`).
-3. Session-owned workflows (the module's engine), results to metadata and tables.
+3. Session-owned workflows (the module's engine), results to metadata and tables. **Built
+   (2026-12-22)**: R/analyses.R, `viewer$analyses()`; runs read session columns (the
+   workflow engine's `session` hook). A stale run shows no columns.
 4. The analyses drawer (icons, counts, swap with the workflow), runs and their switcher,
    `viewer$analyses()`; the two-pane module layout; niches first. Runs reading session
    columns with it.

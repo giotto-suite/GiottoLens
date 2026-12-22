@@ -59,6 +59,11 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* Analysis runs (`viewer$analyses()`): niches, spatial interactions, spatial genes and
+  co-expression modules run on the snapshot shown as runs of their own, kept with its session
+  rather than the workflow. A run's cell columns are named after it, and a run can group by
+  another run's columns or any categorical column in the viewer.
+
 * Explore: a workflow step that has run shows the object it made in the viewer (its button,
   or `viewer$explore(step)`). A Save step's snapshot is opened; another step's checkpoint is
   kept as a snapshot of its own (`<step>_explored`) so a rerun does not replace it, and is

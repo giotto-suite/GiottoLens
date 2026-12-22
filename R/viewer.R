@@ -1879,6 +1879,16 @@ LensViewer <- R6::R6Class("LensViewer",
             ch
         },
 
+        #' @description Experimental: the analysis runs of the snapshot shown
+        #'   (its session's, adr/0044): short workflows seeded from an analysis
+        #'   (`catalog()`: niches, spatial interactions, spatial genes,
+        #'   co-expression), rooted at the snapshot and kept with the session's
+        #'   work. A run's per-cell outputs are viewer columns named
+        #'   `<run name>_<column>`; its steps may read the session's own columns.
+        #' @returns The runs (an internal R6 object: `catalog()`, `add()`,
+        #'   `run()`, `start()`, `get()`, `list()`, `rename()`, `remove()`)
+        analyses = function() private$start_runs("LensViewer$analyses"),
+
         #' @description Experimental: show the object a workflow step made, from
         #'   its snapshot: a Save step's, or the checkpoint of an object step,
         #'   kept as a snapshot of its own (`<step>_explored`, `keep = TRUE`) so
@@ -2344,6 +2354,46 @@ LensViewer <- R6::R6Class("LensViewer",
             function(id, hooks) do.call(.LensWorkflow$new, c(list(runner,
                 spat_unit = cat$spat_unit, feat_type = ft), hooks))
         },
+        # ── Analysis runs (R/analyses.R) ──
+        lens_runs = NULL,
+        runs_meta = NULL,
+        start_runs = function(site) {
+            if (!is.null(private$lens_runs)) return(private$lens_runs)
+            make <- private$workflow_maker(site)
+            root <- paste0("snapshot:", private$snapshot)
+            hooks <- list(root = root, session = private$session_columns(),
+                on_change = function(wf) private$runs_changed())
+            private$lens_runs <- .LensRuns$new(make = function() make(NULL, hooks),
+                on_change = function(runs) private$runs_changed())
+        },
+        # A run's view of the session's own columns: the categorical columns of
+        # the viewer's metadata, keyed by their file (named by content), and
+        # their values by cell ID
+        session_columns = function() list(
+            items = function() {
+                cols <- Filter(function(cl) identical(cl$kind, "categorical"),
+                    private$cached_meta$columns %||% list())
+                lapply(cols, function(cl) list(kind = "cell_group", name = cl$name,
+                    src = paste0("session:", basename(cl$url %||% cl$name))))
+            },
+            values = function(names) {
+                df <- data.frame(cell_ID = private$cell_ids)
+                for (n in names) df[[n]] <- as.character(private$meta_column(n))
+                df
+            }),
+        # The runs' columns shown, and the work written
+        runs_changed = function() {
+            m <- if (!is.null(private$lens_runs)) private$lens_runs$meta()
+            if (!identical(m, private$runs_meta)) {
+                private$runs_meta <- m
+                private$own_columns("analyses", m %||% data.frame(cell_ID = character()))
+            }
+        },
+        close_runs = function() {
+            if (!is.null(private$lens_runs)) private$lens_runs$cancel()
+            private$lens_runs <- private$runs_meta <- NULL
+        },
+
         # What a workflow project needs of the viewer
         workflow_host = function() {
             src <- private$project
@@ -3563,7 +3613,9 @@ LensViewer <- R6::R6Class("LensViewer",
             col_types = private$col_types, added = unname(private$added_args),
             de = lapply(names(private$de), function(id) c(list(id = id,
                 file = paste0("de/", id, ".parquet")),
-                private$de[[id]][setdiff(names(private$de[[id]]), "table")]))),
+                private$de[[id]][setdiff(names(private$de[[id]]), "table")])),
+            analyses = if (!is.null(private$lens_runs) && private$lens_runs$has_work())
+                private$lens_runs$snapshot()),
         work_sig = function() .bundle_json(private$state_list()),
 
         bundle_info = function(kind) list(format = .bundle_format, kind = kind,
@@ -3587,6 +3639,12 @@ LensViewer <- R6::R6Class("LensViewer",
             for (d in st$de) {
                 f <- file.path(w, d$file)
                 if (!file.exists(f)) arrow::write_parquet(private$de[[d$id]]$table, f)
+            }
+            # Analysis runs' tables, written once: named by their step's key
+            if (!is.null(st$analyses)) for (t in private$lens_runs$result_tables()) {
+                f <- file.path(w, t$file)
+                dir.create(dirname(f), showWarnings = FALSE)
+                if (!file.exists(f)) arrow::write_parquet(t$table, f)
             }
             .write_json_atomic(st, file.path(w, "state.json"))
             if (!is.null(private$config_json))
@@ -3800,6 +3858,20 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             seqs <- suppressWarnings(as.integer(sub("^de-", "", names(private$de))))
             private$de_seq <- max(c(0L, seqs), na.rm = TRUE)
+            # Analysis runs, rooted at the snapshot shown: their tables from the
+            # bundle, checked as add() checks them
+            if (is.list(st$analyses)) {
+                read_table <- function(f) {
+                    p <- .bundle_file(w, f)
+                    if (!is.null(p)) tryCatch(as.data.frame(arrow::read_parquet(p)),
+                        error = function(e) NULL)
+                }
+                left <- tryCatch(private$start_runs(site)$restore(st$analyses, read_table),
+                    error = function(e) paste("the analysis runs:", conditionMessage(e)))
+                left <- left[!startsWith(left, "the results of")]
+                if (length(left)) dropped <- c(dropped, paste("from the analyses:",
+                    paste(unique(left), collapse = ", ")))
+            }
             # A workflow saved with the work before workflows had projects of
             # their own (adr/0043): moved into a new workflow project of the
             # user's, once per save, as its first workflow
@@ -4223,6 +4295,7 @@ LensViewer <- R6::R6Class("LensViewer",
         # is shown again (adr/0017). Keeping Lens work is a save's job;
         # set_object() refuses to drop work unless told to.
         clear_object = function(aside = NULL) {
+            private$close_runs()
             private$close_analysis()
             private$added_images <- list()
             private$added_args   <- list()
@@ -4269,6 +4342,8 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(self$registration)) parts <- c(parts, "image registration")
             if (!is.null(private$lens_analysis) && private$lens_analysis$has_work())
                 parts <- c(parts, "an analysis")
+            nr <- if (!is.null(private$lens_runs)) nrow(private$lens_runs$list()) else 0L
+            if (nr) parts <- c(parts, sprintf("%d analysis run%s", nr, if (nr == 1L) "" else "s"))
             if (length(parts)) paste(parts, collapse = ", ")
         },
 

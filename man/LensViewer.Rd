@@ -98,6 +98,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
     \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
     \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
+    \item \href{#method-LensViewer-analyses}{\code{LensViewer$analyses()}}
     \item \href{#method-LensViewer-explore}{\code{LensViewer$explore()}}
     \item \href{#method-LensViewer-workflows}{\code{LensViewer$workflows()}}
     \item \href{#method-LensViewer-workflow_projects}{\code{LensViewer$workflow_projects()}}
@@ -1812,6 +1813,27 @@ shown as columns of the viewer.
 \code{add_template()}, \code{set()}, \code{note()}, \code{add_code()}, \code{set_code()}, \code{accept()},
 \code{move()}, \code{remove()}, \code{add_node()}, \code{connect()}, \code{run()}, \code{start()}, \code{code()},
 \code{gobject()})
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-analyses"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-analyses}{}}}
+\subsection{\code{LensViewer$analyses()}}{
+  Experimental: the analysis runs of the snapshot shown
+(its session's, adr/0044): short workflows seeded from an analysis
+(\code{catalog()}: niches, spatial interactions, spatial genes,
+co-expression), rooted at the snapshot and kept with the session's
+work. A run's per-cell outputs are viewer columns named
+\verb{<run name>_<column>}; its steps may read the session's own columns.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$analyses()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The runs (an internal R6 object: \code{catalog()}, \code{add()},
+\code{run()}, \code{start()}, \code{get()}, \code{list()}, \code{rename()}, \code{remove()})
   }
 }
 
