@@ -118,6 +118,7 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               saved.ts (saved selections, the selection panel's lower section;
               saved-model.ts its helpers),
               analysis.js + analysis-model.ts (the Analysis panel, in the left tray: drawer.ts),
+              analyses.ts (the analyses drawer and an analysis module's results pane),
               picker.ts (the popover a field picks a column or an item with),
               register.ts, annotations.ts (the annotations' list)
   test/       vitest (+ fixtures/)
@@ -320,6 +321,12 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   while the hash of its text is in the R user's accepted list (`.code_accepted()`, option
   `GiottoLens.accepted_code` for the file); `add_code()`, `set_code()` and `accept()` add to
   it; nothing read from a project does.
+- The analyses drawer (`DRAWERS.analyses`, panels/analyses.ts) is swapped with the
+  Analysis panel's from the tools rail. It shows `analyses_state` (R's `$state()`, sent after
+  a run's columns, on `ready` and on `analyses_open`) and sends `analyses_add`, `_set`,
+  `_run`, `_rename`, `_remove`; the page keeps only store `analysis` and `analysisRuns`.
+  Picking an analysis enters module `analyses` and colours by the run's first group column
+  (`<run name>_<column>`) once the viewer has it.
 - Analysis runs (`private$lens_runs`, `.LensRuns` in R/analyses.R) are the session's, not
   a workflow project's: each a `.LensWorkflow` from `workflow_maker()`, rooted at
   `snapshot:<tag>` of the snapshot shown, seeded from its analysis's template. They only
@@ -570,7 +577,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 21)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 22)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -742,7 +749,10 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   at a time (store `module`): the tray's rail offers its controls only (`offered()`), the
   controls shown are kept per module (`trayShown[module]`, `''` without one), and its view's
   pane is maximized (`focusView()`, which gives the pane its width back on leaving).
-  `applyModule()` applies the store's module, also once images open. The tools rail's
+  `applyModule()` applies the store's module, also once images open. A module with `views`
+  (the analyses module, adr/0045) shows them side by side instead: `showViews()` docks the
+  others right of the first and hides every other group (`setVisible(false)`);
+  `releaseViews()` unhides them, and runs for any module without `views`. The tools rail's
   modules button, the tray's leave button and R's `set_module()` enter and leave one; landmark
   mode enters registration. The panels toggle (the bottom bar's right end, `initPanelsToggle()`) is `focusView('spatial')` with the tray hidden:
   focus before the dock widens, let go after it narrows.

@@ -218,7 +218,7 @@ function helpButton(step, p) {
 // A step's parameters: the basic ones, then the advanced ones under a toggle
 // that shows how many differ from their defaults
 const advancedOpen = new Set();     // steps (or dialog/<step>) with Advanced open
-function paramsBlock(step, send, key, rerender = refresh) {
+export function paramsBlock(step, send, key, rerender = refresh) {
   const box = el('div', 'an-params');
   const shown = step.params.filter(p => paramShown(step, p));
   for (const p of shown) if (!p.advanced) box.append(paramRow(step, p, send));
@@ -294,7 +294,7 @@ function paramRow(step, p, send) {
 
 // A result table: filter, sort by a header click, a click on a gene row
 // colors the cells by it (`onFeat(gene)` when given, else the analysis's)
-function tableBlock(stepId, t, onFeat = null) {
+export function tableBlock(stepId, t, onFeat = null) {
   const key = `${stepId}/${t.id}`;
   if (!tableState.has(key)) tableState.set(key, { filter: '', sort: null, desc: true });
   const ts = tableState.get(key);

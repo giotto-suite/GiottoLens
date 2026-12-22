@@ -42,6 +42,7 @@ import { setDrawerHidden } from './drawer.ts';
 import { moduleView } from './modules.ts';
 import { createSpatialPanel } from '../spatial/view.ts';
 import { createWorkflowPanel } from './workflow-editor.ts';
+import { createResultsPanel } from './analyses.ts';
 // @ts-ignore: plain JS module
 import { abortAllTiles } from '../data/schedule.js';
 
@@ -65,6 +66,9 @@ const TYPES = {
   density:     { create: createDensityPanel, meta: true },
   table:       { create: createTablePanel, meta: true },
   workflow:    { create: createWorkflowPanel, single: true, module: true,
+                 available: () => !!state.cells && !!state.manifest?.catalog },
+  // An analysis module's results, beside the spatial view (panels/analyses.ts)
+  results:     { create: createResultsPanel, single: true, module: true,
                  available: () => !!state.cells && !!state.manifest?.catalog },
 } satisfies Record<string, PanelType>;
 export type PanelKind = keyof typeof TYPES | 'spec';
@@ -456,6 +460,40 @@ function markAlone(group: DockviewGroupPanel, maximized: boolean): void {
   const view = moduleView();
   group.element.classList.toggle('lens-module-view',
     maximized && !!view && group.panels.some(x => x.id === view));
+}
+
+// A module with views side by side (an analysis module: the spatial view and
+// its results, adr/0045): those panes shown, the first where it is and the
+// others docked right of it, and every other group hidden rather than a pane
+// maximized, as dockview maximizes one group only. releaseViews() gives the
+// hidden groups back; a layout restored with groups hidden and no such module
+// on gets them back too.
+export function showViews(ids: string[]): void {
+  if (!dock || !ids.length) return;
+  focusView(null);
+  const [first, ...rest] = ids;
+  const added: string[] = [];
+  let p = dock.getPanel(first);
+  if (!p && isSingle(first) && available(first as BuiltinKind)) { showBuiltin(first as BuiltinKind); p = dock.getPanel(first); }
+  if (!p) return;
+  for (const id of rest) {
+    if (dock.getPanel(id) || !isSingle(id) || !available(id as BuiltinKind)) continue;
+    keptSizes ??= dock.groups.map(g => ({ group: g, width: g.api.width, height: g.api.height }));
+    actions.setPanelClosed(id, false);
+    dock.addPanel({ id, component: id, title: id, position: { referencePanel: first, direction: 'right' } });
+    added.push(id);
+  }
+  const keep = new Set(ids.map(id => dock!.getPanel(id)?.group).filter(Boolean));
+  for (const g of dock.groups) g.api.setVisible(keep.has(g));
+  // Once the others are hidden, as hiding them shares out their width: the
+  // tissue keeps most of it
+  if (dockHost) for (const id of added)
+    dock.getPanel(id)?.group.api.setSize({ width: Math.round(dockHost.clientWidth * 0.38) });
+  for (const id of ids) dock.getPanel(id)?.api.setActive();
+}
+export function releaseViews(): void {
+  if (!dock) return;
+  for (const g of dock.groups) if (!g.api.isVisible) g.api.setVisible(true);
 }
 
 // A module's view taken out as the module is left: the panes as they were,

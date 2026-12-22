@@ -2388,6 +2388,9 @@ LensViewer <- R6::R6Class("LensViewer",
                 private$runs_meta <- m
                 private$own_columns("analyses", m %||% data.frame(cell_ID = character()))
             }
+            # After the columns: the page colours by a run's column once it has it
+            if (!is.null(private$lens_runs) && self$connected())
+                private$broadcast(.encode_ws_message("analyses_state", private$lens_runs$state()))
         },
         close_runs = function() {
             if (!is.null(private$lens_runs)) private$lens_runs$cancel()
@@ -2661,6 +2664,24 @@ LensViewer <- R6::R6Class("LensViewer",
             private$report("error", conditionMessage(e))
             # The page shows what R has, not the change it asked for
             private$workflow_changed()
+        }),
+        # A message for the analysis runs from the analyses drawer
+        # (panels/analyses.ts); `analyses_open` sets them up and sends them
+        analyses_message = function(ws, type, dat) tryCatch({
+            runs <- private$start_runs("LensViewer")
+            one <- function(x) if (is.character(x) && length(x) == 1L && !is.na(x)) x else
+                stop("[", type, "] expected one string", call. = FALSE)
+            switch(type,
+                analyses_open = private$runs_changed(),
+                analyses_add = runs$add(one(dat$analysis)),
+                analyses_set = do.call(runs$get(one(dat$run))$set, c(list(one(dat$step)),
+                    stats::setNames(list(dat$value), one(dat$param)))),
+                analyses_run = runs$start(one(dat$run)),
+                analyses_rename = runs$rename(one(dat$run), one(dat$label)),
+                analyses_remove = runs$remove(one(dat$run)))
+        }, error = function(e) {
+            private$report("error", conditionMessage(e))
+            private$runs_changed()
         }),
         # A message for the analysis from a tab: `analysis_open` makes one
         analysis_message = function(ws, type, dat) {
@@ -4684,6 +4705,8 @@ LensViewer <- R6::R6Class("LensViewer",
                             if (!is.null(priv$lens_analysis)) priv$lens_analysis$on_ready(ws)
                             if (!is.null(priv$lens_workflows))
                                 ws$send(.encode_ws_message("workflow_state", priv$lens_workflows$state()))
+                            if (!is.null(priv$lens_runs))
+                                ws$send(.encode_ws_message("analyses_state", priv$lens_runs$state()))
                             if (length(priv$waiting))
                                 ws$send(.encode_ws_message("claim_request",
                                     list(waiting = length(priv$waiting))))
@@ -4701,6 +4724,9 @@ LensViewer <- R6::R6Class("LensViewer",
                         analysis_region = , analysis_run = , analysis_add = , analysis_remove = ,
                         analysis_history = , analysis_feature = , analysis_open =
                             priv$analysis_message(ws, parsed$type, dat),
+                        analyses_open = , analyses_add = , analyses_set = , analyses_run = ,
+                        analyses_rename = , analyses_remove =
+                            priv$analyses_message(ws, parsed$type, dat),
                         workflow_open = , workflow_add = , workflow_move = , workflow_remove = , workflow_set = ,
                         workflow_note = ,
                         workflow_explore = ,
@@ -4878,11 +4904,11 @@ print.lens_description <- function(x, ...) {
 # and scatter-2, ... for charts added in the viewer) are the viewer's, so
 # push_panel() cannot take them. Keep in step with TYPES in panels/dock.ts.
 # The modules (panels/modules.ts MODULES)
-.lens_modules <- c("registration", "workflow")
+.lens_modules <- c("registration", "workflow", "analyses")
 
 .lens_builtin_panels <- c("spatial", "tools", "scatter", "histogram", "density", "table", "cells",
     "transcripts", "selection", "data", "analysis", "images", "register", "annotations",
-    "layers", "workflow", "library")
+    "layers", "workflow", "library", "analyses", "results")
 
 .check_panel_id <- function(id, arg = "id", builtin_ok = FALSE) {
     if (!is.character(id) || length(id) != 1L || !grepl("^[A-Za-z0-9_.-]{1,64}$", id))

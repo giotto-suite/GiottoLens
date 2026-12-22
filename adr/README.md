@@ -95,3 +95,4 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0042](0042-polygon-render-distance-optional-off-by-default.md) | The polygon render distance is optional, off by default | Proposed | 2026-12-11 |
 | [0043](0043-workflows-connect-through-saves-in-workflow-projects.md) | Workflows connect only through saves, and live in workflow projects per lineage | Proposed | 2026-12-14 |
 | [0044](0044-each-snapshot-has-its-own-session-kept-across-switches.md) | Each snapshot has its own session, kept when the viewer switches away | Proposed | 2026-12-15 |
+| [0045](0045-analysis-modules-show-two-views-side-by-side.md) | Analysis modules show the tissue and their results side by side, other panes hidden | Proposed | 2026-12-22 |

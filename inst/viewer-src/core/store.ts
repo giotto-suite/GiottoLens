@@ -90,6 +90,8 @@ export interface Config {
   drawer: string | null;        // the panel open in the left tray (panels/drawer.ts, adr/0032); null: closed
   drawerWidth: number | null;   // px, the left tray as dragged; null: DRAWER_WIDTH
   workflowLayout: WorkflowLayout;   // the Analysis panel's workflow (panels/workflow.ts): steps in full, a line each, or glyphs in a narrow tray
+  analysis: string | null;      // the analysis whose module is shown (panels/analyses.ts); null: none picked
+  analysisRuns: Record<string, string>;   // the run shown, by analysis
   workflowSpace: WorkflowSpace | null;   // the workflow editor as panned and zoomed; null: fitted when opened
   libraryClosed: string[];      // the library flyout's sections closed by hand (panels/workflow.ts)
   layerSections: Record<string, boolean>;   // the layers panel's sections opened or closed by hand (panels/layers.ts)
@@ -150,6 +152,8 @@ export const initialConfig = (): Config => ({
   drawer: null,
   drawerWidth: null,
   workflowLayout: 'full',
+  analysis: null,
+  analysisRuns: {},
   workflowSpace: null,
   libraryClosed: [],
   layerSections: {},
@@ -359,6 +363,14 @@ export const actions = {
   setDrawer(id: string | null) { set({ drawer: id }); },
   setDrawerWidth(width: number | null) { set({ drawerWidth: width }); },
   setWorkflowLayout(layout: WorkflowLayout) { set({ workflowLayout: layout }); },
+  setAnalysis(id: string | null) { set({ analysis: id }); },
+  setAnalysisRun(analysis: string, run: string | null) {
+    set(s => {
+      const runs = { ...s.analysisRuns };
+      if (run) runs[analysis] = run; else delete runs[analysis];
+      return { analysisRuns: runs };
+    });
+  },
   setWorkflowSpace(space: WorkflowSpace | null) { set({ workflowSpace: space }); },
   setLibraryClosed(ids: string[]) { set({ libraryClosed: ids }); },
   setLayerSection(id: string, open: boolean) {

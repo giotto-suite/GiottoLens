@@ -25,6 +25,7 @@ import type { PanelCtx, PanelHandle } from './dock.ts';
 import { sash } from './tray.ts';
 // @ts-ignore: plain JS module
 import { createAnalysisPanel } from './analysis.js';
+import { createAnalysesPanel } from './analyses.ts';
 
 export interface DrawerCtx extends PanelCtx {
   setNarrow(on: boolean): void;
@@ -43,6 +44,10 @@ interface DrawerPanel {
 // A giotto object shown: R has a catalog, and an analysis can run on it
 const DRAWERS = {
   analysis: { create: createAnalysisPanel, title: 'analysis',
+              available: () => !!state.cells && !!state.manifest?.catalog },
+  // The analyses of the session (panels/analyses.ts): swapped with the
+  // workflow's, as the workflow is the lineage's
+  analyses: { create: createAnalysesPanel, title: 'analyses',
               available: () => !!state.cells && !!state.manifest?.catalog },
 } satisfies Record<string, DrawerPanel>;
 export type DrawerId = keyof typeof DRAWERS;

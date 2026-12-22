@@ -736,7 +736,9 @@ into analysis modules, in a session on one snapshot.
    workflow engine's `session` hook). A stale run shows no columns.
 4. The analyses drawer (icons, counts, swap with the workflow), runs and their switcher,
    `viewer$analyses()`; the two-pane module layout; niches first. Runs reading session
-   columns with it.
+   columns with it. **Built (2026-12-22)**: adr/0045, panels/analyses.ts. One `analyses`
+   module for every analysis, its results drawn by result shape through `views.ts`; no pin
+   to dock yet.
 5. Keep: child snapshot from a session; module steps to a workflow tab.
 6. Then the pair-enrichment and feature-list modules; pair tables into `@misc`.
 

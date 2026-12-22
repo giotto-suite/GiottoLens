@@ -68,3 +68,46 @@ test_that("analysis runs are kept with the session's work and come back with its
     expect_identical(vapply(priv$cached_meta$columns, `[[`, "", "name"), "niches_1_niche")
     expect_identical(as.vector(table(back$get(id)$result("niches")$meta$niche)), c(200L, 200L, 200L))
 })
+
+test_that("an analysis picked in its drawer shows the tissue and its results side by side", {
+    skip_on_cran()
+    fx <- lens_analysis_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(fx$mem, feat_type = NULL, open = FALSE, project = td))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    br <- lens_browser(v$url, width = 1600, height = 900)
+    on.exit(br$close(), add = TRUE)
+    expect_true(pump_until(function() v$connected(), 30))
+    # Groups dockview shows (a hidden one's view loses class `visible`)
+    groups <- "Array.from(document.querySelectorAll('.dv-groupview')).filter(g => g.parentElement.classList.contains('visible')).length"
+    shown <- br$js(groups)
+    expect_gt(shown, 1L)
+
+    # The drawer swaps with the workflow's; an analysis picked makes a run and
+    # enters its module: the spatial view and the results, the rest hidden
+    br$js("document.querySelector('.tool-btn[data-act=analyses]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.as-icon[data-analysis=niches]')", 30))
+    br$js("document.querySelector('.as-icon[data-analysis=niches]').click()")
+    runs <- v$analyses()
+    expect_true(pump_until(function() nrow(runs$list()) == 1L, 30))
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().module === 'analyses'", 30))
+    expect_true(browser_wait(br, "!!document.querySelector('.as-results')", 30))
+    expect_identical(br$js(groups), 2L)
+    expect_true(browser_wait(br, "!!document.querySelector('.as-step[data-step=composition]')", 30))
+
+    # Run from R: its results drawn, the tissue coloured by its niches
+    id <- runs$list()$id
+    runs$get(id)$set("composition", groups = "band")
+    runs$get(id)$set("niches", k = 3)
+    suppressMessages(runs$run(id))
+    expect_true(browser_wait(br, "!!document.querySelector('.as-result[data-result=composition] svg')", 60))
+    expect_true(browser_wait(br, "window.__giottolens.store.getState().colorBy === 'niches_1_niche'", 30))
+    expect_match(br$js("document.querySelector('.as-icon[data-analysis=niches] .as-count')?.textContent ?? ''"), "1")
+
+    # Left: the panes it hid come back, its results go
+    br$js("window.__giottolens.actions.setModule(null)")
+    expect_true(browser_wait(br, paste(groups, "===", shown), 30))
+    expect_false(br$js("!!document.querySelector('.as-results')"))
+    expect_length(br$errors(), 0L)
+})
