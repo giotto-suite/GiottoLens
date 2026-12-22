@@ -59,6 +59,11 @@
   `viewer$benchmark()` to record frames along a fixed camera path and `viewer$draw_mode()` to
   compare drawing methods.
 
+* An analyses drawer (the tools rail's flask, swapped with the workflow's): an icon per
+  analysis with its count of runs, and the run shown with its values and a run button.
+  Picking an analysis shows the tissue and the run's results side by side, the other panes
+  hidden until you leave it, and colours the cells by the run's groups (adr/0045).
+
 * Analysis runs (`viewer$analyses()`): niches, spatial interactions, spatial genes and
   co-expression modules run on the snapshot shown as runs of their own, kept with its session
   rather than the workflow. A run's cell columns are named after it, and a run can group by

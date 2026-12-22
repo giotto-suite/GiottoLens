@@ -124,6 +124,18 @@
             out
         },
 
+        # For the page: the analyses offered, and each run with its steps as
+        # its workflow's state() gives them
+        state = function() list(
+            catalog = unname(lapply(.module_analyses(), function(a)
+                a[c("id", "label", "kind", "icon", "brief")])),
+            runs = unname(lapply(private$runs, function(r) {
+                ws <- r$wf$state()
+                list(id = r$id, analysis = r$analysis, label = r$label, name = r$name,
+                    status = private$status(r$wf), busy = isTRUE(ws$busy),
+                    ready = !identical(ws$ready, FALSE), steps = ws$steps %||% list())
+            }))),
+
         has_work = function() length(private$runs) > 0L,
         cancel = function() for (r in private$runs) r$wf$cancel(),
 

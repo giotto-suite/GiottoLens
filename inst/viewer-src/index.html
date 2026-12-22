@@ -316,6 +316,28 @@
       font-family: monospace; font-size: 11px; white-space: pre; user-select: text;
     }
     .wf-code-new { border-style: dashed; border-color: var(--fg-4); }
+    /* The analyses drawer and an analysis module's results (panels/analyses.ts) */
+    .as-root { display: flex; height: 100%; min-height: 0; }
+    .as-rail { flex: 0 0 40px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; border-right: 1px solid var(--bg-3); }
+    .as-icon { position: relative; width: 30px; height: 30px; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--fg-2); cursor: pointer; }
+    .as-icon:hover { color: var(--fg-0); background: var(--bg-2); }
+    .as-icon.active { color: var(--fg-0); border-color: var(--fg-4); background: var(--bg-2); }
+    .as-icon svg { width: 16px; height: 16px; }
+    .as-count { position: absolute; right: -2px; bottom: -2px; min-width: 12px; padding: 0 2px; border-radius: 6px; background: var(--bg-3); color: var(--fg-1); font-size: 9px; line-height: 12px; text-align: center; }
+    .as-main { flex: 1; min-width: 0; overflow: auto; padding: 6px 8px; }
+    .as-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
+    .as-title { font-weight: 600; color: var(--fg-0); margin-right: 4px; }
+    .as-runs, .as-name { min-width: 0; flex: 1 1 90px; background: var(--bg-2); border: 1px solid var(--bg-3); border-radius: 3px; color: var(--fg-1); font: inherit; font-size: 11px; padding: 1px 4px; }
+    .as-step { border-top: 1px solid var(--bg-3); padding: 5px 0; }
+    .as-step-hd { display: flex; align-items: center; gap: 6px; }
+    .as-step-label { font-weight: 600; color: var(--fg-1); flex: 1; }
+    .as-run { margin-top: 6px; }
+    .as-remove { padding: 2px 4px; }
+    .as-remove svg { width: 13px; height: 13px; }
+    .as-results { height: 100%; overflow: auto; padding: 8px 10px; }
+    .as-results-title { font-weight: 600; color: var(--fg-0); margin-bottom: 6px; }
+    .as-result { margin-bottom: 12px; }
+    .as-result-title { color: var(--fg-2); margin-bottom: 4px; }
     .wf-step .an-progress { padding: 0 8px 5px 24px; }
     .wf-run, .wf-remove { display: inline-flex; align-items: center; padding: 2px 4px; }
     .wf-run svg, .wf-remove svg { width: 10px; height: 10px; }

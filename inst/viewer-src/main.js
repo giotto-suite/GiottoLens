@@ -32,6 +32,7 @@ import { initDrawer, showDrawer, closeDrawer } from './panels/drawer.ts';
 import { initModules, applyModule } from './panels/modules.ts';
 import { initSaved, savedList } from './panels/saved.ts';
 import { initAnalysis, analysisModel } from './panels/analysis.js';
+import { initAnalyses } from './panels/analyses.ts';
 import { workflowModel } from './panels/workflow.ts';
 import { spatialView } from './spatial/current.ts';
 import { saveView } from './spatial/view.ts';
@@ -223,6 +224,7 @@ async function main() {
 
   // Analysis: the panel opens when R starts one (viewer$analysis())
   initAnalysis({ place: () => showDrawer('analysis') });
+  initAnalyses();
   onMessage('add_image', ({ entry }) => addImage(entry));
 
   onMessage('push_panel', pushPanel);

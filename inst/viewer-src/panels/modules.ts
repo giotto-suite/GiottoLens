@@ -12,13 +12,18 @@ import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
 import type { ControlKind } from './tray.ts';
 import { placeControls, showTray } from './tray.ts';
-import { focusView, closeView } from './dock.ts';
+import { focusView, closeView, showViews, releaseViews } from './dock.ts';
 
 interface Module {
   label: string;
   icon: string;               // lucide's name
   controls: ControlKind[];    // what the tray offers while it is on, all shown at first
   view: string;               // the view the data area shows alone: a single dock panel's kind
+  // Views shown side by side instead, `view` first, the other panes hidden
+  // (an analysis module, adr/0045)
+  views?: string[];
+  // Its controls are the tray's own too (layers), not the module's alone
+  shared?: boolean;
   available(): boolean;
   needs: string;              // what it waits for while not available
   enter?(): void;
@@ -51,6 +56,17 @@ export const MODULES = {
     needs: 'a giotto object',
     exit: () => closeView('workflow'),
   },
+  // An analysis module (panels/analyses.ts): the tissue and the results of the
+  // analysis picked in the analyses drawer, side by side; the run's steps in
+  // the drawer, how cells are drawn in the tray. Entered from the drawer.
+  analyses: {
+    label: 'analysis', icon: 'flask-conical', view: 'spatial', views: ['spatial', 'results'],
+    controls: ['layers'], shared: true,
+    listed: false,
+    available: () => !!state.cells && !!state.manifest?.catalog,
+    needs: 'a giotto object',
+    exit: () => closeView('results'),
+  },
 } satisfies Record<string, Module>;
 export type ModuleId = keyof typeof MODULES;
 const moduleOf = (id: string | null | undefined): Module | undefined =>
@@ -65,7 +81,7 @@ export function activeModule(): ModuleId | null {
 export const moduleControls = (id: ModuleId): ControlKind[] => moduleOf(id)!.controls;
 // Controls only a module offers: not on the tray's rail without it
 export const moduleOnly = (kind: ControlKind): boolean =>
-  Object.values(MODULES as Record<string, Module>).some(m => m.controls.includes(kind));
+  Object.values(MODULES as Record<string, Module>).some(m => !m.shared && m.controls.includes(kind));
 // The view the data area shows alone, while a module is on
 export const moduleView = (): string | null => moduleOf(activeModule())?.view ?? null;
 
@@ -93,13 +109,20 @@ let applied: ModuleId | null = null;
 export function applyModule(): void {
   const on = activeModule();
   if (on !== applied) {
+    // The panes it hid back before its views go, so their sizes are given back
+    if (moduleOf(applied)?.views) releaseViews();
     moduleOf(applied)?.exit?.();
     applied = on;
     if (on) showTray();
     moduleOf(on)?.enter?.();
   }
   placeControls();
-  focusView(moduleView());
+  const views = moduleOf(on)?.views;
+  if (views) showViews(views);
+  else {
+    releaseViews();
+    focusView(moduleView());
+  }
 }
 
 export function initModules(): void {
