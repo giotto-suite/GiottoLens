@@ -95,8 +95,8 @@ test_that("a save that would move the object's data is refused, and nothing chan
     # polygons in a store outside the project, as a disk step leaves them
     g <- fx$g
     gp <- g@spatial_info$cell
-    gp@spatVector <- suppressMessages(GiottoDisk::storeWrite(GiottoDisk::parquetGeomStore(),
-        GiottoDisk::storeRead(gp@spatVector, output = "terra")))
+    gp@geometry <- suppressMessages(GiottoDisk::storeWrite(GiottoDisk::parquetGeomStore(),
+        GiottoDisk::storeRead(gp@geometry, output = "terra")))
     g <- GiottoClass::setGiotto(g, gp, verbose = FALSE)
     expect_error(v$set_object(g), "not saved in its project \\(polygons 'cell'\\).*saveGiotto")
     expect_identical(priv$snapshot, before)

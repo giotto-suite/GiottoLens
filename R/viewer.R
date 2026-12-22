@@ -405,7 +405,7 @@ serve_lens <- function(...) {
     if (!inherits(obj, cls))
         stop(sprintf("[launch_lens] %s must be a %s, not %s",
             what, cls, class(obj)[[1L]]), call. = FALSE)
-    sv <- obj@spatVector
+    sv <- obj[]
     if (!inherits(sv, "parquetGeomStore")) {
         stop(sprintf(paste0("[launch_lens] %s are in memory (%s); GiottoLens ",
             "reads GiottoDisk stores. Pass `project` to write the object into ",

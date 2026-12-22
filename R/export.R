@@ -41,8 +41,8 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
         layers <- mx$layers
         cells <- list(table = mx$table)
     } else if (!is.null(gpolygons)) {
-        cells <- .build_cells(gpolygons@spatVector)
-        layers$cells <- .layer_manifest(gpolygons@spatVector, "polygons", cells$tiles)
+        cells <- .build_cells(gpolygons@geometry)
+        layers$cells <- .layer_manifest(gpolygons@geometry, "polygons", cells$tiles)
         layers$cells$geometry <- TRUE
         # Drawn where the cells' polygons are not (adr/0037)
         layers$cells$mark  <- .cell_mark(cells$table$x, cells$table$y, mark = mark)
@@ -97,7 +97,7 @@ export_manifest <- function(gpoints = NULL, gpolygons = NULL, output) {
 .layer_mounts <- function(gpoints = NULL, gpolygons = NULL, samples = NULL) {
     if (!is.null(samples)) return(.multi_mounts(samples))
     mounts <- list()
-    if (!is.null(gpolygons)) mounts$polygons    <- gpolygons@spatVector@path
+    if (!is.null(gpolygons)) mounts$polygons    <- gpolygons@geometry@path
     if (!is.null(gpoints))   mounts$transcripts <- gpoints@spatVector@path
     mounts
 }
