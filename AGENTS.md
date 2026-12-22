@@ -57,6 +57,8 @@ R/
   selections.R saved selections' names, the comparison job (.selection_de()), its
                expression source (.de_source()) and volcano spec (.de_volcano()),
                adr/0029, adr/0020
+  analyses.R   analysis runs (`viewer$analyses()`, `.LensRuns`): the session's short workflows
+               per analysis module, `.module_analyses()` the analyses offered
   analysis.R   LensAnalysis (step keys rooted at the snapshot, the poll loop over jobs through
                .AnalysisWorker, results to the viewer), the daemon side (.aw_*), adr/0021
   analysis-*.R the analysis steps and catalog: parameters, menu choices, run/result (adr/0022)
@@ -318,6 +320,16 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   while the hash of its text is in the R user's accepted list (`.code_accepted()`, option
   `GiottoLens.accepted_code` for the file); `add_code()`, `set_code()` and `accept()` add to
   it; nothing read from a project does.
+- Analysis runs (`private$lens_runs`, `.LensRuns` in R/analyses.R) are the session's, not
+  a workflow project's: each a `.LensWorkflow` from `workflow_maker()`, rooted at
+  `snapshot:<tag>` of the snapshot shown, seeded from its analysis's template. They only
+  add columns and tables: `meta()` names a run's columns `<run name>_<column>`, shown as
+  owner `"analyses"`; a stale run shows none. They go in `state.json` (`analyses`, tables in
+  `workflow/` of the working bundle, listed by `.bundle_files()`), count in `lens_work()`,
+  are restored by `restore_state()` and closed by `clear_object()`. A run's steps may read
+  the viewer's categorical columns (`session_columns()`: items `src = "session:<file>"`,
+  keyed by content); `.cw_card(columns =)` puts them on the object by cell ID first.
+  Workflows never get that hook: they never read viewer state.
 - `explore(step, wf)` (page: `workflow_explore`) switches the viewer to the snapshot a done
   step made (`snapshot_of()`): a Save step's by name, or its checkpoint kept as a snapshot of
   its own (`explored()`: `<step>_explored`, `keep = TRUE`, `extra$lens_explore` = the
@@ -778,7 +790,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `delete_save()`, `detect_dataset()`, `import_dataset()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,
-`analysis()`, `workflow()`, `workflows()`, `workflow_projects()`, `delete_workflow_project()`, `explore()`,
+`analysis()`, `analyses()`, `workflow()`, `workflows()`, `workflow_projects()`, `delete_workflow_project()`, `explore()`,
 `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
 `lens_bbox()`, `lens_range()`, `lens_categories()`, `lens_compare()`, `lens_cells()`,
 `lens_union()`, `lens_intersect()`. New user-facing capability gets an R method; agent-facing helpers count as

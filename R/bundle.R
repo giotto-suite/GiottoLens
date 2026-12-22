@@ -167,7 +167,10 @@
         vapply(state$pushed %||% list(), function(p) one(p$data_url), ""),
         vapply(state$de %||% list(), function(d) one(d$file), ""),
         unlist(lapply(state$workflow$results %||% list(), function(r)
-            vapply(r$tables %||% list(), one, ""))) %||% character())
+            vapply(r$tables %||% list(), one, ""))) %||% character(),
+        unlist(lapply(state$analyses$runs %||% list(), function(x)
+            lapply(x$workflow$results %||% list(), function(r)
+                vapply(r$tables %||% list(), one, "")))) %||% character())
     files[nzchar(files) & !grepl("(^|/)\\.\\.?(/|$)|\\\\|^/", files)]
 }
 
