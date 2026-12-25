@@ -42,7 +42,7 @@
     reads = function(p) list(),
     check = function(p) if (length(p$param) < 2L) "add an operation from the library",
     chunk = quote(
-        g <- GiottoClass::processData(g, param = .(param),
+        g <- GiottoGenerics::processData(g, param = .(param),
             key = GiottoClass::gkey(slot = "expression",
                 name = .(expression_values$name)), name = .(name))),
     writes = function(p) list(.item("expression", p$name)),
@@ -50,7 +50,7 @@
         p$name, p$expression_values$name, length(p$param) - 1L,
         if (length(p$param) == 2L) "" else "s")))
 
-.process_verb <- c("processData", "GiottoClass")
+.process_verb <- c("processData", "GiottoGenerics")
 
 .oplib_normalize <- function() .operation("normalize", "Normalize",
     brief = "Library size, log and other normalizations (normParam).",
@@ -92,7 +92,7 @@
     only <- function(ids) .pick_params(par, ids)
     .step("hvf", "Highly variable features", kind = "analyze", fun = "calculateHVF",
     brief = "Marks the features that vary most between cells.",
-    methods = .methods(verb = c("analyzeData", "GiottoClass"), list(
+    methods = .methods(verb = c("analyzeData", "GiottoGenerics"), list(
         .method("cov_groups", "cov groups", "covGroupsParam",
             fields = only(c("zscore_threshold", "nr_expression_groups", "expression_threshold"))),
         .method("cov_loess", "cov loess", "covLoessParam",
@@ -123,7 +123,7 @@
 
 .steplib_pca <- function() .step("pca", "PCA", kind = "reduce", fun = "runPCA",
     brief = "Principal components of the expression of each cell.",
-    methods = .methods(verb = c("reduceData", "GiottoClass"), list(
+    methods = .methods(verb = c("reduceData", "GiottoGenerics"), list(
         .method("auto", "auto", "autoPcaParam"), .method("random", "randomized", "randomPcaParam"),
         .method("irlba", "irlba", "irlbaPcaParam"), .method("exact", "exact", "exactPcaParam"))),
     params = c(list(.item_param("expression_values", "expression values", "expression",
@@ -200,7 +200,7 @@
 .steplib_cluster <- function() .step("cluster", "Clusters", kind = "cluster",
     fun = "clusterData",
     brief = "Clusters the cells on a nearest network (Leiden, Louvain).",
-    methods = .methods(ctor = "clusterParam", verb = c("clusterData", "GiottoClass"),
+    methods = .methods(ctor = "clusterParam", verb = c("clusterData", "GiottoGenerics"),
         on = "igraph", list(
         .method("leiden_igraph", "Leiden", "LeidenIgraphClusParam", ctor = "clusterParam",
             spec = list(weights = NULL, initial_membership = NULL,
@@ -223,7 +223,7 @@
         p
     },
     chunk = quote(
-        g <- GiottoClass::clusterData(g, param = .(method_call), name = .(name),
+        g <- GiottoGenerics::clusterData(g, param = .(method_call), name = .(name),
             nn_network_to_use = .(network$type), network_name = .(network$name),
             set_seed = .(set_seed), seed_number = .(seed_number))),
     writes = function(p) list(.item("cell_group", p$name)),
@@ -363,7 +363,7 @@
                 list(show_if = list(null = "covariate")))),
             .advanced(utils::modifyList(.num("n_groups", "covariate groups", 10, c(2, 50),
                 min = 2, integer = TRUE), list(show_if = list(null = "covariate")))))
-        .methods(verb = c("analyzeData", "GiottoClass"), on = "giotto",
+        .methods(verb = c("analyzeData", "GiottoGenerics"), on = "giotto",
             ctor = "spatAutoCorParam", list(
             .method("moran", "Moran's I", "moranParam", ctor = "spatAutoCorParam",
                 spec = autocor, fields = covariate),
@@ -600,7 +600,7 @@
     .step("markers", "Markers", kind = "analyze", fun = "findMarkers_one_vs_all",
     derived = "call",
     brief = "The genes that tell groups of cells apart: each group from the rest, or one set from another.",
-    methods = .methods(verb = c("analyzeData", "GiottoClass"), list(
+    methods = .methods(verb = c("analyzeData", "GiottoGenerics"), list(
         .method("scran", "scran", "scranMarkersParam",
             fields = when(only(c("pval", "logFC")), "each")),
         .method("gini", "Gini", "giniMarkersParam",

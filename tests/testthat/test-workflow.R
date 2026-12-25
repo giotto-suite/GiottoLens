@@ -81,7 +81,7 @@ test_that("a Process step runs its steps as Giotto param objects", {
     r <- lens_workflow_local()
     ch <- lens_workflow_preprocess(r$ch)
     code <- gsub("\\s+", " ", ch$code())
-    expect_match(code, paste0("g <- GiottoClass::processData(g, param = list(Giotto::normParam(",
+    expect_match(code, paste0("g <- GiottoGenerics::processData(g, param = list(Giotto::normParam(",
         "\"library\", scalefactor = 6000), Giotto::normParam(\"log\", base = 2, offset = 1)), ",
         "key = GiottoClass::gkey(slot = \"expression\", name = \"raw\"), ",
         "name = \"normalized\")"), fixed = TRUE)
@@ -314,7 +314,7 @@ test_that("the workflow puts back what the worker no longer holds", {
 test_that("steps run as jobs in the viewer's daemon", {
     skip_on_cran()
     # The fixture's expression is on disk: a list of params needs it
-    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+    skip_if_not(methods::existsMethod(GiottoGenerics::processData, c("ANY", "list")),
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -349,7 +349,7 @@ test_that("steps run as jobs in the viewer's daemon", {
 
 test_that("a workflow is saved with its results, and opens with them; steps make the objects again", {
     skip_on_cran()
-    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+    skip_if_not(methods::existsMethod(GiottoGenerics::processData, c("ANY", "list")),
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     td <- tempfile("lensproj_")
@@ -502,7 +502,7 @@ test_that("Cell types groups its column's groups into named outputs; a groups no
 
 test_that("in the editor a groups node takes a result's groups by a wire; groups are dragged onto outputs", {
     skip_on_cran()
-    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+    skip_if_not(methods::existsMethod(GiottoGenerics::processData, c("ANY", "list")),
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -709,7 +709,7 @@ test_that("the Steps view takes steps dragged in from the library and runs them"
 
 test_that("steps are dragged into a Process step and run on disk-backed expression", {
     skip_on_cran()
-    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+    skip_if_not(methods::existsMethod(GiottoGenerics::processData, c("ANY", "list")),
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -994,7 +994,7 @@ test_that("a value node is wired by dragging in the space, and overridden on the
 
 test_that("in the editor view nodes draw a step's results, and a gene row colours the cells by it", {
     skip_on_cran()
-    skip_if_not(methods::existsMethod(GiottoClass::processData, c("ANY", "list")),
+    skip_if_not(methods::existsMethod(GiottoGenerics::processData, c("ANY", "list")),
         "needs Giotto with processData(ANY, list)")
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
