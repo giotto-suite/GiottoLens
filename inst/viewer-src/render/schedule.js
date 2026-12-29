@@ -5,6 +5,7 @@ import { store } from '../core/store.ts';
 import { renderLayers } from './render.js';
 import { noteRender } from '../perf/hooks.ts';
 import { updateOverview } from '../ui/overview.ts';
+import { noteThumbnail } from '../ui/thumbnail.ts';
 
 let _pending = false;
 export function requestRender() {
@@ -21,6 +22,7 @@ export function requestRender() {
       noteRender(performance.now() - t0);
       updateOverview(view);
     }
+    noteThumbnail();
   });
 }
 

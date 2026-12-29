@@ -45,6 +45,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-open_project}{\code{LensViewer$open_project()}}
     \item \href{#method-LensViewer-detect_dataset}{\code{LensViewer$detect_dataset()}}
     \item \href{#method-LensViewer-import_dataset}{\code{LensViewer$import_dataset()}}
+    \item \href{#method-LensViewer-thumbnails}{\code{LensViewer$thumbnails()}}
     \item \href{#method-LensViewer-save}{\code{LensViewer$save()}}
     \item \href{#method-LensViewer-saves}{\code{LensViewer$saves()}}
     \item \href{#method-LensViewer-open_save}{\code{LensViewer$open_save()}}
@@ -361,6 +362,32 @@ id at once (\code{jobs()}, \code{cancel_job()}).}
   \subsection{Returns}{
     With \code{wait}, a list of \code{path}, \code{name} and \code{code} (the R
 code of the import), invisibly; else the job id, invisibly
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-thumbnails"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-thumbnails}{}}}
+\subsection{\code{LensViewer$thumbnails()}}{
+  Thumbnails of a project's objects, as its page shows
+them: the spatial view as it was last left on each, or the cells'
+density for an object not shown yet, drawn when missing
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$thumbnails(project = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{project}}{Project directory; \code{NULL}: the one open}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    PNG files, named by snapshot: those shown, and the newest
+snapshot of each object never shown. An object whose thumbnail
+could not be drawn is left out.
   }
 }
 

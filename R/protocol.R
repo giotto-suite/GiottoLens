@@ -40,7 +40,8 @@
 
 # `ask` ops about the object a page shows, refused to a page that has not
 # reloaded since the last load
-.lens_object_ops <- c("catalog", "pull", "item", "cell_ids", "selection", "save", "object_info")
+.lens_object_ops <- c("catalog", "pull", "item", "cell_ids", "selection", "save", "object_info",
+    "thumbnail")
 
 # Parse and validate one WebSocket text frame.
 # Returns list(type, data), or NULL when the frame is invalid, with a warning

@@ -669,6 +669,31 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(c(out$result, list(code = out$code)))
         },
 
+        #' @description Thumbnails of a project's objects, as its page shows
+        #'   them: the spatial view as it was last left on each, or the cells'
+        #'   density for an object not shown yet, drawn when missing
+        #' @param project Project directory; `NULL`: the one open
+        #' @return PNG files, named by snapshot: those shown, and the newest
+        #'   snapshot of each object never shown. An object whose thumbnail
+        #'   could not be drawn is left out.
+        thumbnails = function(project = NULL) {
+            site <- "LensViewer$thumbnails"
+            if (is.null(project)) {
+                if (is.null(private$project))
+                    stop("[", site, "] no project is open; give `project`", call. = FALSE)
+                project <- private$project@path
+            }
+            src <- .project_source(project, site)
+            out <- NULL
+            private$draw_thumbs(src, function(r) out <<- r)
+            while (is.null(out)) later::run_now(0.05)
+            if (!out$state %in% c("done", "cancelled"))
+                stop("[", site, "] ", out$message, call. = FALSE)
+            info <- GiottoDisk::snapshotInfo(src)
+            files <- .thumbs(src, info)$files
+            stats::setNames(files, info$name[match(names(files), info$tag)])
+        },
+
         #' @description Save the work done in the viewer on the object shown:
         #'   rules, annotations, saved selections, pushed panels and metadata, column
         #'   types, added images, an image registration, comparisons and the
@@ -3035,6 +3060,29 @@ LensViewer <- R6::R6Class("LensViewer",
                         disk = .project_disk(src),
                         browse = .can_browse()))
                 },
+                # The project page's thumbnails (adr/0048): those there are, as
+                # data URLs, and whether objects have none; with `draw`, once
+                # those are drawn
+                thumbnails = {
+                    src <- .project_source(str1(dat$path), "LensViewer")
+                    send <- function() {
+                        t <- .thumbs(src)
+                        todo <- setdiff(names(t$missing), private$thumb_failed)
+                        reply(list(data = list(thumbnails = lapply(as.list(t$files), .thumb_url),
+                            missing = length(todo) > 0L)))
+                    }
+                    if (isTRUE(dat$draw)) private$draw_thumbs(src, function(r) send()) else send()
+                    NULL
+                },
+                # The spatial view as it is now, the thumbnail of what is shown
+                thumbnail = {
+                    png <- str1(dat$png) %||% ""
+                    if (is.null(private$snapshot) || is.null(private$project))
+                        return(list(error = "no snapshot is shown"))
+                    .thumb_write(private$project, private$snapshot,
+                        jsonlite::base64_dec(sub("^data:image/png;base64,", "", png)))
+                    list(data = list())
+                },
                 # The snapshot tree's delete (adr/0039): GiottoDisk keeps its
                 # sidecars, and its artifacts for the grace period. Never the
                 # snapshot shown, whose object the worker holds.
@@ -3736,6 +3784,35 @@ LensViewer <- R6::R6Class("LensViewer",
             private$import_undo <- NULL
             if (!is.null(undo)) tryCatch(undo(), error = function(e)
                 message("[LensViewer] what the import wrote was left: ", conditionMessage(e)))
+        },
+
+        thumb_waiting = list(),  # project path -> who waits for its thumbnails
+        thumb_failed  = character(),  # tags with none to draw, not tried again
+
+        # Draw the thumbnails project `src` misses in a job of its own, then
+        # done(list(state, message)). One job per project: a call while it
+        # runs waits for it.
+        draw_thumbs = function(src, done) {
+            key <- src@path
+            if (!is.null(private$thumb_waiting[[key]])) {
+                private$thumb_waiting[[key]] <- c(private$thumb_waiting[[key]], done)
+                return(invisible())
+            }
+            todo <- .thumbs(src)$missing
+            todo <- todo[!names(todo) %in% private$thumb_failed]
+            if (!length(todo)) return(invisible(done(list(state = "done"))))
+            private$thumb_waiting[[key]] <- list(done)
+            files <- .thumb_file(src, names(todo))
+            private$start_job("thumbnails", .jw_thumbs, list(path = key, snapshots = unname(todo),
+                files = files, size = .thumb_size), own = TRUE, on_end = function(r) {
+                if (r$state != "cancelled")
+                    private$thumb_failed <- union(private$thumb_failed,
+                        names(todo)[!file.exists(files)])
+                waiting <- private$thumb_waiting[[key]]
+                private$thumb_waiting[[key]] <- NULL
+                for (f in waiting) f(r)
+            })
+            invisible()
         },
 
 

@@ -54,6 +54,7 @@ viewer$open_project("~/proj")       # the project's start page; name = "clustere
 form <- viewer$detect_dataset("~/data/xenium/outs")   # what Giotto's reader finds; nothing written
 viewer$import_dataset("~/data/xenium/outs", project = "~/projects/breast", qv_threshold = 30,
     analyze = TRUE)                                   # analyze: start Preprocessing once it opens
+viewer$thumbnails()                 # a PNG per object, as the project page shows them
 viewer$object_info()                # the snapshot shown: owner, description, labels, what it holds
 
 # Read what the user did

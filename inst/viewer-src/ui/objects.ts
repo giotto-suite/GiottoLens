@@ -75,6 +75,14 @@ export function workedOn<T extends ObjectVersion & { created: string | null }>(o
     .sort((a, b) => last(b) - last(a));
 }
 
+// The thumbnail of a snapshot: its own, else that of the newest version of
+// its object that has one
+export function thumbOf(s: Version, snaps: Version[], thumbs: Record<string, string>): string | null {
+  if (thumbs[s.tag]) return thumbs[s.tag];
+  const v = snaps.find(o => objectKey(o) === objectKey(s) && thumbs[o.tag]);
+  return v ? thumbs[v.tag] : null;
+}
+
 // The import's fields shown, in order (R's .dataset_facts(); the rest are not)
 const FACTS: [string, string][] = [
   ['platform', 'Technology'], ['region_name', 'Region'], ['run_name', 'Run'], ['run_start_time', 'Run started'],
@@ -107,6 +115,29 @@ export function samplesOf<T extends ObjectVersion>(o: ProjectObject<T>, all: Pro
     const m = made.find(({ v }) => v.name === name) ?? made.find(({ x }) => x.name === name);
     return { name, from: m?.x ?? null, version: m?.v ?? null };
   });
+}
+
+// A thumbnail's box, the same size with or without its picture. `go`: what a
+// press does; without it, only a picture.
+export function thumbBox(url: string | null, tag: string, name: string, go: (() => void) | null = null): HTMLElement {
+  const box = document.createElement(go ? 'button' : 'div');
+  box.className = 'start-thumb';
+  box.dataset.thumb = tag;
+  if (go) {
+    (box as HTMLButtonElement).type = 'button';
+    box.setAttribute('aria-label', name);
+    box.addEventListener('click', go);
+  }
+  setThumb(box, url);
+  return box;
+}
+
+export function setThumb(box: HTMLElement, url: string | null) {
+  if (!url) { box.replaceChildren(); return; }
+  const img = document.createElement('img');
+  img.src = url;
+  img.alt = '';
+  box.replaceChildren(img);
 }
 
 export function factList(facts: [string, string][]): HTMLElement {
