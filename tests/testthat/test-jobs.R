@@ -25,6 +25,21 @@ test_that("a job runs over the object shown, loaded once by the daemon", {
     expect_length(jv$v$jobs()$id, 0L)
 })
 
+test_that("a job over a large object that fails says so at once", {
+    jv <- jobs_viewer()
+    on.exit(jv$v$close(), add = TRUE)
+    # The call holding a million IDs took over a minute to deparse, with the
+    # job still shown as running
+    end <- NULL
+    t0 <- Sys.time()
+    jv$priv$start_job("boom", function(g, ids) stop("boom!"),
+        list(ids = sprintf("%07d-aaaaaaaa-1", seq_len(1e6))), on_end = function(r) end <<- r)
+    expect_true(pump_until(function() !is.null(end), timeout = 20))
+    expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 15)
+    expect_identical(end$state, "error")
+    expect_match(paste(unlist(end), collapse = " "), "boom!", fixed = TRUE)
+})
+
 test_that("a running job is interrupted by a cancel, and the daemon keeps its object", {
     jv <- jobs_viewer()
     on.exit(jv$v$close(), add = TRUE)

@@ -25,3 +25,41 @@ test_that(".affine_box bounds a rotated box", {
     quarter <- rbind(c(0, -1, 0), c(1, 0, 0), c(0, 0, 1))
     expect_equal(.affine_box(quarter, 0, 2, 0, 1), c(-1, 0, 0, 2))
 })
+
+test_that(".pick_multi_images takes samples without images", {
+    skip_if_not_installed("GiottoClass")
+    g <- GiottoClass::giotto()
+    x <- list(a = g, b = g)
+    samples <- list(a = list(m = diag(3)), b = list(m = diag(3)))
+    out <- .pick_multi_images(x, NULL, samples)
+    expect_length(out, 0L)
+    expect_length(attr(out, "place"), 0L)
+})
+
+test_that("the QC filter runs on a multi with a spatial unit no sample has expression for", {
+    skip_if_not_installed("Giotto")
+    skip_if_not_installed("GiottoClass")
+    # samples with cell expression and nucleus polygons but no nucleus
+    # expression (as Xenium imports are)
+    sample <- function(prefix) {
+        set.seed(1)
+        ids <- paste0(prefix, seq_len(40))
+        m <- matrix(rpois(30 * 40, 3), 30, dimnames = list(paste0("g", 1:30), ids))
+        g <- suppressWarnings(suppressMessages(GiottoClass::createGiottoObject(m,
+            spatial_locs = data.frame(x = runif(40), y = runif(40), cell_ID = ids),
+            verbose = FALSE)))
+        sq <- data.frame(poly_ID = rep(ids, each = 4L), x = rep(seq_len(40), each = 4L) +
+            c(0, 0.5, 0.5, 0), y = rep(c(0, 0, 0.5, 0.5), 40L))
+        nuc <- GiottoClass::createGiottoPolygon(sq, name = "nucleus", verbose = FALSE)
+        g <- suppressWarnings(suppressMessages(GiottoClass::addGiottoPolygons(g, list(nuc))))
+        locs <- GiottoClass::createSpatLocsObj(data.frame(x = runif(40), y = runif(40),
+            cell_ID = ids), spat_unit = "nucleus", name = "raw", verbose = FALSE)
+        suppressWarnings(suppressMessages(GiottoClass::setGiotto(g, locs, verbose = FALSE)))
+    }
+    mg <- suppressWarnings(suppressMessages(GiottoClass::createGiottoMulti(
+        list(a = sample("a"), b = sample("b")))))
+    out <- suppressWarnings(suppressMessages(Giotto::filterGiotto(mg,
+        expression_threshold = 1, feat_det_in_min_cells = 1, min_det_feats_per_cell = 1,
+        verbose = FALSE)))
+    expect_length(GiottoClass::spatIDs(out), 80L)
+})

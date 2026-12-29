@@ -15,13 +15,18 @@
 
 .steplib_filter <- function() .step("filter", "QC filter", kind = "filter",
     fun = "filterGiotto", changes_cells = TRUE,
-    brief = "Drops cells with few features detected and features detected in few cells.",
+    brief = "Drops cells with few counts or features detected and features detected in few cells.",
     params = .preprocess_params()$filter,
     reads = function(p) list(.item("expression", "raw")),
-    chunk = quote(
+    chunk = quote({
+        g <- GiottoClass::subsetGiotto(g, cell_ids = with(
+            Giotto::addStatistics(g, expression_values = "raw", return_gobject = FALSE,
+                verbose = FALSE)$cell_stats,
+            cells[total_expr >= .(min_counts_per_cell)]), verbose = FALSE)
         g <- Giotto::filterGiotto(g, expression_threshold = .(expression_threshold),
             feat_det_in_min_cells = .(feat_det_in_min_cells),
-            min_det_feats_per_cell = .(min_det_feats_per_cell), verbose = FALSE)),
+            min_det_feats_per_cell = .(min_det_feats_per_cell), verbose = FALSE)
+    }),
     report = function(g, vars, p, before) {
         ids <- as.character(GiottoClass::spatIDs(before))
         kept <- as.character(GiottoClass::spatIDs(g))
