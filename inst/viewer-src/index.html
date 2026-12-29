@@ -1648,6 +1648,7 @@
     .start-latest::before { content: '\203A'; margin-right: 8px; color: var(--fg-3); }
     .start-col { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; color: var(--fg-2); }
     .start-cols .start-col { color: inherit; }
+    .start-col.tick { width: 13px; }
     .start-col.fold { width: 18px; }
     .start-col.pic { width: 48px; }
     .start-col.tech { width: 66px; }
@@ -1675,6 +1676,13 @@
     .start-expand { flex: none; width: 18px; height: 18px; padding: 0; border: 1px solid var(--bg-3); border-radius: 3px; background: none; color: var(--fg-1); font-size: 11px; line-height: 1; cursor: pointer; }
     .start-expand:hover { background: var(--bg-3); color: var(--fg-0); }
     @media (max-width: 760px) { .start-obj-panel { flex-direction: column; } .start-parts { align-self: stretch; } }
+    /* Combining objects (ui/combine.ts): the bar over the rows */
+    .start-combine { display: flex; flex-direction: column; gap: 6px; }
+    .start-combine-name { flex: none; width: 160px; }
+    .start-combine-name.error { border-color: var(--err-deep); }
+    .start-combine .start-btn { flex: none; }
+    .start-combine [hidden] { display: none; }
+    .start.combining :is(.start-list, .start-tabs, .start-disk, .start-pane > .start-toggle, .start-body > .start-open) { pointer-events: none; opacity: 0.5; }
     .start-from { font-size: 11px; color: var(--fg-3); }
     .start-from .start-link { font-size: 11px; padding: 0; }
     :is(.start-row, .start-obj-row).flash { animation: start-flash 1.5s ease-out; }

@@ -1,7 +1,8 @@
 // The start page (adr/0019): open a GiottoDisk project, from the recent ones,
 // a path or a folder dialog, and open one of its objects, a row each that
 // expands to its overview (adr/0048, ui/objects.ts), where its versions are
-// drawn as a tree and deleted (adr/0039); open the saves on an object (adr/0026) or work viewers left
+// drawn as a tree and deleted (adr/0039); combine objects into one (adr/0047,
+// ui/combine.ts), open the saves on an object (adr/0026) or work viewers left
 // on it; or create a new project
 // from a dataset (adr/0036, ui/create.ts), or add a dataset to a project
 // (adr/0035, adr/0038, ui/import.ts). R does all of it (askR()); the page only
@@ -9,7 +10,7 @@
 // its own when no object is loaded, when it cannot be closed.
 import { askR, onConnect } from '../core/comms.js';
 import { showImportBatch } from './import-batch.ts';
-import { isCombined, objectKey } from './combine.ts';
+import { combinable, combineBar, isCombined, objectKey, Picks, tick } from './combine.ts';
 import { combinedFrom, factList, lastWorked, latestSave, objectFacts, projectObjects, samplesOf, savesByObject, setThumb, thumbBox, thumbOf, workedOn, type ProjectObject } from './objects.ts';
 import { showCreate } from './create.ts';
 import { closeRailPopup } from './rail-popup.ts';
@@ -63,6 +64,7 @@ interface Recent { path: string; opened: string; exists: boolean }
 interface Projects { current: string | null; recent: Recent[]; browse: boolean }
 interface ProjectSnapshots {
   path: string; current: string | null; snapshots: Snapshot[]; saves?: Save[];
+  combined_name?: string;       // a free name for a combined object
   disk?: Disk;
   browse?: boolean;             // R can open a folder dialog
 }
@@ -216,17 +218,18 @@ export function deleteSnapshotText(s: Snapshot, on: Save[]): string {
 const col = (name: string, text = '') => el('div', `start-col ${name}`, text);
 
 // `from`: parents in other lineages (a join's or a combined object's), as
-// links to their rows. `as`: the
+// links to their rows. `check`: its tick box, to combine it. `as`: the
 // spatial unit and feature type picked, for those it has. `alone`: its
 // object's only version, whose cells the object's row gives.
 function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: string | null,
   graph: { row: TreeRow; width: number } | null, saves: Save[], done: () => void,
-  from: { name: string; go: () => void }[] = [],
+  from: { name: string; go: () => void }[] = [], check: HTMLElement | null = null,
   as: () => { spat_unit?: string; feat_type?: string } = () => ({}), alone = false): HTMLElement {
   const shown = s.tag === current;
   const row = el('div', 'start-row line' + (shown ? ' current' : '') + (graph ? ' tree' : ''));
   row.dataset.tag = s.tag;
   row.dataset.name = s.name;
+  if (check) row.append(check);
   if (graph) row.append(graphCell(graph.row, graph.width, shown, isAuto(s)));
   const main = el('div', 'start-main');
   const title = el('div', 'start-name', s.name);
@@ -366,7 +369,7 @@ let showAuto = false;
 let showOthers = false;
 
 // The project page's tabs: the objects worked on, with their saves, and every
-// dataset (adr/0048)
+// dataset, where they are combined (adr/0048)
 export type Tab = 'objects' | 'datasets';
 // The tab picked while the page is open; until then, Objects
 let picked: Tab | null = null;
@@ -445,7 +448,7 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     return;
   }
   const head = el('div', 'start-head');
-  head.append(button('← Projects', back, 'start-link'));
+  head.append(button('← Projects', () => { if (!busy) back(); }, 'start-link'));
   const where = el('div', 'start-path');
   where.append(el('b', '', basename(res.path)), el('span', 'start-sub', ' ' + res.path));
   head.append(where);
@@ -468,6 +471,10 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   const tabs = el('div', 'start-tabs');
   tabs.setAttribute('role', 'tablist');
   const pane = el('div', 'start-pane');
+  // Objects ticked to combine, and the combined one's name
+  const picks = new Picks();
+  const combinedName = { value: res.combined_name ?? 'combined' };
+  let busy = false;
   let tab = firstTab(picked, latest != null || all.length > 0);
   const show = (t: Tab) => { tab = picked = t; drawTab(); };
 
@@ -520,7 +527,8 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
 
   // What an object's row expands to: on the left its thumbnail and what it
   // is, on the right the Lens work saved or left on it, and its versions.
-  const overview = (o: ProjectObject<Snapshot>, objs: ProjectObject<Snapshot>[]): HTMLElement[] => {
+  // `ticks`: a version can be ticked, to combine it.
+  const overview = (o: ProjectObject<Snapshot>, objs: ProjectObject<Snapshot>[], ticks: boolean): HTMLElement[] => {
     const about = el('div', 'start-object');
     about.append(thumb(o.versions[0]), factList(objectFacts(o, tab === 'objects', when)));
     const samples = samplesOf(o, objs);
@@ -566,6 +574,7 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
         const from = objs.find(x => x.versions.some(v => v.tag === p));
         return from ? [{ name: from.versions.find(v => v.tag === p)!.name, go: () => reveal(from, p) }] : [];
       }),
+      ticks && several ? tick(picks.has(s), `select version ${s.name}`, on => { picks.set(s, on); drawTab(); }) : null,
       as, !several)));
     const work = el('div', 'start-parts');
     const on = savesOf().get(o.key);
@@ -579,8 +588,9 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   };
 
   // The object rows' columns, named
-  const columns = (technology: boolean): HTMLElement => {
+  const columns = (ticks: boolean, technology: boolean): HTMLElement => {
     const row = el('div', 'start-obj-row start-cols');
+    if (ticks) row.append(col('tick'));
     row.append(col('fold'), col('pic'), el('div', 'start-main', 'Name'),
       ...(technology ? [col('tech', 'Technology')] : []), col('cells', 'Cells'),
       col('count', 'Versions'), col('count', 'Saves'), col('date', 'Last worked on'), col('go'));
@@ -589,7 +599,7 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
 
   // An object's row, which opens it as it was last left, and a button that
   // expands it in place, so the rest of the page stays as it is
-  const objectRow = (o: ProjectObject<Snapshot>, objs: ProjectObject<Snapshot>[]): HTMLElement => {
+  const objectRow = (o: ProjectObject<Snapshot>, objs: ProjectObject<Snapshot>[], ticks: boolean): HTMLElement => {
     const now = o.versions[0];
     const n = o.versions.length;
     const on = savesOf().get(o.key) ?? [];
@@ -606,7 +616,7 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
       expand.textContent = on ? '\u25be' : '\u25b8';
       expand.setAttribute('aria-expanded', String(on));
       panel.hidden = !on;
-      panel.replaceChildren(...(on ? overview(o, objs) : []));
+      panel.replaceChildren(...(on ? overview(o, objs, ticks) : []));
     };
     const flip = () => { if (!unfolded.delete(o.key)) unfolded.add(o.key); draw(); };
     const expand = button('', flip, 'start-expand');
@@ -615,6 +625,9 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     if (row.classList.contains('current')) title.append(el('span', 'start-badge', 'open now'));
     if (o.versions.every(isAuto)) title.append(el('span', 'start-badge auto', 'automatic'));
     if (o.combined) title.append(el('span', 'start-badge auto folded', `${o.versions.find(isCombined)!.samples!.length} samples`));
+    // The version ticked, when it is not the one the row ticks
+    const chosen = ticks ? o.versions.find(v => picks.has(v)) : null;
+    if (chosen && chosen !== now) title.append(el('span', 'start-badge', chosen.name));
     // What Open opens: the save last made, or the newest version
     const save = latestSave(now, on);
     const what = save ? (save.kind === 'session' ? 'work not saved' : save.name) : now.name !== o.name ? now.name : '';
@@ -624,6 +637,10 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     const act = el('div', 'start-actions');
     act.append(button('Open', () => save ? open(root, row, 'open_save', save.name, { path: res.path })
       : open(root, row, 'open', now.name, { path: res.path })));
+    if (ticks) row.append(tick(picks.hasObject(o.key), `select ${o.name}`, on => {
+      if (on) picks.set(now, true); else picks.clearObject(o.key);
+      drawTab();
+    }));
     row.append(expand, thumb(now, `overview of ${o.name}`, flip), main,
       ...(tab === 'datasets' ? [col('tech', o.versions.find(v => v.dataset)?.dataset?.platform ?? '')] : []), col('cells', now.cells?.toLocaleString('en-US')),
       col('count', String(n)), col('count', on.length ? String(on.length) : ''),
@@ -642,8 +659,10 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     drawTabs(worked.length, datasets.length);
     const work = tab === 'objects';
     const here = work ? worked : datasets;
+    // Tick boxes, once there are two objects to combine
+    const ticks = !work && combinable(rows).size > 1;
     const list = el('div', 'start-list');
-    if (here.length) list.append(columns(!work), ...here.map(o => objectRow(o, objs)));
+    if (here.length) list.append(columns(ticks, !work), ...here.map(o => objectRow(o, objs, ticks)));
     const nAuto = res.snapshots.filter(s => isAuto(s) && (work || !joint.has(objectKey(s)))).length;
     // On no object listed: its snapshot was deleted, or is automatic
     const listedKeys = new Set(objs.map(o => o.key));
@@ -652,6 +671,22 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
       work ? 'No objects worked on.' : nAuto ? 'Only automatic objects: show them below.' : 'No datasets in this project.'));
     pane.replaceChildren(...(list.childElementCount ? [list] : []));
     if (loose.length) pane.append(saveList(root, res.path, loose, again, 'Saves on no object listed', true));
+    if (ticks) pane.prepend(combineBar({
+      path: res.path, snaps: () => rows, taken: res.snapshots.map(s => s.name), picks,
+      name: combinedName, redraw: drawTab, say: (text, error) => say(root, text, error),
+      // The dialog stays, on this page, while it runs
+      running: on => {
+        busy = on;
+        root.classList.toggle('importing', on);
+        root.classList.toggle('combining', on);
+      },
+      done: async name => {
+        picked = 'objects';
+        await again();
+        const s = body.querySelector(`.start-obj[data-name="${CSS.escape(name)}"] .start-obj-row`) as HTMLElement | null;
+        open(root, s ?? body, 'open', name, { path: res.path });
+      },
+    }));
     if (res.disk) pane.append(diskBar(res.path, res.disk, again));
     if (nAuto) pane.append(toggle(`show automatic objects (${nAuto})`, showAuto,
       on => { showAuto = on; drawTab(); }));

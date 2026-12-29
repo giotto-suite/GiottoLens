@@ -1,5 +1,5 @@
 // A job's steps as rows, with how long each took and how far the one running
-// is: a dataset's import (ui/import-batch.ts).
+// is: a dataset's import (ui/import-batch.ts), a combine (ui/combine.ts).
 import type { Job } from './jobs.ts';
 import { stepRows } from './import-model.ts';
 
