@@ -45,6 +45,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-open_project}{\code{LensViewer$open_project()}}
     \item \href{#method-LensViewer-detect_dataset}{\code{LensViewer$detect_dataset()}}
     \item \href{#method-LensViewer-import_dataset}{\code{LensViewer$import_dataset()}}
+    \item \href{#method-LensViewer-combine_snapshots}{\code{LensViewer$combine_snapshots()}}
     \item \href{#method-LensViewer-thumbnails}{\code{LensViewer$thumbnails()}}
     \item \href{#method-LensViewer-save}{\code{LensViewer$save()}}
     \item \href{#method-LensViewer-saves}{\code{LensViewer$saves()}}
@@ -362,6 +363,54 @@ id at once (\code{jobs()}, \code{cancel_job()}).}
   \subsection{Returns}{
     With \code{wait}, a list of \code{path}, \code{name} and \code{code} (the R
 code of the import), invisibly; else the job id, invisibly
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-combine_snapshots"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-combine_snapshots}{}}}
+\subsection{\code{LensViewer$combine_snapshots()}}{
+  Combine objects of a project into one object, a
+\code{giottoMulti} (\code{GiottoClass::createGiottoMulti()}), saved as a
+snapshot of its own. The objects stay as they are, so a dataset
+imported later is combined with them by combining again. Run as a
+job, as \code{import_dataset()}. GiottoDisk also saves each sample's
+part, as snapshot \verb{<name>_<sample>}; deleting the combined
+snapshot deletes them.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$combine_snapshots(
+  project,
+  snapshots,
+  name = NULL,
+  description = NULL,
+  open = TRUE,
+  discard = FALSE,
+  wait = TRUE
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{project}}{A GiottoDisk project folder}
+      \item{\code{snapshots}}{The names of two or more of its snapshots, each of
+one dataset. Names give the samples' names, which start the
+combined object's cell IDs (\code{sample::id}):
+\code{c(tumor = "S1_filtered")}. Without one, a sample takes the name
+of its object's first snapshot.}
+      \item{\code{name}}{The combined snapshot's name; \code{"combined"} (or
+\code{"combined_2"}...) when \code{NULL}}
+      \item{\code{description}}{Description of the snapshot, or \code{NULL}}
+      \item{\code{open}}{Whether to show the combined object when it is saved}
+      \item{\code{discard}}{As in \code{set_object()}, for \code{open}}
+      \item{\code{wait}}{Whether to wait. \code{FALSE} returns the job id at once.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    With \code{wait}, a list of \code{path}, \code{name} and \code{code},
+invisibly; else the job id, invisibly
   }
 }
 

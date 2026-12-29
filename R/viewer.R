@@ -669,6 +669,49 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible(c(out$result, list(code = out$code)))
         },
 
+        #' @description Combine objects of a project into one object, a
+        #'   `giottoMulti` (`GiottoClass::createGiottoMulti()`), saved as a
+        #'   snapshot of its own. The objects stay as they are, so a dataset
+        #'   imported later is combined with them by combining again. Run as a
+        #'   job, as `import_dataset()`. GiottoDisk also saves each sample's
+        #'   part, as snapshot `<name>_<sample>`; deleting the combined
+        #'   snapshot deletes them.
+        #' @param project A GiottoDisk project folder
+        #' @param snapshots The names of two or more of its snapshots, each of
+        #'   one dataset. Names give the samples' names, which start the
+        #'   combined object's cell IDs (`sample::id`):
+        #'   `c(tumor = "S1_filtered")`. Without one, a sample takes the name
+        #'   of its object's first snapshot.
+        #' @param name The combined snapshot's name; `"combined"` (or
+        #'   `"combined_2"`...) when `NULL`
+        #' @param description Description of the snapshot, or `NULL`
+        #' @param open Whether to show the combined object when it is saved
+        #' @param discard As in `set_object()`, for `open`
+        #' @param wait Whether to wait. `FALSE` returns the job id at once.
+        #' @returns With `wait`, a list of `path`, `name` and `code`,
+        #'   invisibly; else the job id, invisibly
+        combine_snapshots = function(project, snapshots, name = NULL, description = NULL,
+                                     open = TRUE, discard = FALSE, wait = TRUE) {
+            site <- "LensViewer$combine_snapshots"
+            project <- .project_source(project, site)@path
+            if (isTRUE(open) && isTRUE(wait)) private$check_work(site, discard)
+            name <- name %||% .import_snapshot_default(project, "combined")
+            out <- NULL
+            id <- private$start_combine(project, snapshots, name, description, site = site,
+                done = function(r) {
+                    out <<- r
+                    if (!wait && isTRUE(open) && r$state == "done")
+                        tryCatch(self$open_project(r$result$path, r$result$name, discard = discard),
+                            error = function(e) message(conditionMessage(e)))
+                })
+            if (!isTRUE(wait)) return(invisible(id))
+            while (is.null(out)) later::run_now(0.05)
+            if (out$state != "done")
+                stop("[", site, "] combine ", out$state, ": ", out$message, call. = FALSE)
+            if (isTRUE(open)) self$open_project(out$result$path, out$result$name, discard = discard)
+            invisible(c(out$result, list(code = out$code)))
+        },
+
         #' @description Thumbnails of a project's objects, as its page shows
         #'   them: the spatial view as it was last left on each, or the cells'
         #'   density for an object not shown yet, drawn when missing
@@ -3049,6 +3092,16 @@ LensViewer <- R6::R6Class("LensViewer",
                         form = run$form, done = function(r) reply(.job_answer(r, function(x) c(x, list(code = r$code)))))
                     NULL
                 },
+                # Objects of a project ticked on its page, combined into one
+                combine = {
+                    project <- .project_source(str1(dat$project), "LensViewer")@path
+                    snaps <- as.character(unlist(dat$snapshots))
+                    name <- str1(dat$name) %||% .import_snapshot_default(project, "combined")
+                    private$start_combine(project, snaps, name, ref = str1(dat$ref),
+                        site = "LensViewer",
+                        done = function(r) reply(.job_answer(r, function(x) c(x, list(code = r$code)))))
+                    NULL
+                },
                 snapshots = {
                     src <- .project_source(str1(dat$path), "LensViewer")
                     current <- !is.null(private$project) &&
@@ -3056,6 +3109,7 @@ LensViewer <- R6::R6Class("LensViewer",
                     list(data = list(path = src@path,
                         current = if (current) private$snapshot,
                         snapshots = .project_snapshots(src),
+                        combined_name = .import_snapshot_default(src@path, "combined"),
                         saves = .project_saves(src, if (current) private$saved_tag),
                         disk = .project_disk(src),
                         browse = .can_browse()))
@@ -3767,7 +3821,7 @@ LensViewer <- R6::R6Class("LensViewer",
             id
         },
 
-        # The end `r` of an import, then `then()`: what one that
+        # The end `r` of an import or a combine, then `then()`: what one that
         # did not finish wrote is removed first (`import_undo`), once its
         # process has exited and can write no more. Until then no other starts.
         end_import = function(r, then) {
@@ -3815,6 +3869,36 @@ LensViewer <- R6::R6Class("LensViewer",
             invisible()
         },
 
+        # A combine (combine_snapshots(), the `combine` ask): a job as an
+        # import's, one at a time with them
+        start_combine = function(project, snapshots, name, description = NULL, ref = NULL,
+                                 done = NULL, site) {
+            if (!is.null(private$import_job))
+                stop("[", site, "] an import is running; wait for it or cancel it", call. = FALSE)
+            snapshots <- .combine_check(project, snapshots, name, site)
+            if (!is.null(description) && (!is.character(description) || length(description) != 1L))
+                stop("[", site, "] `description` must be one string", call. = FALSE)
+            code <- .combine_code(project, snapshots, name, description)
+            since <- Sys.time()
+            id <- private$start_job(paste("combine", length(snapshots), "datasets"), .jw_combine,
+                list(project = project, snapshots = snapshots, name = name,
+                    description = description,
+                    method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "rds"),
+                ref = ref, progress = TRUE, own = TRUE, on_end = function(r) private$end_import(r, function() {
+                    if (r$state == "error") r$message <- .disk_full_message(r$message, project)
+                    if (r$state == "done") {
+                        private$add_log("combine", list(snapshots = as.list(snapshots), path = r$result$path,
+                            name = name))
+                        message("[LensViewer] combined ", paste(snapshots, collapse = ", "),
+                            " into snapshot ", name)
+                    }
+                    r$code <- code
+                    if (!is.null(done)) done(r)
+                }))
+            private$import_undo <- function() .combine_undo(project, snapshots, name, since)
+            private$import_job <- id
+            id
+        },
 
         # `own`: `fun(...)` in a daemon of its own, started for the job and
         # stopped when it ends, with no object; not cancelled when the object
