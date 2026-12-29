@@ -30,6 +30,7 @@ import { editedAnnotation, editedRing, handles, closeRing, annotHandleHover,
 import { landmarkHover, renderRegPane, registering } from '../ui/registration.ts';
 import { DataFilterExtension } from '@deck.gl/extensions';
 import { canvasColor } from '../ui/theme.ts';
+import { sampleLayers } from '../spatial/sample-boxes.ts';
 import { mainView, viewTiles } from '../spatial/current.ts';
 import { viewCellRange, viewCellCount, viewExtent, imageInView, txTileSample } from './samples.ts';
 
@@ -339,6 +340,9 @@ export function renderLayers(view) {
   } else if (txSampleEl) {
     txSampleEl.textContent = '';
   }
+
+  // A giottoMulti's samples: a faint box and name for each (spatial/sample-boxes.ts)
+  layers.push(...sampleLayers(view));
 
   // Annotations; the one being edited (ui/annot-edit.ts) with its handles,
   // and drawn with the ring being dragged
