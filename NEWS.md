@@ -8,10 +8,13 @@
   are imported into it. Each dataset is a bar with what it holds and
   whether it can import; Details opens its whole import form. Import
   runs them one after another, each its own snapshot, and a failed one does not stop the rest.
-* `viewer$combine_snapshots(project, snapshots, name)` makes several objects of a project one (a
-  giottoMulti, `createGiottoMulti()`), saved in the project beside them. The objects stay as they
-  are, so a dataset that arrives later is combined with whichever others you choose. Names on
-  `snapshots` name the samples. See adr/0047.
+* A project is a set of objects, one per dataset, and combining them is a step of its own: on
+  the project's page, tick two or more and Combine makes them one object (a giottoMulti,
+  `createGiottoMulti()`), saved in the project beside them and opened. The objects stay as they
+  are, so a dataset that arrives later is added to the project and combined with whichever
+  others you choose. Where an object has several versions, one of them is ticked. A combined
+  object has links to what it was made from. From R, `viewer$combine_snapshots(project,
+  snapshots, name)`; names on `snapshots` name the samples. See adr/0047.
 * A project's page opens on the objects worked on, the last one first and expanded: combined
   objects, and datasets with a second version or a save. A second tab lists every dataset. Each
   object is a row whose Open opens it as it was last left (its newest save, or a version made

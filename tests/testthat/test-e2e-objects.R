@@ -32,6 +32,7 @@ test_that("each object has a row that expands, and a thumbnail, which follows th
     expect_identical(objs(), "one")
     expect_setequal(rows(), c("one", "one_filtered"))
     tab("datasets")
+    expect_true(br$js("!!document.querySelector('.start-combine')"))
     expect_identical(tabs(), c("Objects", "Datasets"))
     # A thumbnail each, drawn in the background as none was ever shown
     expect_true(browser_wait(br, paste0(imgs, " === 2"), 90))

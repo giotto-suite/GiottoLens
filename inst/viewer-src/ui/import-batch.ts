@@ -5,8 +5,9 @@
 // (`import_detect`). Each is a bar that folds: shut, its name, technology and
 // what it holds (cells, images, what loads), its files and what stops it;
 // open (Details), its snapshot's name and the whole import form (ui/import.ts, embedded). Import runs the datasets one
-// after another, each as its own job and snapshot (`import_run`); into a new
-// project, the first makes it and the rest go into it.
+// after another, each as its own job and object (`import_run`); into a new
+// project, the first makes it and the rest go into it. Objects are combined
+// on the project's page (ui/combine.ts, adr/0047).
 // @ts-ignore: plain JS module
 import { askR } from '../core/comms.js';
 import { finishedJobs, onJobs, runningJobs, type Job } from './jobs.ts';
