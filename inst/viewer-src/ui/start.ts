@@ -7,7 +7,7 @@
 // lists and asks. A dialog: opened from the toolbar's project button, and on
 // its own when no object is loaded, when it cannot be closed.
 import { askR, onConnect } from '../core/comms.js';
-import { showImport } from './import.ts';
+import { showImportBatch } from './import-batch.ts';
 import { showCreate } from './create.ts';
 import { closeRailPopup } from './rail-popup.ts';
 import { onEscape } from './escape.ts';
@@ -542,10 +542,9 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   body.replaceChildren(head, tabs, pane);
   if (res.browse) {
     const add = el('div', 'start-open');
-    add.append(button('Add dataset\u2026', () => showImport(root, body, res.path,
+    add.append(button('Add datasets\u2026', () => showImportBatch(root, body, res.path,
       () => showProject(root, body, path, back),
-      (p, name) => open(root, (body.lastElementChild as HTMLElement | null) ?? body, 'open', name,
-        { path: p })), 'start-btn primary'));
+      (p, name, anchor) => open(root, anchor, 'open', name, { path: p })), 'start-btn primary'));
     body.append(add);
   }
 }
@@ -612,7 +611,8 @@ async function showProjects(root: HTMLElement, body: HTMLElement, pick: (path: s
     start.append(button('Create new project\u2026', () => {
       openSec.open = false;
       start.hidden = true;
-      showCreate(root, create, close, (p, name, anchor) => open(root, anchor, 'open', name, { path: p }));
+      showCreate(root, create, close, (p, name, anchor) => open(root, anchor, 'open', name, { path: p }),
+        p => pick(p));
     }, 'start-btn primary'));
     body.append(start, create);
   }

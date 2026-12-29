@@ -1,0 +1,191 @@
+{
+ "platform": "cosmx",
+ "label": "CosMx",
+ "dir": "/data/cosmx/colon_slide1",
+ "options": {},
+ "info": [
+  {
+   "label": "Slide",
+   "value": "1"
+  },
+  {
+   "label": "FOVs",
+   "value": "1"
+  },
+  {
+   "label": "Polygons",
+   "value": "S0-polygons.csv.gz"
+  }
+ ],
+ "fields": [
+  {
+   "key": "transcript_path",
+   "label": "Transcripts",
+   "group": "files",
+   "type": "path",
+   "value": "/data/cosmx/colon_slide1/S0_tx_file.csv.gz",
+   "default": "/data/cosmx/colon_slide1/S0_tx_file.csv.gz",
+   "help": "Transcript detections (*_tx_file.csv.gz)",
+   "info": {
+    "path": "/data/cosmx/colon_slide1/S0_tx_file.csv.gz",
+    "exists": true,
+    "dir": false,
+    "size": 33345643
+   },
+   "pick": [
+    "file"
+   ]
+  },
+  {
+   "key": "expression_path",
+   "label": "Expression matrix",
+   "group": "files",
+   "type": "path",
+   "value": "/data/cosmx/colon_slide1/S0_exprMat_file.csv.gz",
+   "default": "/data/cosmx/colon_slide1/S0_exprMat_file.csv.gz",
+   "help": "Cell by feature matrix (*_exprMat_file.csv.gz)",
+   "info": {
+    "path": "/data/cosmx/colon_slide1/S0_exprMat_file.csv.gz",
+    "exists": true,
+    "dir": false,
+    "size": 3186413
+   },
+   "pick": [
+    "file"
+   ]
+  },
+  {
+   "key": "metadata_path",
+   "label": "Cell metadata",
+   "group": "files",
+   "type": "path",
+   "value": "/data/cosmx/colon_slide1/S0_metadata_file.csv.gz",
+   "default": "/data/cosmx/colon_slide1/S0_metadata_file.csv.gz",
+   "help": "Cell metadata (*_metadata_file.csv.gz); loaded when Load cell metadata is on",
+   "info": {
+    "path": "/data/cosmx/colon_slide1/S0_metadata_file.csv.gz",
+    "exists": true,
+    "dir": false,
+    "size": 139039
+   },
+   "pick": [
+    "file"
+   ]
+  },
+  {
+   "key": "load_images",
+   "label": "Images",
+   "group": "images",
+   "type": "rows",
+   "value": [],
+   "default": [],
+   "help": "CellComposite and CellOverlay image folders, each loaded under its name",
+   "columns": [
+    "name",
+    "path"
+   ]
+  },
+  {
+   "key": "load_transcripts",
+   "label": "Load transcripts",
+   "group": "loading",
+   "type": "bool",
+   "value": true,
+   "default": true,
+   "help": null
+  },
+  {
+   "key": "load_expression",
+   "label": "Load expression matrix",
+   "group": "loading",
+   "type": "bool",
+   "value": true,
+   "default": false,
+   "help": "The exprMat_file, as the cells' raw expression"
+  },
+  {
+   "key": "load_cellmeta",
+   "label": "Load cell metadata",
+   "group": "loading",
+   "type": "bool",
+   "value": true,
+   "default": true,
+   "help": null
+  },
+  {
+   "key": "version",
+   "label": "Version",
+   "group": "loading",
+   "type": "choice",
+   "value": "default",
+   "default": "default",
+   "help": "Export format of the files; Legacy for the NSCLC dataset",
+   "choices": [
+    {
+     "value": "default",
+     "label": "Default"
+    },
+    {
+     "value": "v6",
+     "label": "v6"
+    },
+    {
+     "value": "legacy",
+     "label": "Legacy"
+    }
+   ]
+  },
+  {
+   "key": "feat_type",
+   "label": "Feature types",
+   "group": "loading",
+   "type": "rows",
+   "value": [
+    {
+     "feat_type": "rna",
+     "keywords": ""
+    },
+    {
+     "feat_type": "negprobes",
+     "keywords": "Negative"
+    },
+    {
+     "feat_type": "falsecode",
+     "keywords": "SystemControl"
+    }
+   ],
+   "default": [
+    {
+     "feat_type": "rna",
+     "keywords": ""
+    },
+    {
+     "feat_type": "negprobes",
+     "keywords": "NegPrb"
+    }
+   ],
+   "help": "Features whose name matches a row's keywords get its feature type; the first row takes the others",
+   "columns": [
+    "feat_type",
+    "keywords"
+   ]
+  }
+ ],
+ "notes": [
+  "CellLabels not detected in CosMx directory",
+  "CellComposite not detected in CosMx directory",
+  "CellOverlay not detected in CosMx directory",
+  "CompartmentLabels not detected in CosMx directory"
+ ],
+ "name": "S0",
+ "name_source": "S0_metadata_file.csv.gz: Run_Tissue_name",
+ "description": null,
+ "details": {
+  "run_name": "Run0",
+  "tissue_name": "S0",
+  "slide_id": "1"
+ },
+ "project": "/data/projects/example/S0",
+ "snapshot": "imported",
+ "code": "src <- GiottoDisk::gDirSource(\"/data/projects/example\")\nGiottoDisk::setArtifactDumpDir(src)\ng <- Giotto::createGiottoCosMxObject(\n    cosmx_dir = \"/data/cosmx/colon_slide1\",\n    load_expression = TRUE,\n    feat_type = c(\"rna\", \"negprobes\", \"falsecode\"),\n    split_keyword = list(\"Negative\", \"SystemControl\"),\n    backend = src\n)\ng <- GiottoClass::saveGiotto(g, name = \"imported\", extra = list(platform = \"cosmx\", run_name = \"Run0\", tissue_name = \"S0\", slide_id = \"1\"))"
+}

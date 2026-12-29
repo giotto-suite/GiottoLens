@@ -92,6 +92,7 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
               modal.ts (a dialog up makes the rest of the page inert),
               tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
+              import-batch.ts + import-batch-model.ts (several datasets imported, a bar each),
               import.ts + import-model.ts (the start page's import form), create.ts +
               create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
               and their icons),

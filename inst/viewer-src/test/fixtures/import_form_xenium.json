@@ -1,0 +1,386 @@
+{
+ "platform": "xenium",
+ "label": "Xenium",
+ "dir": "/data/xenium/S1_Top_outs",
+ "options": {},
+ "info": [
+  {
+   "label": "Run",
+   "value": "Example run"
+  },
+  {
+   "label": "Region",
+   "value": "S1_Top"
+  },
+  {
+   "label": "Panel",
+   "value": "Example panel"
+  },
+  {
+   "label": "Cells",
+   "value": "120,000"
+  },
+  {
+   "label": "Software",
+   "value": "xenium-4.0.1.1"
+  },
+  {
+   "label": "Pixel size",
+   "value": "0.2125 µm"
+  }
+ ],
+ "fields": [
+  {
+   "key": "transcript_path",
+   "label": "Transcripts",
+   "group": "files",
+   "type": "path",
+   "value": "/data/xenium/S1_Top_outs/transcripts.zarr.zip",
+   "default": "/data/xenium/S1_Top_outs/transcripts.zarr.zip",
+   "help": "Subcellular transcript detections (parquet, csv or zarr)",
+   "info": {
+    "path": "/data/xenium/S1_Top_outs/transcripts.zarr.zip",
+    "exists": true,
+    "dir": false,
+    "size": 1264566228
+   },
+   "pick": [
+    "file",
+    "folder"
+   ]
+  },
+  {
+   "key": "bounds_path",
+   "label": "Boundaries",
+   "group": "files",
+   "type": "rows",
+   "value": [
+    {
+     "name": "cell",
+     "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+      "exists": true,
+      "dir": false,
+      "size": 216227068
+     }
+    },
+    {
+     "name": "nucleus",
+     "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+      "exists": true,
+      "dir": false,
+      "size": 216227068
+     }
+    }
+   ],
+   "default": [
+    {
+     "name": "cell",
+     "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+      "exists": true,
+      "dir": false,
+      "size": 216227068
+     }
+    },
+    {
+     "name": "nucleus",
+     "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+      "exists": true,
+      "dir": false,
+      "size": 216227068
+     }
+    }
+   ],
+   "help": "Polygon sets, each loaded as a spatial unit of its name",
+   "columns": [
+    "name",
+    "path"
+   ]
+  },
+  {
+   "key": "expression_path",
+   "label": "Expression matrix",
+   "group": "files",
+   "type": "path",
+   "value": "/data/xenium/S1_Top_outs/cell_feature_matrix.zarr.zip",
+   "default": "/data/xenium/S1_Top_outs/cell_feature_matrix.zarr.zip",
+   "help": "Cell feature matrix (h5, mtx folder or zarr)",
+   "info": {
+    "path": "/data/xenium/S1_Top_outs/cell_feature_matrix.zarr.zip",
+    "exists": true,
+    "dir": false,
+    "size": 26356951
+   },
+   "pick": [
+    "file",
+    "folder"
+   ]
+  },
+  {
+   "key": "cell_metadata_path",
+   "label": "Cell metadata",
+   "group": "files",
+   "type": "path",
+   "value": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+   "default": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+   "help": "Cell metadata (parquet, csv or zarr); loaded when Load cell metadata is on",
+   "info": {
+    "path": "/data/xenium/S1_Top_outs/cells.zarr.zip",
+    "exists": true,
+    "dir": false,
+    "size": 216227068
+   },
+   "pick": [
+    "file",
+    "folder"
+   ]
+  },
+  {
+   "key": "gene_panel_json_path",
+   "label": "Gene panel",
+   "group": "files",
+   "type": "path",
+   "value": "/data/xenium/S1_Top_outs/gene_panel.json",
+   "default": "/data/xenium/S1_Top_outs/gene_panel.json",
+   "help": "Panel JSON with feature metadata; optional",
+   "info": {
+    "path": "/data/xenium/S1_Top_outs/gene_panel.json",
+    "exists": true,
+    "dir": false,
+    "size": 157037
+   },
+   "pick": [
+    "file"
+   ]
+  },
+  {
+   "key": "load_images",
+   "label": "Images",
+   "group": "images",
+   "type": "rows",
+   "value": [
+    {
+     "name": "dapi",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0000_dapi.ome.tif",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0000_dapi.ome.tif",
+      "exists": true,
+      "dir": false,
+      "size": 418125364
+     }
+    },
+    {
+     "name": "atp1a1_cd45_e-cadherin",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0001_atp1a1_cd45_e-cadherin.ome.tif",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0001_atp1a1_cd45_e-cadherin.ome.tif",
+      "exists": true,
+      "dir": false,
+      "size": 506341782
+     }
+    },
+    {
+     "name": "18s",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0002_18s.ome.tif",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0002_18s.ome.tif",
+      "exists": true,
+      "dir": false,
+      "size": 437526312
+     }
+    },
+    {
+     "name": "alphasma_vimentin",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0003_alphasma_vimentin.ome.tif",
+     "on": true,
+     "path_info": {
+      "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0003_alphasma_vimentin.ome.tif",
+      "exists": true,
+      "dir": false,
+      "size": 633931110
+     }
+    }
+   ],
+   "default": [
+    {
+     "name": "dapi",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0000_dapi.ome.tif",
+     "on": true
+    },
+    {
+     "name": "atp1a1_cd45_e-cadherin",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0001_atp1a1_cd45_e-cadherin.ome.tif",
+     "on": true
+    },
+    {
+     "name": "18s",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0002_18s.ome.tif",
+     "on": true
+    },
+    {
+     "name": "alphasma_vimentin",
+     "path": "/data/xenium/S1_Top_outs/morphology_focus/ch0003_alphasma_vimentin.ome.tif",
+     "on": true
+    }
+   ],
+   "help": "Morphology images, each loaded under its name",
+   "columns": [
+    "name",
+    "path"
+   ]
+  },
+  {
+   "key": "load_aligned_images",
+   "label": "Aligned images",
+   "group": "images",
+   "type": "rows",
+   "value": [],
+   "default": [],
+   "help": "Images with an alignment matrix CSV, such as a post-Xenium H&E",
+   "columns": [
+    "name",
+    "path",
+    "alignment"
+   ]
+  },
+  {
+   "key": "load_transcripts",
+   "label": "Load transcripts",
+   "group": "loading",
+   "type": "bool",
+   "value": true,
+   "default": true,
+   "help": null
+  },
+  {
+   "key": "load_expression",
+   "label": "Load expression matrix",
+   "group": "loading",
+   "type": "bool",
+   "value": true,
+   "default": true,
+   "help": null
+  },
+  {
+   "key": "load_cellmeta",
+   "label": "Load cell metadata",
+   "group": "loading",
+   "type": "bool",
+   "value": false,
+   "default": false,
+   "help": null
+  },
+  {
+   "key": "qv_threshold",
+   "label": "QV threshold",
+   "group": "loading",
+   "type": "number",
+   "value": 20,
+   "default": 20,
+   "help": "Minimum Phred-scaled quality score of a transcript",
+   "min": 0
+  },
+  {
+   "key": "feat_type",
+   "label": "Feature types",
+   "group": "loading",
+   "type": "rows",
+   "value": [
+    {
+     "feat_type": "rna",
+     "keywords": ""
+    },
+    {
+     "feat_type": "NegControlProbe",
+     "keywords": "NegControlProbe"
+    },
+    {
+     "feat_type": "UnassignedCodeword",
+     "keywords": "UnassignedCodeword"
+    },
+    {
+     "feat_type": "NegControlCodeword",
+     "keywords": "NegControlCodeword"
+    },
+    {
+     "feat_type": "GenomicControl",
+     "keywords": "GenomicControl, Intergenic_Region"
+    },
+    {
+     "feat_type": "DeprecatedCodeword",
+     "keywords": "DeprecatedCodeword"
+    }
+   ],
+   "default": [
+    {
+     "feat_type": "rna",
+     "keywords": ""
+    },
+    {
+     "feat_type": "NegControlProbe",
+     "keywords": "NegControlProbe"
+    },
+    {
+     "feat_type": "UnassignedCodeword",
+     "keywords": "UnassignedCodeword"
+    },
+    {
+     "feat_type": "NegControlCodeword",
+     "keywords": "NegControlCodeword"
+    },
+    {
+     "feat_type": "GenomicControl",
+     "keywords": "GenomicControl, Intergenic_Region"
+    },
+    {
+     "feat_type": "DeprecatedCodeword",
+     "keywords": "DeprecatedCodeword"
+    }
+   ],
+   "help": "Transcripts whose name matches a row's keywords get its feature type; the first row takes the others",
+   "columns": [
+    "feat_type",
+    "keywords"
+   ]
+  }
+ ],
+ "notes": [
+  "cell_bound not detected in Xenium directory",
+  "nucleus_bound not detected in Xenium directory",
+  "no transcripts file of the requested filetype found; using zarr: transcripts.zarr.zip",
+  "no cell boundaries file of the requested filetype found; using zarr: cells.zarr.zip",
+  "no nucleus boundaries file of the requested filetype found; using zarr: cells.zarr.zip",
+  "no cell metadata file of the requested filetype found; using zarr: cells.zarr.zip",
+  "no expression file of the requested filetype found; using zarr: cell_feature_matrix.zarr.zip"
+ ],
+ "name": "S1_Top",
+ "name_source": "experiment.xenium: region_name",
+ "description": null,
+ "details": {
+  "run_name": "Example run",
+  "region_name": "S1_Top",
+  "run_start_time": "2025-01-01T00:00:00Z",
+  "slide_id": "N/A",
+  "cassette_name": "N/A",
+  "preservation_method": "FFPE",
+  "instrument_sn": "R&D",
+  "panel_name": "Example panel"
+ },
+ "project": "/data/projects/example/S1_Top",
+ "snapshot": "imported",
+ "code": "src <- GiottoDisk::gDirSource(\"/data/projects/example\")\nGiottoDisk::setArtifactDumpDir(src)\ng <- Giotto::createGiottoXeniumObject(\n    xenium_dir = \"/data/xenium/S1_Top_outs\",\n    backend = src\n)\ng <- GiottoClass::saveGiotto(g, name = \"imported\", extra = list(platform = \"xenium\", run_name = \"Example run\", region_name = \"S1_Top\", run_start_time = \"2025-01-01T00:00:00Z\", slide_id = \"N/A\", cassette_name = \"N/A\", preservation_method = \"FFPE\", instrument_sn = \"R&D\", panel_name = \"Example panel\"))"
+}

@@ -1,15 +1,15 @@
-# Browser: a new project made from a dataset on the start page (adr/0036)
+# Browser: a new project made from one dataset or several on the start page (adr/0036)
 
 # Clicks the start page's button whose text starts with `text`, once it shows
 start_btn <- function(text) paste0("(() => { const b = [...document.querySelectorAll('.start-btn')]",
     ".find(b => b.textContent.startsWith('", text, "')); b?.click(); return !!b; })()")
-# Clicks a technology's button
-tech_btn <- function(id) paste0("(() => { const b = document.querySelector(",
-    "'.create-tech-btn[data-platform=", id, "]'); b?.click(); return !!b && !b.disabled; })()")
-# Clicks the dataset folder's button
-dataset_btn <- "(() => { const b = document.querySelector('.create-dir .imp-choose'); b?.click(); return !!b; })()"
+# The first dataset bar, opened (its whole import form) when shut
+open_bar <- "(() => { const c = document.querySelector('.ib-card'); if (!c) return false;
+    if (!c.classList.contains('open')) c.querySelector('.ib-head').click(); return true; })()"
+# The new project form's Create button
+create_btn <- "document.querySelector('.start-create .ib-actions .primary')"
 
-test_that("the project dialog opens with no object; a new project: technology, dataset, name, folder, form", {
+test_that("the project dialog opens with no object; a new project from one dataset: its bar, a name given, folder", {
     skip_if_not_installed("Giotto")
     withr::local_options(GiottoLens.preferences_file = tempfile(fileext = ".json"),
         GiottoLens.recent_projects = tempfile(fileext = ".json"))
@@ -32,43 +32,49 @@ test_that("the project dialog opens with no object; a new project: technology, d
         o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return true; })()")
     expect_true(br$js("!!document.querySelector('.start-overlay .start-section')"))
-    # Create new project folds Open a project away
+    # Create new project folds Open a project away; R tells the technology,
+    # so the form asks for none
     expect_true(browser_wait(br, start_btn("Create new project")))
     expect_true(browser_wait(br, "document.querySelector('.start-section')?.open === false"))
-    expect_equal(br$js("document.querySelectorAll('.create-tech-btn:not(:disabled)').length"), 7)
-    # Only the technologies show until one is picked
-    expect_true(br$js("document.querySelector('.create-rest').hidden"))
-    # The technology and the dataset folder fill the name, the folder and the form
-    expect_true(browser_wait(br, tech_btn("xenium")))
-    expect_true(browser_wait(br, dataset_btn))
-    expect_true(browser_wait(br, "document.querySelector('.create-name')?.value === 'run_1'"))
-    expect_false(br$js("document.querySelector('.create-rest').hidden"))
-    expect_true(browser_wait(br, paste0("[...document.querySelectorAll('.create-details .imp-chip')]",
-        ".some(c => c.textContent === 'Run name run 1')")))
+    expect_false(br$js("!!document.querySelector('.create-tech')"))
+    expect_true(browser_wait(br, "!!document.querySelector('.start-create .ib-add')"))
+    # One dataset: its bar, its technology told, its snapshot named from it;
+    # the project's name is left to the user, the default folder shown
+    expect_true(browser_wait(br, start_btn("Import dataset")))
+    expect_true(browser_wait(br, "!!document.querySelector('.ib-card.state-ready')"))
+    expect_true(browser_wait(br, "document.querySelector('.ib-card .ib-plat')?.textContent === 'Xenium'"))
+    expect_true(browser_wait(br, "document.querySelector('.ib-card .ib-contents')?.textContent.includes('1,234 cells')"))
+    expect_true(browser_wait(br, "document.querySelector('.ib-card .ib-name')?.textContent === 'run_1'"))
+    expect_true(browser_wait(br, sprintf("document.querySelector('.create-folder')?.textContent === %s",
+        jsonlite::toJSON(base, auto_unbox = TRUE))))
+    expect_identical(br$js("document.querySelector('.create-name').value"), "")
+    expect_true(browser_wait(br, paste0(create_btn, "?.title === 'give the project a name'")))
+    br$js("(() => { const i = document.querySelector('.create-name'); i.value = 'run_1';
+        i.dispatchEvent(new Event('input')); return true; })()")
     expect_true(browser_wait(br, sprintf("document.querySelector('.create-folder')?.textContent === %s",
         jsonlite::toJSON(file.path(base, "run_1"), auto_unbox = TRUE))))
-    expect_true(browser_wait(br, "document.querySelectorAll('.imp-form .imp-grid .imp-label').length > 10"))
-    labels <- br$js("[...document.querySelectorAll('.imp-form .imp-label')].map(l => l.textContent)")
-    expect_true(all(c("Transcripts", "Boundaries", "Images", "Feature types", "Run Preprocessing") %in%
-        unlist(labels)))
+    # Details: the whole form, as for one dataset
+    expect_true(browser_wait(br, open_bar))
+    expect_true(browser_wait(br, "document.querySelectorAll('.ib-card .imp-form .imp-grid .imp-label').length > 10"))
+    labels <- br$js("[...document.querySelectorAll('.ib-card .imp-form .imp-label')].map(l => l.textContent)")
+    expect_true(all(c("Transcripts", "Boundaries", "Images", "Feature types") %in% unlist(labels)))
+    expect_false("Run Preprocessing" %in% unlist(labels))
     expect_true(browser_wait(br, "[...document.querySelectorAll('.imp-status.ok')].length >= 5"))
-    expect_true(browser_wait(br, paste0("[...document.querySelectorAll('.imp-chip')]",
-        ".some(c => c.textContent.includes('1,234'))")))
-    expect_true(browser_wait(br, paste0("(() => { const b = document.querySelector('.imp-actions .primary');",
-        " return b?.textContent === 'Create project' && b.disabled === false; })()")))
+    expect_true(browser_wait(br, paste0("(() => { const b = ", create_btn,
+        "; return b?.textContent === 'Create project' && b.disabled === false; })()")))
 
     # A name R does not take stops Create project
     br$js("(() => { const i = document.querySelector('.create-name'); i.value = 'a b';
         i.dispatchEvent(new Event('input')); return true; })()")
-    expect_true(browser_wait(br, "document.querySelector('.imp-actions .primary')?.disabled === true"))
+    expect_true(browser_wait(br, paste0(create_btn, "?.disabled === true")))
     br$js("(() => { const i = document.querySelector('.create-name'); i.value = 'colon_1';
         i.dispatchEvent(new Event('input')); return true; })()")
-    expect_true(browser_wait(br, "document.querySelector('.imp-actions .primary')?.disabled === false"))
+    expect_true(browser_wait(br, paste0(create_btn, "?.disabled === false")))
     expect_true(browser_wait(br, sprintf("document.querySelector('.create-folder')?.textContent === %s",
         jsonlite::toJSON(file.path(base, "colon_1"), auto_unbox = TRUE))))
 
     # An edit marks its field, and the R code passes it, into the new project
-    br$js("(() => { const i = document.querySelector('.imp-num'); i.value = '30';
+    br$js("(() => { const i = document.querySelector('.ib-card .imp-num'); i.value = '30';
         i.dispatchEvent(new Event('input')); return true; })()")
     expect_true(browser_wait(br, paste0("[...document.querySelectorAll('.imp-label.edited')]",
         ".some(l => l.textContent === 'QV threshold')")))
@@ -81,34 +87,41 @@ test_that("the project dialog opens with no object; a new project: technology, d
     expect_true(browser_wait(br, "(() => { const b = document.querySelector('.start-create .start-link');
         b?.click(); return !!b; })()"))
     expect_true(browser_wait(br, "document.querySelector('.start-section')?.open === true"))
-    expect_true(browser_wait(br, "!document.querySelector('.create-tech')"))
+    expect_true(browser_wait(br, "!document.querySelector('.start-create .ib-host')"))
     expect_identical(br$errors(), character())
 })
 
-test_that("a new project reads a MERSCOPE region folder", {
+test_that("a new project takes every dataset in a folder, a bar each", {
     skip_if_not_installed("Giotto")
     withr::local_options(GiottoLens.preferences_file = tempfile(fileext = ".json"),
         GiottoLens.recent_projects = tempfile(fileext = ".json"))
-    d <- normalizePath(fake_merscope())
-    pick <- d
-    withr::local_options(GiottoLens.dialog = function(kind, caption, path) pick)
+    root <- tempfile("runs")
+    fake_xenium(file.path(root, "a_xenium"))
+    fake_merscope(file.path(root, "b_merscope"))
+    root <- normalizePath(root)
+    withr::local_options(GiottoLens.dialog = function(kind, caption, path) root)
     v <- launch_lens(open = FALSE)
     on.exit(v$close(), add = TRUE)
     br <- lens_browser(v$url)
     on.exit(br$close(), add = TRUE)
     expect_true(browser_wait(br, start_btn("Create new project")))
-    expect_true(browser_wait(br, tech_btn("merscope")))
-    expect_true(browser_wait(br, dataset_btn))
-    expect_true(browser_wait(br, "document.querySelector('.create-name')?.value === 'colon_1_region_R1'"))
-    expect_true(browser_wait(br, "document.querySelectorAll('.imp-form .imp-grid .imp-label').length > 8"))
-    labels <- br$js("[...document.querySelectorAll('.imp-label')].map(l => l.textContent)")
-    expect_true(all(c("Cell boundaries", "Cell by gene", "Score threshold",
-        "Negative control keywords", "Images") %in% unlist(labels)))
-    # No score threshold: the box is empty
-    expect_identical(br$js("document.querySelector('.imp-num').value"), "")
-    br$js("(() => { const d = document.querySelector('.imp-rcode'); d.open = true; return true; })()")
-    expect_true(browser_wait(br,
-        "document.querySelector('.imp-rcode .imp-code')?.textContent.includes('createGiottoMerscopeObject')"))
+    expect_true(browser_wait(br, start_btn("Import multiple datasets")))
+    expect_true(browser_wait(br, "document.querySelectorAll('.ib-card.state-ready').length === 2", 60))
+    expect_identical(unlist(br$js("[...document.querySelectorAll('.ib-card .ib-plat')].map(p => p.textContent)")),
+        c("Xenium", "MERSCOPE"))
+    # Shut, with what each holds; snapshots named from their datasets, the
+    # project's name left to the user
+    expect_false(br$js("[...document.querySelectorAll('.ib-card')].some(c => c.classList.contains('open'))"))
+    expect_true(browser_wait(br, "document.querySelector('.ib-ov-text')?.textContent === '2 datasets · 2 ready'"))
+    expect_identical(unlist(br$js("[...document.querySelectorAll('.ib-card .ib-name')].map(n => n.textContent)")),
+        c("run_1", "colon_1_region_R1"))
+    expect_identical(br$js("document.querySelector('.create-name').value"), "")
+    expect_true(browser_wait(br, paste0("(() => { const b = ", create_btn,
+        "; return b?.textContent === 'Create project with 2 datasets'; })()")))
+    # The MERSCOPE bar's Details: its own whole form
+    br$js("document.querySelectorAll('.ib-card')[1].querySelector('.ib-head').click()")
+    labels <- br$js("[...document.querySelectorAll('.ib-card')[1].querySelectorAll('.imp-label')].map(l => l.textContent)")
+    expect_true(all(c("Cell boundaries", "Cell by gene", "Score threshold", "Images") %in% unlist(labels)))
     expect_identical(br$errors(), character())
 })
 
@@ -130,20 +143,17 @@ test_that("a new project imports a Xenium folder and opens it", {
     br <- lens_browser(v$url)
     on.exit(br$close(), add = TRUE)
     expect_true(browser_wait(br, start_btn("Create new project")))
-    expect_true(browser_wait(br, tech_btn("xenium")))
-    expect_true(browser_wait(br, dataset_btn))
-    expect_true(browser_wait(br, "document.querySelector('.imp-actions .primary')?.disabled === false"))
-    br$js("document.querySelector('.imp-actions .primary').click()")
-    # While it runs: only the import's steps, and the dialog stays open
-    expect_true(browser_wait(br, "!!document.querySelector('.start.importing .imp-running')"))
-    expect_false(br$js("!!document.querySelector('.create-tech, .start-section')"))
-    expect_true(browser_wait(br, "!!document.querySelector('.imp-running .imp-step')", 120))
+    expect_true(browser_wait(br, start_btn("Import dataset")))
+    br$js("(() => { const i = document.querySelector('.create-name'); i.value = 'xenium_1';
+        i.dispatchEvent(new Event('input')); return true; })()")
+    expect_true(browser_wait(br, paste0(create_btn, "?.disabled === false"), 120))
+    br$js(paste0(create_btn, ".click()"))
+    # While it runs: its bar's steps, and the dialog stays open
+    expect_true(browser_wait(br, "!!document.querySelector('.start.importing .ib-card.state-importing')"))
+    expect_true(browser_wait(br, "!!document.querySelector('.ib-card .imp-step')", 120))
+    # One dataset imported alone opens
     expect_true(browser_wait(br, "window.__giottolens?.state?.cells?.n > 0", timeout = 1800))
     priv <- get("private", v$.__enclos_env__)
-    expect_identical(priv$project@path, file.path(base, .import_sample("xenium", pick)$name))
-    # "Run Preprocessing" is on by default: the Analysis panel opens and runs
-    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .an-step')", 120))
-    expect_true(pump_until(function() !is.null(priv$lens_analysis) &&
-        get("private", priv$lens_analysis$.__enclos_env__)$started, 60))
+    expect_identical(priv$project@path, file.path(base, "xenium_1"))
     expect_identical(br$errors(), character())
 })

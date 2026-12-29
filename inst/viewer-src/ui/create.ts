@@ -1,17 +1,15 @@
-// The start page's new project form (adr/0036): a technology, the dataset
-// folder, the project's name, description and folder, then the import form
-// R detects (ui/import.ts). R reads the sample's name and the default folder
-// (`import_name`) and the form (`import_detect`); Create project imports
-// into a new folder named for the project in the folder shown (`import_run`
-// with `new_project`). The name and description follow the dataset until
-// edited; the run's details R read show under the name. Only the
-// technology row shows until one is picked.
+// The start page's new project form (adr/0036): the project's name, given
+// only by the user, and its folder, then its datasets, one or several
+// (ui/import-batch.ts), each with its technology told by R and its
+// snapshot named from it. R gives the default folder when the first dataset
+// is added (`import_name`). Create project imports the datasets
+// one after another: the first into a new folder named for the project in
+// the folder shown (`import_run` with `new_project`), the rest into it.
 // @ts-ignore: plain JS module
 import { askR } from '../core/comms.js';
-import { drawImportForm, statusOf } from './import.ts';
-import type { ImportForm } from './import-model.ts';
-import { PLATFORMS } from './platforms.ts';
-import { auto, blocked, cleanName, detailRows, edit, fill, joinPath, validName } from './create-model.ts';
+import { statusOf } from './import.ts';
+import { drawImportBatch } from './import-batch.ts';
+import { cleanName, joinPath, projectBlocked, validName } from './create-model.ts';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -27,78 +25,32 @@ function button(text: string, onClick: () => void, cls = 'start-btn'): HTMLButto
   return b;
 }
 
-// Draws the form in `host`. `cancel` closes it; `openSnapshot` opens what
-// was imported.
+// Draws the form in `host`. `cancel` closes it; `openSnapshot` opens a
+// snapshot imported; `openProject` the project made.
 export function showCreate(root: HTMLElement, host: HTMLElement, cancel: () => void,
-  openSnapshot: (path: string, name: string, anchor: HTMLElement) => void) {
+  openSnapshot: (path: string, name: string, anchor: HTMLElement) => void,
+  openProject?: (path: string) => void) {
   const say = statusOf(root);
   say('');
-  let platform = '';
-  let dir = '';
   let parent = '';
   let parentPicked = false;
-  let name = auto();
-  let desc = auto();
+  let name = '';
+  let made = false;
+  let busy = false;
   let refresh = () => {};
-  // The detection asked last: answers to earlier ones are dropped
+  // The folder read last: answers to earlier ones are dropped
   let seq = 0;
-
-  const state = () => ({ platform, dir, name: name.value, parent });
-
-  // Technology
-  const tech = el('div', 'create-tech');
-  tech.setAttribute('role', 'radiogroup');
-  tech.setAttribute('aria-label', 'technology');
-  for (const p of PLATFORMS) {
-    const b = el('button', 'create-tech-btn');
-    b.type = 'button';
-    b.dataset.platform = p.id;
-    b.innerHTML = p.icon;
-    b.append(el('span', 'create-tech-label', p.label));
-    b.disabled = !p.importable;
-    b.title = p.importable ? p.label : `${p.label}: import is not available yet`;
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', 'false');
-    b.addEventListener('click', () => {
-      platform = p.id;
-      rest.hidden = false;
-      for (const x of tech.querySelectorAll<HTMLElement>('.create-tech-btn')) {
-        const on = x.dataset.platform === p.id;
-        x.classList.toggle('active', on);
-        x.setAttribute('aria-checked', String(on));
-      }
-      detect();
-    });
-    tech.append(b);
-  }
-
-  // Dataset
-  const dirShown = el('span', 'imp-path empty', 'no dataset folder');
-  const dirRow = el('div', 'start-open create-dir');
-  dirRow.append(dirShown, button('Folder\u2026', async () => {
-    try {
-      const r = await askR('browse', { purpose: 'dataset' });
-      if (!r.path) return;
-      dir = r.path;
-      dirShown.textContent = r.path;
-      dirShown.title = r.path;
-      dirShown.classList.remove('empty');
-      detect();
-    } catch (e: any) { say(e.message, true); }
-  }, 'start-btn imp-choose'));
 
   // Project
   const grid = el('div', 'imp-grid imp-project');
   const nameIn = el('input', 'start-input create-name');
   nameIn.spellcheck = false;
   nameIn.autocomplete = 'off';
-  nameIn.placeholder = 'read from the dataset';
   const nameHint = el('div', 'start-sub create-hint');
-  const details = el('div', 'imp-info create-details');
   const nameCell = el('div', 'create-field');
-  nameCell.append(nameIn, nameHint, details);
+  nameCell.append(nameIn, nameHint);
   nameIn.addEventListener('input', () => {
-    name = edit(nameIn.value.trim());
+    name = nameIn.value.trim();
     drawName();
     drawFolder();
     refresh();
@@ -108,19 +60,14 @@ export function showCreate(root: HTMLElement, host: HTMLElement, cancel: () => v
     const c = cleanName(nameIn.value);
     if (c !== nameIn.value) {
       nameIn.value = c;
-      name = edit(c);
+      name = c;
       drawName();
       drawFolder();
       refresh();
     }
   });
-  const descIn = el('textarea', 'start-input create-desc');
-  descIn.rows = 2;
-  descIn.placeholder = 'optional';
-  descIn.addEventListener('input', () => { desc = edit(descIn.value); });
   const folderShown = el('span', 'imp-path create-folder');
-  const folderCell = el('div', 'imp-cell');
-  folderCell.append(folderShown, button('Folder\u2026', async () => {
+  const folderBtn = button('Folder…', async () => {
     try {
       const r = await askR('browse', { purpose: 'parent', from: parent });
       if (!r.path) return;
@@ -129,84 +76,62 @@ export function showCreate(root: HTMLElement, host: HTMLElement, cancel: () => v
       drawFolder();
       refresh();
     } catch (e: any) { say(e.message, true); }
-  }, 'start-btn imp-choose'));
+  }, 'start-btn imp-choose');
+  const folderCell = el('div', 'imp-cell');
+  folderCell.append(folderShown, folderBtn);
   grid.append(el('label', 'imp-label', 'Name'), nameCell,
-    el('label', 'imp-label', 'Description'), descIn,
     el('label', 'imp-label', 'Project folder'), folderCell);
 
-  let source = '';
+  // Only why R will not take the name
   function drawName() {
-    nameHint.textContent = !name.value ? ''
-      : !validName(name.value) ? "letters, digits, '.', '_' or '-'"
-      : name.edited ? 'edited' : source ? `from ${source}` : '';
-    nameHint.classList.toggle('error', !!name.value && !validName(name.value));
+    const bad = !made && !!name && !validName(name);
+    nameHint.textContent = bad ? "letters, digits, '.', '_' or '-'" : '';
+    nameHint.classList.toggle('error', bad);
   }
   function drawFolder() {
-    const p = parent && name.value ? joinPath(parent, name.value) : parent;
+    const p = parent && name ? joinPath(parent, name) : parent;
     folderShown.textContent = p || 'none';
     folderShown.title = p;
     folderShown.classList.toggle('empty', !p);
   }
   drawFolder();
 
-  const formHost = el('div', 'imp-form');
-  const objectLabel = el('div', 'start-label', 'Object');
-  const waiting = () => { formHost.replaceChildren(); objectLabel.hidden = true; };
-  waiting();
-
-  const rest = el('div', 'create-rest');
-  rest.hidden = true;
-  rest.append(el('div', 'start-label', 'Dataset'), dirRow,
-    el('div', 'start-label', 'Project'), grid, objectLabel, formHost);
-  const head = el('div', 'start-head');
-  head.append(button('\u2190 Cancel', cancel, 'start-link'));
-  host.replaceChildren(head, el('div', 'start-label', 'Technology'), tech, rest);
-
-  async function detect() {
-    if (!platform || !dir) return;
+  // The default folder, when the first dataset is added and none was picked
+  async function readFolder(platform: string, dir: string) {
     const n = ++seq;
-    say('reading the dataset\u2026');
     try {
       const r = await askR('import_name', { platform, dir });
-      if (n !== seq) return;
-      source = r.source ?? '';
-      name = fill(name, r.name);
-      desc = fill(desc, r.description);
-      if (!parentPicked) parent = r.parent ?? '';
-      nameIn.value = name.value;
-      descIn.value = desc.value;
-      details.replaceChildren(...detailRows(r.details).map(([k, v]) => {
-        const c = el('span', 'imp-chip');
-        c.append(el('span', 'imp-chip-k', k), ' ' + v);
-        return c;
-      }));
-      drawName();
+      if (n !== seq || made || parentPicked) return;
+      parent = r.parent ?? '';
       drawFolder();
+      refresh();
     } catch (e: any) {
       if (n === seq) say(e.message, true);
-      return;
-    }
-    objectLabel.hidden = false;
-    formHost.replaceChildren(el('div', 'start-sub', 'detecting\u2026'));
-    root.classList.add('busy');
-    try {
-      const form: ImportForm = await askR('import_detect', { platform, dir });
-      if (n !== seq) return;
-      say('');
-      refresh = drawImportForm(root, formHost, form, {
-        project: () => ({ parent, name: name.value }),
-        snapshot: () => ({ name: form.snapshot, description: desc.value.trim() }),
-        blocked: () => blocked(state()),
-        label: 'Create project',
-        done: openSnapshot,
-      }).refresh;
-    } catch (e: any) {
-      if (n !== seq) return;
-      waiting();
-      refresh = () => {};
-      say(e.message, true);
-    } finally {
-      if (n === seq) root.classList.remove('busy');
     }
   }
+
+  // Datasets
+  const datasets = el('div', 'ib-host');
+  const head = el('div', 'start-head');
+  head.append(button('← Cancel', () => { if (!busy) cancel(); }, 'start-link'));
+  host.replaceChildren(head, el('div', 'start-label', 'Project'), grid,
+    el('div', 'start-label', 'Datasets'), datasets);
+
+  refresh = drawImportBatch(root, datasets, {
+    project: () => ({ parent, name }),
+    blocked: () => projectBlocked(name, parent),
+    label: n => (n > 1 ? `Create project with ${n} datasets` : 'Create project'),
+    added: (hit, first) => { if (first) readFolder(hit.platform, hit.dir); },
+    done: openSnapshot,
+    back: openProject ? () => openProject(joinPath(parent, name)) : undefined,
+    backLabel: 'Open project',
+    running: on => { busy = on; },
+    // Made: its name and folder are kept
+    created: () => {
+      made = true;
+      nameIn.disabled = true;
+      folderBtn.disabled = true;
+      drawName();
+    },
+  }).refresh;
 }
