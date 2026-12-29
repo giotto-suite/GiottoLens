@@ -218,6 +218,26 @@ test_that("a change reruns the steps that read what it changed", {
     expect_identical(r$ran(), ch$steps()$id)
 })
 
+test_that("the QC filter drops cells under the counts asked for", {
+    skip_if_not_installed("Giotto")
+    # cell i has i counts
+    ids <- paste0("c", seq_len(40))
+    m <- vapply(seq_len(40), function(i) tabulate(rep_len(1:20, i), 20), numeric(20))
+    dimnames(m) <- list(paste0("g", 1:20), ids)
+    g <- suppressWarnings(suppressMessages(GiottoClass::createGiottoObject(m,
+        spatial_locs = data.frame(x = runif(40), y = runif(40), cell_ID = ids),
+        verbose = FALSE)))
+    kept <- function(counts) {
+        ch <- .LensWorkflow$new(.local_runner(g), root = "snapshot:test")
+        ch$add("filter")
+        ch$set("filter", min_counts_per_cell = counts, min_det_feats_per_cell = 0,
+            feat_det_in_min_cells = 0)
+        suppressWarnings(suppressMessages(ch$run()))
+        as.integer(sub(" of.*", "", ch$state()$steps[[1L]]$message))
+    }
+    expect_identical(vapply(c(0, 10, 31), kept, 0L), c(40L, 31L, 10L))
+})
+
 test_that("a step that does not declare its reads reruns on any change above", {
     tag <- .step("tag", "Tag", kind = "process", quote(g <- GiottoClass::addCellMetadata(g,
         new_metadata = data.frame(cell_ID = GiottoClass::spatIDs(g), tag = "x"),

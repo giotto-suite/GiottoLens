@@ -1,5 +1,6 @@
 # GiottoLens (development version)
 
+* The QC filter of a workflow applies "min counts per cell", which it showed but ignored.
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.
