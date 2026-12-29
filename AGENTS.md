@@ -527,7 +527,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - The other way, the page asks R with `askR(op, args)`: `{type: 'ask', id, data: {op, ...}}`,
   answered to that page only as `{type: 'answer', data: {id, data | error, code}}` (private
   `answer()` / `ask()`). The start page's ops: `projects`, `browse`, `snapshots`, `open`
-  (adr/0019), `open_save` (adr/0026), `delete_snapshot` and `prune` (adr/0039), `thumbnails` (with `draw`, once the missing ones are drawn; adr/0048);
+  (adr/0019), `open_save` (adr/0026), `delete_snapshot` and `prune` (adr/0039), `combine` (answered when its job
+  ends, adr/0047), `thumbnails` (with `draw`, once the missing ones are drawn; adr/0048);
   the page's own `thumbnail` (the view, a PNG); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
   (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,

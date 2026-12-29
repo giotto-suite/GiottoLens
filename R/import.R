@@ -1582,6 +1582,134 @@
     list(dir = dir, datasets = found)
 }
 
+# Datasets combined into one object (giottoMulti, adr/0047) ----------------
+
+# The snapshots of `project` to combine, checked, named by sample: two or
+# more, distinct, each in the project and of one dataset; and `name`, the
+# combined snapshot's, with the names snapshotSave() gives its samples' parts
+# (`<name>_<sample>`), free. A sample not named takes its object's name (its
+# first snapshot's), so its cell IDs do not depend on the version combined.
+.combine_check <- function(project, snapshots, name, site) {
+    if (!is.character(snapshots) || anyNA(snapshots) || length(unique(snapshots)) < 2L)
+        stop("[", site, "] `snapshots` must name two or more snapshots", call. = FALSE)
+    snapshots <- snapshots[!duplicated(snapshots)]
+    if (!length(.import_snapshot_names(project)))
+        stop("[", site, "] ", project, " is not a GiottoDisk project", call. = FALSE)
+    src <- .project_source(project, site)
+    info <- GiottoDisk::snapshotInfo(src)
+    miss <- setdiff(snapshots, info$name)
+    if (length(miss))
+        stop("[", site, "] no snapshot ", paste(miss, collapse = ", "), " in ", project, call. = FALSE)
+    parts <- .combined_parts(info)
+    multi <- parts[info$tag[match(snapshots, info$name)]]
+    multi <- multi[lengths(multi) > 0L]
+    if (length(multi))
+        stop("[", site, "] ", info$name[match(names(multi)[[1L]], info$tag)],
+            " is combined already; combine the objects it was made from: ",
+            paste(names(multi[[1L]]), collapse = ", "), call. = FALSE)
+
+    own <- info[!info$tag %in% unlist(parts), , drop = FALSE]
+    object_name <- function(s) {
+        uid <- info$object[[match(s, info$name)]]
+        same <- which(!is.na(own$object) & own$object == uid)
+        if (is.na(uid) || !length(same)) s else own$name[[same[[which.min(own$created[same])]]]]
+    }
+    sample <- names(snapshots) %||% character(length(snapshots))
+    blank <- is.na(sample) | !nzchar(sample)
+    sample[blank] <- vapply(snapshots[blank], object_name, "")
+    twice <- unique(sample[duplicated(sample)])
+    if (length(twice))
+        stop("[", site, "] ", paste(snapshots[sample == twice[[1L]]], collapse = " and "),
+            " would both be sample ", twice[[1L]], "; combine one of them, or name each: ",
+            "c(name = \"snapshot\")", call. = FALSE)
+    bad <- grep("^[A-Za-z0-9][A-Za-z0-9._-]*$", sample, invert = TRUE, value = TRUE)
+    if (length(bad))
+        stop("[", site, "] a sample's name must be letters, digits, '.', '_' or '-': ",
+            paste(bad, collapse = ", "), call. = FALSE)
+
+    .import_snapshot_check(name, site, project)
+    taken <- intersect(paste0(name, "_", sample), info$name)
+    if (length(taken))
+        stop("[", site, "] ", project, " already has a snapshot named ",
+            paste(taken, collapse = ", "), "; choose another name", call. = FALSE)
+    stats::setNames(as.character(snapshots), sample)
+}
+
+# The R code of a combine, shown with it
+.combine_code <- function(project, snapshots, name, description = NULL) {
+    r <- function(v) paste(deparse(v, width.cutoff = 500L), collapse = "")
+    paste(c(
+        sprintf("src <- GiottoDisk::gDirSource(%s)", r(project)),
+        sprintf("objs <- lapply(%s, function(s)", r(snapshots)),
+        sprintf("    GiottoClass::loadGiotto(%s, name = s))", r(project)),
+        "m <- GiottoClass::createGiottoMulti(objs)",
+        sprintf("m <- GiottoDisk::snapshotSave(src, m, name = %s%s)", r(name),
+            if (!is.null(description)) paste0(", description = ", r(description)) else "")
+    ), collapse = "\n")
+}
+
+# The combine job, in a daemon of its own: each snapshot of `snapshots`
+# (named by sample) loaded, the objects combined (createGiottoMulti(), which
+# records their snapshots as the parents), the result saved as snapshot
+# `name`. Steps as .jw_import()'s; GiottoClass's warnings (features not
+# shared across technologies) are logged.
+.jw_combine <- function(project, snapshots, name, description = NULL, method = "rds") {
+    load_id <- function(s) paste0("load:", s)
+    tr <- .lens_step_tracker(c(
+        lapply(unname(snapshots), function(s) list(id = load_id(s), label = paste("Load", s))),
+        list(list(id = "combine", label = "Combine"),
+            list(id = "snapshot", label = "Save the snapshot"))))
+    n <- 0L
+    note <- function(text) {
+        text <- trimws(gsub("\\s+", " ", text))
+        n <<- n + 1L
+        .lens_progress(n, 0, text)
+        tr$log(text)
+    }
+    quiet <- function(expr) withCallingHandlers(expr,
+        message = function(m) {
+            note(conditionMessage(m))
+            invokeRestart("muffleMessage")
+        },
+        warning = function(w) {
+            note(conditionMessage(w))
+            invokeRestart("muffleWarning")
+        })
+    withCallingHandlers({
+        src <- GiottoDisk::gDirSource(project)
+        GiottoDisk::setArtifactDumpDir(src, verbose = FALSE)
+        objs <- list()
+        for (sample in names(snapshots)) {
+            s <- snapshots[[sample]]
+            tr$set(load_id(s), state = "running")
+            # loadGiotto() finishes what snapshotLoad() reads: its images too
+            objs[[sample]] <- quiet(GiottoClass::loadGiotto(project, name = s, verbose = FALSE))
+            tr$set(load_id(s), state = "done")
+        }
+        tr$set("combine", state = "running")
+        m <- quiet(GiottoClass::createGiottoMulti(objs))
+        tr$set("combine", state = "done")
+        tr$set("snapshot", state = "running")
+        quiet(GiottoDisk::snapshotSave(src, m, name = name, description = description,
+            creator = "GiottoLens", method = method))
+        tr$set("snapshot", state = "done")
+    }, error = function(e) tr$finish(FALSE))
+    tr$finish(TRUE)
+    list(path = normalizePath(project), name = name)
+}
+
+# Deletes what a combine that did not finish saved: its samples' parts are
+# saved before the combined object, and would keep its name taken. Only
+# snapshots GiottoLens saved under its names since it started (`since`).
+.combine_undo <- function(project, snapshots, name, since) {
+    src <- .project_source(project, "LensViewer")
+    info <- GiottoDisk::snapshotInfo(src)
+    left <- info$name[info$name %in% paste0(name, "_", names(snapshots)) &
+        info$creator %in% "GiottoLens" & info$created >= since]
+    for (s in left) GiottoDisk::snapshotDelete(src, s)
+    invisible(left)
+}
+
 # Disk space ------------------------------------------------------------------
 
 # Removing a new project ----------------------------------------------------
