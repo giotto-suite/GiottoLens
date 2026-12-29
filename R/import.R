@@ -1333,6 +1333,9 @@
             call. = FALSE)
     if (file.exists(path)) {
         if (!dir.exists(path)) stop("[", site, "] ", path, " is a file", call. = FALSE)
+        if (.import_making(path))
+            stop("[", site, "] an import is making the project ", path, "; wait for it to end",
+                call. = FALSE)
         if (length(.folder_entries(path)) &&
                 (empty || !file.exists(file.path(path, "giottodir.json"))))
             stop("[", site, "] ", path, " is not empty; choose a new or empty folder",
@@ -1452,7 +1455,10 @@
 # Import into the project at `project` as R code would: the project made
 # (`new`, sourceCreate()) or opened (gDirSource()), the vault as the artifact
 # dump, the reader with `backend = src`, then saveGiotto(). What a failed or cancelled import wrote
-# stays; no snapshot refers to it, so sourcePrune() removes it. A checklist of
+# into a project that was there stays; no snapshot refers to it, so
+# sourcePrune() removes it. A new project is marked with `token` until its
+# snapshot is saved: the viewer removes one left marked
+# (.import_undo_project(), adr/0049). A checklist of
 # `steps` (list of list(id, label), the reader's), between "Create the
 # project" and "Save the snapshot". GiottoDisk's `giottodisk_step` conditions
 # start and end the reader's steps; tilework's progressr updates count the
@@ -1460,7 +1466,7 @@
 # progress text. `method`: saveGiotto()'s, "RDS" or "qs2".
 .jw_import <- function(fun, args, project, snapshot, description, threads, method,
                        steps = list(), platform = NULL, reader = NULL, reader_args = character(),
-                       extra = NULL, new = FALSE) {
+                       extra = NULL, new = FALSE, token = NULL) {
     if (!new && !file.exists(file.path(project, "giottodir.json")))
         stop("[import] not a GiottoDisk project: ", project, call. = FALSE)
     options(giotto.cores = threads, giotto.no_python_warn = TRUE, progressr.enable = TRUE)
@@ -1490,8 +1496,17 @@
         }
         progressr::handlers(counter)
     }
+    mark <- if (new && !is.null(token)) file.path(project, ".giottolens-import")
     withCallingHandlers({
         tr$set("project", state = "running")
+        if (!is.null(mark)) {
+            # Looked at again here: seconds have passed since the viewer did
+            dir.create(project, showWarnings = FALSE)
+            held <- setdiff(list.files(project, all.files = TRUE, no.. = TRUE),
+                c(".DS_Store", "Thumbs.db", "desktop.ini"))
+            if (length(held)) stop(project, " is no longer empty", call. = FALSE)
+            writeLines(c(token, Sys.getpid()), mark)
+        }
         src <- if (new) GiottoDisk::sourceCreate(project) else GiottoDisk::gDirSource(project)
         GiottoDisk::setArtifactDumpDir(src, verbose = FALSE)
         tr$set("project", state = "done")
@@ -1512,6 +1527,7 @@
         g <- suppressMessages(GiottoClass::saveGiotto(g, name = snapshot, keep = TRUE,
             creator = "GiottoLens", description = description, method = method,
             extra = extra %||% if (!is.null(platform)) list(platform = platform), verbose = FALSE))
+        if (!is.null(mark)) unlink(mark)
         tr$set("snapshot", state = "done")
     }, error = function(e) tr$finish(FALSE))
     tr$finish(TRUE)
@@ -1567,6 +1583,59 @@
 }
 
 # Disk space ------------------------------------------------------------------
+
+# Removing a new project ----------------------------------------------------
+
+# The file marking a project an import is making: the import's token, then its
+# process ID (.jw_import())
+.import_mark <- ".giottolens-import"
+
+# What an import into a new project writes in its folder. Anything else there
+# is someone else's.
+.import_entries <- c("giottodir.json", "registry", "artifacts", "giottosave", "_pending", "_tmp")
+
+# Whether an import running now, of any viewer, is making `project`
+.import_making <- function(project) {
+    f <- file.path(project, .import_mark)
+    if (!file.exists(f)) return(FALSE)
+    m <- tryCatch(readLines(f, warn = FALSE), error = function(e) character())
+    pid <- suppressWarnings(as.integer(m[2L]))
+    !is.na(pid) && .pid_alive(pid)
+}
+
+# Why `project` is not to be removed as what the unfinished import `token` left
+# (NULL: it may be): only a project that import marked and never finished, with
+# no snapshot saved in it and nothing an import does not write. GiottoDisk
+# writes a snapshot as `.staging_<tag>` and renames it when whole.
+.import_undo_refused <- function(project, token, snapshot) {
+    m <- tryCatch(readLines(file.path(project, .import_mark), n = 1L, warn = FALSE),
+        error = function(e) character(), warning = function(w) character())
+    saves <- list.files(file.path(project, "giottosave"), all.files = TRUE, no.. = TRUE)
+    saves <- saves[!saves %in% .os_files & !startsWith(saves, paste0(".staging_", snapshot, "."))]
+    other <- setdiff(.folder_entries(project), c(.import_mark, .import_entries))
+    if (length(saves)) return(paste("a snapshot was saved in it:", saves[[1L]]))
+    if (length(other)) return(paste("it holds other files:", paste(utils::head(other, 3L), collapse = ", ")))
+    if (!identical(m, token)) return("it was not made by this import")
+}
+
+# Removes a new project its import did not finish, so the import can run again
+# into the same folder: what the import wrote, by name, then the folder if the
+# import made it (not `existed`) and it is empty. Returns why the project was
+# left instead, or NULL.
+.import_undo_project <- function(project, token, snapshot, existed) {
+    if (!dir.exists(project)) return(NULL)
+    if (length(.folder_entries(project))) {
+        why <- .import_undo_refused(project, token, snapshot)
+        if (!is.null(why)) return(why)
+        unlink(file.path(project, .import_entries), recursive = TRUE)
+        left <- setdiff(.folder_entries(project), .import_mark)
+        if (length(left)) return(paste("not everything could be deleted:", left[[1L]]))
+        unlink(file.path(project, .import_mark))
+    }
+    # `recursive` is what lets unlink() take a folder; it holds nothing now
+    if (!existed && !length(.folder_entries(project))) unlink(project, recursive = TRUE)
+    NULL
+}
 
 # Bytes free on the volume holding `path` (its nearest folder that exists);
 # NA where `df` cannot tell

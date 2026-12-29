@@ -157,3 +157,91 @@ test_that("a new project imports a Xenium folder and opens it", {
     expect_identical(priv$project@path, file.path(base, "xenium_1"))
     expect_identical(br$errors(), character())
 })
+
+# .jw_import() running `expr` once the project is made or opened
+import_running <- function(expr) {
+    f <- .jw_import
+    b <- body(f)
+    k <- which(vapply(as.list(b), function(x) is.call(x) && identical(x[[1L]], quote(withCallingHandlers)), NA))
+    inner <- as.list(b[[k]][[2L]])
+    at <- which(vapply(inner, function(x) grepl("setArtifactDumpDir", paste(deparse(x), collapse = "")), NA))
+    b[[k]][[2L]] <- as.call(append(inner, expr, after = at))
+    body(f) <- b
+    f
+}
+# Copies of atera_mini_tiny in folders `names`, found by "Import multiple
+# datasets" of a new project named `project`; the page is left ready to import.
+# Returns the viewer, the browser, the project's path and click(label).
+several <- function(names, project, env = parent.frame()) {
+    d <- datasets_dir("atera_mini_tiny")
+    base <- withr::local_tempdir("several_base", .local_envir = env)
+    runs <- normalizePath(withr::local_tempdir("several_runs", .local_envir = env))
+    for (n in names) {
+        dir.create(file.path(runs, n))
+        file.copy(list.files(d, full.names = TRUE), file.path(runs, n), recursive = TRUE)
+    }
+    withr::local_options(GiottoLens.preferences_file = tempfile(fileext = ".json"),
+        GiottoLens.recent_projects = tempfile(fileext = ".json"),
+        GiottoLens.dialog = function(kind, caption, path) runs, .local_envir = env)
+    # one thread: starting four workers takes far longer than these imports
+    lens_preferences(import_dir = normalizePath(base), threads = 1)
+    v <- launch_lens(open = FALSE)
+    withr::defer(v$close(discard = TRUE), envir = env)
+    br <- lens_browser(v$url)
+    withr::defer(br$close(), envir = env)
+    expect_true(browser_wait(br, start_btn("Create new project")))
+    expect_true(browser_wait(br, start_btn("Import multiple datasets")))
+    expect_true(browser_wait(br, sprintf("document.querySelectorAll('.ib-card.state-ready').length === %d",
+        length(names)), 60))
+    br$js(sprintf("(() => { const i = document.querySelector('.create-name'); i.value = '%s';
+        i.dispatchEvent(new Event('input')); return true; })()", project))
+    list(v = v, br = br, path = file.path(normalizePath(base), project),
+        click = function(label) sprintf(paste0("(() => { const b = [...document.querySelectorAll('button')]",
+            ".find(b => b.offsetParent && b.textContent === '%s' && !b.disabled); b?.click(); return !!b; })()"),
+            label))
+}
+
+test_that("stopping a new project's first import removes it, and both datasets then import into the same folder", {
+    skip_no_giotto()
+    s <- several(c("left", "right"), "both")
+    local({
+        local_mocked_bindings(.jw_import = import_running(quote(Sys.sleep(60))))
+        expect_true(browser_wait(s$br, s$click("Create project with 2 datasets")))
+        expect_true(pump_until(function() file.exists(file.path(s$path, "giottodir.json")), 60))
+        expect_true(browser_wait(s$br, s$click("Stop")))
+        expect_true(browser_wait(s$br, "/stopped/.test(document.querySelector('.start')?.textContent)", 30))
+    })
+    expect_false(dir.exists(s$path))
+
+    expect_true(browser_wait(s$br, s$click("Create project with 2 datasets"), 20))
+    expect_true(browser_wait(s$br, "document.querySelectorAll('.ib-card.state-done').length === 2", 120))
+    expect_setequal(GiottoDisk::snapshotInfo(s$path)$name, c("region_01", "region_01_2"))
+    expect_false(file.exists(file.path(s$path, .import_mark)))
+    expect_identical(s$br$errors(), character())
+})
+
+test_that("datasets that fail do not stop the rest, and Retry imports each into the project the rest made", {
+    skip_no_giotto()
+    s <- several(c("a", "b", "c"), "partly")
+    # named from the run, which these copies share
+    objects <- c("region_01", "region_01_2", "region_01_3")
+    cards <- "[...document.querySelectorAll('.ib-card')].map(c => c.className.match(/state-(\\w+)/)[1]).join()"
+    local({
+        # the first, which was to make the project, and the last
+        local_mocked_bindings(.jw_import = import_running(
+            quote(if (basename(args$atera_dir) != "b") stop("broken file"))))
+        expect_true(browser_wait(s$br, s$click("Create project with 3 datasets")))
+        expect_true(browser_wait(s$br, paste0(cards, " === 'failed,done,failed'"), 120))
+    })
+    expect_match(s$br$js("document.querySelector('.ib-card.state-failed').textContent"), "broken file")
+    expect_identical(GiottoDisk::snapshotInfo(s$path)$name, "region_01_2")
+
+    expect_true(browser_wait(s$br, s$click("Retry")))
+    expect_true(browser_wait(s$br, paste0(cards, " === 'done,done,failed'"), 60))
+    expect_true(browser_wait(s$br, s$click("Retry")))
+    expect_true(browser_wait(s$br, paste0(cards, " === 'done,done,done'"), 60))
+    expect_setequal(GiottoDisk::snapshotInfo(s$path)$name, objects)
+    for (n in objects)
+        expect_s4_class(suppressMessages(GiottoDisk::snapshotLoad(s$path, name = n)), "giotto")
+    expect_identical(s$br$errors(), character())
+})

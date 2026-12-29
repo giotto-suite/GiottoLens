@@ -11,7 +11,8 @@
 import { askR } from '../core/comms.js';
 import { finishedJobs, onJobs, runningJobs, type Job } from './jobs.ts';
 import { drawImportForm, statusOf, type DrawnForm } from './import.ts';
-import { stepRows, type ImportForm, type NewProject, type Row } from './import-model.ts';
+import { drawJobSteps } from './job-steps.ts';
+import { type ImportForm, type NewProject, type Row } from './import-model.ts';
 import { joinPath } from './create-model.ts';
 import {
   contents, defaultName, duplicateNames, fileCheck, newEntry, overview, overviewText, problem,
@@ -134,6 +135,7 @@ export function drawImportBatch(root: HTMLElement, host: HTMLElement, t: BatchTa
   stop.title = 'cancel the dataset importing now and those queued after it';
   const doneBtn = button(t.backLabel ?? 'Back to project', () => t.back?.(), 'start-btn');
   doneBtn.hidden = true;
+
   const act = el('div', 'start-actions imp-actions ib-actions');
   act.append(el('span', 'ib-grow'), doneBtn, stop, go);
 
@@ -334,6 +336,14 @@ export function drawImportBatch(root: HTMLElement, host: HTMLElement, t: BatchTa
     if (e.state === 'done' && e.path) {
       c.badges.append(button('Open', () => t.done(e.path!, e.name, c.el), 'start-btn ib-open'));
     }
+    // A failed or stopped dataset, imported again on its own
+    if (!running && (e.state === 'failed' || e.state === 'cancelled')) {
+      const retry = button('Retry', () => runAll(e), 'start-btn ib-open');
+      const p = problem(e, dups);
+      retry.disabled = p != null || (!made && t.blocked?.() != null);
+      retry.title = p ?? (!made ? t.blocked?.() ?? '' : '');
+      c.badges.append(retry);
+    }
     (c.head.querySelector('.ib-remove') as HTMLElement).hidden = running || e.state === 'done';
     c.why.textContent = attention || e.state === 'error' || e.state === 'failed' ? why ?? '' : '';
     c.why.hidden = !c.why.textContent;
@@ -395,6 +405,7 @@ export function drawImportBatch(root: HTMLElement, host: HTMLElement, t: BatchTa
     go.hidden = running || (!n && o.done > 0);
     stop.hidden = !running;
     doneBtn.hidden = running || !o.done || !t.back;
+    doneBtn.classList.toggle('primary', go.hidden);
   }
 
   // Import: one dataset after another, each its own job; a failed one does
@@ -409,32 +420,14 @@ export function drawImportBatch(root: HTMLElement, host: HTMLElement, t: BatchTa
     const j = jobOf(e);
     if (!c || !j) return;
     drawCard(e);
-    if (j.steps?.length) {
-      const rows = stepRows(j.steps, Date.now() + (j.skew ?? 0));
-      const done = j.steps.filter(s => s.state === 'done').length;
-      const run = rows.find(r => r.state === 'running');
-      const pct = (100 * (done + (run?.pct ?? 0) / 100)) / j.steps.length;
-      (c.bar.firstElementChild as HTMLElement).style.width = `${pct}%`;
-      c.steps.hidden = false;
-      c.steps.replaceChildren(...rows.map(r => {
-        const row = el('div', `imp-step ${r.state}`);
-        row.append(el('span', 'imp-step-mark', r.mark), el('span', 'imp-step-label', r.label),
-          el('span', 'imp-step-time', r.time));
-        if (r.pct != null) {
-          const b = el('div', 'imp-step-bar');
-          const fill = el('span');
-          fill.style.width = `${r.pct}%`;
-          b.append(fill);
-          row.append(b, el('span', 'imp-step-count', r.count));
-        }
-        return row;
-      }));
-    }
+    const pct = drawJobSteps(c.steps, j);
+    if (pct != null) (c.bar.firstElementChild as HTMLElement).style.width = `${pct}%`;
   }
 
-  async function runAll() {
-    const todo = toImport(entries);
-    if (go.disabled || running) return;
+  // Every dataset left to import, or `only` that one (Retry)
+  async function runAll(only?: Entry) {
+    const todo = only ? { entries: [only], blocked: problem(only, duplicateNames(entries)) } : toImport(entries);
+    if (running || (only ? todo.blocked != null : go.disabled)) return;
     running = true;
     t.running?.(true);
     stopAsked = false;
@@ -475,24 +468,26 @@ export function drawImportBatch(root: HTMLElement, host: HTMLElement, t: BatchTa
     }
     clearInterval(ticker);
     off();
+    // Left to import again: those stopped and failed
+    for (const e of entries) if (e.state === 'cancelled') e.state = 'ready';
+    say(`imported ${ok} of ${todo.entries.length}` + (failed ? `; ${failed} failed` : '')
+      + (stopAsked ? '; stopped' : ''), failed > 0);
     running = false;
     t.running?.(false);
     root.classList.remove('importing');
-    // Left to import again: those stopped and failed
-    for (const e of entries) if (e.state === 'cancelled') e.state = 'ready';
     drawAll();
-    say(`imported ${ok} of ${todo.entries.length}` + (failed ? `; ${failed} failed` : '')
-      + (stopAsked ? '; stopped' : ''), failed > 0);
     // One dataset imported alone opens, as the form for one did
-    const only = todo.entries[0];
-    if (todo.entries.length === 1 && only.state === 'done' && only.path) {
-      t.done(only.path, only.name, cards.get(only.id)!.el);
+    // (not a Retry among several)
+    const one = todo.entries[0];
+    if (entries.length === 1 && one.state === 'done' && one.path) {
+      t.done(one.path, one.name, cards.get(one.id)!.el);
     }
   }
 
   function stopAll() {
     stopAsked = true;
-    const j = current && runningJobs().find(x => x.ref === current!.ref);
+    const ref = current?.ref;
+    const j = ref && runningJobs().find(x => x.ref === ref);
     if (j) askR('cancel_job', { id: j.id }).catch(() => {});
   }
 
