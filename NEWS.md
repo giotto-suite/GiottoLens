@@ -8,6 +8,9 @@
   are imported into it. Each dataset is a bar with what it holds and
   whether it can import; Details opens its whole import form. Import
   runs them one after another, each its own snapshot, and a failed one does not stop the rest.
+* An import is refused before it starts when its project's disk has less than 1.5 times the
+  dataset's size free, and a disk that fills during an import is reported as such, with the
+  space free.
 * The QC filter of a workflow applies "min counts per cell", which it showed but ignored.
 * Workflow steps run on a giottoMulti; the QC filter refused its own result. A step or job that
   fails on a large object says so at once, where it seemed to run on for up to hours.

@@ -3681,6 +3681,7 @@ LensViewer <- R6::R6Class("LensViewer",
             .import_snapshot_check(snapshot, site, project)
             if (!is.null(description) && (!is.character(description) || length(description) != 1L))
                 stop("[", site, "] `description` must be one string", call. = FALSE)
+            .import_space_check(dir, project, site)
             code <- .import_code(spec, dir, args, project, snapshot, description, new)
             full <- c(stats::setNames(list(dir), spec$dir_arg), args)
             steps <- tryCatch(spec$steps(form %||% .import_detect(spec$platform, dir, NULL, site),
@@ -3694,6 +3695,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 reader_args = c(spec$dir_arg, spec$reader_args), new = new),
                 ref = ref, progress = TRUE, own = TRUE, on_end = function(r) {
                     private$import_job <- NULL
+                    if (r$state == "error") r$message <- .disk_full_message(r$message, project)
                     if (r$state == "done") {
                         if (isTRUE(analyze)) private$analyze_next <- r$result
                         .add_recent(r$result$path)

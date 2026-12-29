@@ -1565,3 +1565,54 @@
     }
     list(dir = dir, datasets = found)
 }
+
+# Disk space ------------------------------------------------------------------
+
+# Bytes free on the volume holding `path` (its nearest folder that exists);
+# NA where `df` cannot tell
+.free_bytes <- function(path) {
+    p <- normalizePath(path.expand(path), mustWork = FALSE)
+    while (!dir.exists(p) && dirname(p) != p) p <- dirname(p)
+    out <- tryCatch(suppressWarnings(system2("df", c("-Pk", shQuote(p)), stdout = TRUE,
+        stderr = FALSE)), error = function(e) character())
+    if (length(out) < 2L) return(NA_real_)
+    kb <- suppressWarnings(as.numeric(strsplit(trimws(out[[length(out)]]), "\\s+")[[1L]][4L]))
+    kb * 1024
+}
+
+# The bytes of the files in `dir`
+.dir_bytes <- function(dir) {
+    f <- list.files(dir, recursive = TRUE, full.names = TRUE, all.files = TRUE)
+    sum(file.size(f), na.rm = TRUE)
+}
+
+.fmt_bytes <- function(b) {
+    if (is.na(b)) return("?")
+    u <- c("B", "KB", "MB", "GB", "TB")
+    i <- max(1L, min(length(u), floor(log(max(b, 1), 1024)) + 1L))
+    sprintf(if (i >= 4L) "%.1f %s" else "%.0f %s", b / 1024^(i - 1L), u[[i]])
+}
+
+# An import's project takes about 1.3 times its dataset's files (Xenium
+# 3.3 GB -> 4.2 GB): refused when the project's disk has less than
+# `factor` times them free. Where the space cannot be told it runs.
+.import_space_check <- function(dir, project, site, factor = 1.5) {
+    free <- .free_bytes(project)
+    if (is.na(free)) return(invisible())
+    need <- factor * .dir_bytes(dir)
+    if (free < need)
+        stop("[", site, "] not enough disk space for ", basename(dir), ": it needs about ",
+            .fmt_bytes(need), " and ", .fmt_bytes(free), " is free where ", project,
+            " is. Free some space (empty the Trash) and retry", call. = FALSE)
+    invisible()
+}
+
+# A job's error said in plain words when the disk filled up
+.disk_full_message <- function(msg, project) {
+    if (!is.character(msg) || !length(msg) ||
+            !grepl("no space left|ENOSPC|disk (is )?full|not enough (disk )?space", msg[[1L]],
+                ignore.case = TRUE))
+        return(msg)
+    paste0("the disk is full (", .fmt_bytes(.free_bytes(project)), " free where ", project,
+        " is): free some space (empty the Trash) and retry. ", msg[[1L]])
+}
