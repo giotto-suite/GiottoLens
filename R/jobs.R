@@ -57,8 +57,10 @@
 }
 
 # One job in a daemon of its own (an import, adr/0035): `fun(...)`, with no
-# object
+# object. Its process ID goes beside the progress file, so the viewer can tell
+# when a stopped one has exited (.job_when_exited()).
 .jw_call <- function(fun, args, progress) {
+    if (!is.null(progress)) writeLines(as.character(Sys.getpid()), paste0(progress, ".pid"))
     assign(".lens_progress_file", progress, envir = globalenv())
     on.exit(assign(".lens_progress_file", NULL, envir = globalenv()), add = TRUE)
     .jw_do(fun, args)
@@ -197,6 +199,45 @@
 
 .job_stop_daemon <- function(profile) {
     if (!is.null(profile)) try(mirai::daemons(0L, .compute = profile), silent = TRUE)
+}
+
+# The process ID in file `f`, or NULL
+.read_pid <- function(f) {
+    pid <- if (file.exists(f)) suppressWarnings(as.integer(readLines(f, n = 1L, warn = FALSE)))
+    if (length(pid) == 1L && !is.na(pid) && pid > 0L) pid
+}
+
+# Whether process `pid` runs. Signal 0 only asks, but not on Windows.
+.pid_alive <- function(pid) {
+    if (is.null(pid)) return(FALSE)
+    if (.Platform$OS.type != "windows") return(isTRUE(tools::pskill(pid, 0L)))
+    out <- suppressWarnings(system2("tasklist", c("/NH", "/FI", shQuote(paste("PID eq", pid))),
+        stdout = TRUE, stderr = FALSE))
+    any(grepl(paste0("\\b", pid, "\\b"), out))
+}
+
+# `then()` once the job process `pid` has exited, so it writes nothing more;
+# killed when it has not after `timeout` seconds. Polled from the later loop,
+# or with `wait` before this returns.
+.job_when_exited <- function(pid, then, timeout = 5, wait = FALSE) {
+    end <- Sys.time() + timeout
+    killed <- FALSE
+    gone <- function() {
+        if (!.pid_alive(pid)) return(TRUE)
+        if (!killed && Sys.time() > end) {
+            killed <<- TRUE
+            tools::pskill(pid, tools::SIGKILL)
+        }
+        # not killed either: go on rather than wait forever
+        killed && Sys.time() > end + timeout
+    }
+    if (wait) {
+        while (!gone()) Sys.sleep(0.05)
+        return(then())
+    }
+    poll <- function() if (gone()) then() else later::later(poll, 0.05)
+    poll()
+    invisible()
 }
 
 # A job's error as its message: mirai gives it as printed ("Error in f(): ...")

@@ -609,9 +609,12 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   `createGiotto*Object(backend = src)` (Visium, Visium HD and Stereo-seq:
         #'   `import*(backend = src)$create_gobject()`) and
         #'   [GiottoClass::saveGiotto()], run as a job in a background R process
-        #'   of its own, with preference `threads` workers for the reader. What a
-        #'   failed or cancelled import wrote is left in the project, where no
-        #'   snapshot refers to it: [GiottoDisk::sourcePrune()] removes it.
+        #'   of its own, with preference `threads` workers for the reader. A new
+        #'   project whose import fails or is cancelled is removed, unless a
+        #'   snapshot was saved in it or it holds files the import did not
+        #'   write. In a project that was there, what such an import wrote is
+        #'   left, where no snapshot refers to it: [GiottoDisk::sourcePrune()]
+        #'   removes it.
         #' @param dir The platform's output folder
         #' @param project The project to import into: a new folder, an empty
         #'   one, or a GiottoDisk project. `NULL`: preference
@@ -3521,6 +3524,7 @@ LensViewer <- R6::R6Class("LensViewer",
         # Jobs (R/jobs.R, adr/0025)
         job_profile  = NULL,     # the jobs' mirai compute profile, from the first job
         import_job   = NULL,     # id of the import running (adr/0035)
+        import_undo  = NULL,     # function() removing what it wrote, if it does not finish
         picked       = character(), # paths picked in the import form's dialogs
         analyze_next = NULL,     # list(path, name): the imported snapshot whose
                                  # opening starts Preprocessing
@@ -3686,15 +3690,17 @@ LensViewer <- R6::R6Class("LensViewer",
             full <- c(stats::setNames(list(dir), spec$dir_arg), args)
             steps <- tryCatch(spec$steps(form %||% .import_detect(spec$platform, dir, NULL, site),
                 args), error = function(e) list())
+            # A new project is removed again unless its import finishes (adr/0049)
+            token <- if (new) .rand_id()
+            existed <- dir.exists(project)
             id <- private$start_job(paste("import", basename(dir)), .jw_import, list(
                 fun = spec$fun, args = full, project = project, snapshot = snapshot,
                 description = description, threads = .lens_pref("threads"),
                 method = if (requireNamespace("qs2", quietly = TRUE)) "qs2" else "RDS",
                 steps = steps, platform = spec$platform, reader = spec$reader,
                 extra = .import_extra(spec, dir),
-                reader_args = c(spec$dir_arg, spec$reader_args), new = new),
-                ref = ref, progress = TRUE, own = TRUE, on_end = function(r) {
-                    private$import_job <- NULL
+                reader_args = c(spec$dir_arg, spec$reader_args), new = new, token = token),
+                ref = ref, progress = TRUE, own = TRUE, on_end = function(r) private$end_import(r, function() {
                     if (r$state == "error") r$message <- .disk_full_message(r$message, project)
                     if (r$state == "done") {
                         if (isTRUE(analyze)) private$analyze_next <- r$result
@@ -3704,10 +3710,34 @@ LensViewer <- R6::R6Class("LensViewer",
                     }
                     r$code <- code
                     if (!is.null(done)) done(r)
-                })
+                }))
+            private$import_undo <- if (new) function() {
+                why <- .import_undo_project(project, token, snapshot, existed)
+                if (!is.null(why)) message("[LensViewer] ", project, " was kept: ", why)
+            }
             private$import_job <- id
             id
         },
+
+        # The end `r` of an import, then `then()`: what one that
+        # did not finish wrote is removed first (`import_undo`), once its
+        # process has exited and can write no more. Until then no other starts.
+        end_import = function(r, then) {
+            where <- if (!is.null(private$notice)) "import"
+            finish <- function() private$for_page(where, {
+                if (r$state != "done") private$undo_import()
+                private$import_job <- private$import_undo <- NULL
+                then()
+            })
+            if (r$state == "done") finish() else .job_when_exited(r$pid, finish)
+        },
+        undo_import = function() {
+            undo <- private$import_undo
+            private$import_undo <- NULL
+            if (!is.null(undo)) tryCatch(undo(), error = function(e)
+                message("[LensViewer] what the import wrote was left: ", conditionMessage(e)))
+        },
+
 
         # `own`: `fun(...)` in a daemon of its own, started for the job and
         # stopped when it ends, with no object; not cancelled when the object
@@ -3761,10 +3791,11 @@ LensViewer <- R6::R6Class("LensViewer",
                 if (!isTRUE(job$lost) && state != "cancelled" &&
                     identical(job$profile, private$job_profile)) private$worker_lost <- 0L
                 private$running_jobs[[as.character(id)]] <- NULL
-                if (!is.null(job$file)) unlink(paste0(job$file, c("", ".tmp", ".steps", ".steps.tmp")))
+                pid <- if (own && !is.null(job$file)) .read_pid(paste0(job$file, ".pid"))
+                if (!is.null(job$file)) unlink(paste0(job$file, c("", ".tmp", ".steps", ".steps.tmp", ".pid")))
                 if (own) .job_stop_daemon(job$profile)
                 private$job_message(job, state, msg)
-                if (!is.null(on_end)) on_end(list(state = state, result = result, message = msg))
+                if (!is.null(on_end)) on_end(list(state = state, result = result, message = msg, pid = pid))
             }
             private$running_jobs[[as.character(id)]] <- job
             private$job_message(job, "running")
@@ -3887,6 +3918,13 @@ LensViewer <- R6::R6Class("LensViewer",
             if (is.null(job) || job$cancelled) return(FALSE)
             job$cancelled <- TRUE
             job$why <- why
+            # R takes an interrupt only between calls that allow one. A job in
+            # a worker of its own that has not ended by then has it ended.
+            if (job$own) later::later(function() if (!isTRUE(job$over)) {
+                pid <- .read_pid(paste0(job$file, ".pid"))
+                if (!is.null(pid)) tools::pskill(pid, tools::SIGKILL)
+                private$for_page(if (!is.null(job$ref)) job$label, job$end("cancelled", msg = why))
+            }, 3)
             !is.null(job$m) && isTRUE(mirai::stop_mirai(job$m))
         },
         job_message = function(job, state, msg = NULL) {
@@ -3901,11 +3939,15 @@ LensViewer <- R6::R6Class("LensViewer",
                 started = as.numeric(job$started), now = as.numeric(Sys.time()))))
         },
         stop_jobs = function() {
+            job <- private$running_jobs[[as.character(private$import_job %||% "")]]
+            pid <- if (!is.null(job$file)) .read_pid(paste0(job$file, ".pid"))
             for (id in names(private$running_jobs)) private$cancel(id, "the viewer was closed")
             for (job in private$running_jobs) .job_stop_daemon(job$profile)
             .job_stop_daemon(private$job_profile)
             private$job_profile <- NULL
             private$running_jobs <- list()
+            if (!is.null(private$import_undo))
+                .job_when_exited(pid, private$undo_import, wait = TRUE)
             private$import_job <- NULL
         },
 

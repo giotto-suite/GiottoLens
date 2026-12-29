@@ -308,9 +308,12 @@ project: the project opened (\code{GiottoDisk::gDirSource()}), or made
 \code{createGiotto*Object(backend = src)} (Visium, Visium HD and Stereo-seq:
 \code{import*(backend = src)$create_gobject()}) and
 \code{\link[GiottoClass:saveGiotto]{GiottoClass::saveGiotto()}}, run as a job in a background R process
-of its own, with preference \code{threads} workers for the reader. What a
-failed or cancelled import wrote is left in the project, where no
-snapshot refers to it: \code{\link[GiottoDisk:sourcePrune]{GiottoDisk::sourcePrune()}} removes it.
+of its own, with preference \code{threads} workers for the reader. A new
+project whose import fails or is cancelled is removed, unless a
+snapshot was saved in it or it holds files the import did not
+write. In a project that was there, what such an import wrote is
+left, where no snapshot refers to it: \code{\link[GiottoDisk:sourcePrune]{GiottoDisk::sourcePrune()}}
+removes it.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$import_dataset(

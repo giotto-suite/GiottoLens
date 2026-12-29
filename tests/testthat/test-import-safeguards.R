@@ -1,5 +1,5 @@
 # What keeps a failed import from blocking the next: disk space checked
-# first, a full disk said plainly
+# first, a full disk said plainly (a new project removed: test-import-undo.R)
 
 test_that("the free space of a folder's disk is read, also for a folder not made yet", {
     skip_on_os("windows")

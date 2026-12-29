@@ -92,7 +92,9 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
               modal.ts (a dialog up makes the rest of the page inert),
               tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
-              import-batch.ts + import-batch-model.ts (several datasets imported, a bar each),
+              job-steps.ts (a job's
+              steps drawn), import-batch.ts + import-batch-model.ts (several datasets imported,
+              a bar each),
               import.ts + import-model.ts (the start page's import form), create.ts +
               create-model.ts (the new project form, adr/0036), platforms.ts (its technologies
               and their icons),
@@ -400,8 +402,11 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   job with `own = TRUE`: a daemon of its own, no object, stopped when it
   ends, not cancelled by `load()`, with preference `threads` workers in future's plan for the
   reader's tiles. One import at a time (`private$import_job`). An import writes into a
-  project only through GiottoDisk and is never undone: a failed or cancelled one leaves what
-  it wrote for `sourcePrune()`. Its snapshot name must be free in the project
+  project only through GiottoDisk. In a project that was there it is never undone: a failed or
+  cancelled one leaves what it wrote for `sourcePrune()`. A new project is removed unless its
+  import finishes, by the viewer once the import's process has exited, and only if nothing but
+  that import wrote in it (`.import_undo_project()`, adr/0049): never delete a project any
+  other way. Its snapshot name must be free in the project
   (`.import_snapshot_check()`), by default `imported`, else `imported_2`...
   (`.import_snapshot_default()`). The page opens the result with `open`; with `analyze`,
   `private$analyze_next` makes `open_snapshot()` of that snapshot start Preprocessing.
