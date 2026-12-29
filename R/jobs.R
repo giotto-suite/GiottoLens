@@ -39,12 +39,21 @@
     g
 }
 
+# do.call(fun, args), whose error is signalled again once the call is gone.
+# do.call() puts the arguments themselves in the call, the object included,
+# and mirai deparses every call on the stack when a job fails: over an hour
+# for an object of half a million cells, with the job shown as running.
+.jw_do <- function(fun, args) tryCatch(do.call(fun, args), error = function(e) {
+    e["call"] <- list(NULL)
+    stop(e)
+})
+
 # One job: `fun(g, ...)` over the object shown, `progress` the file
 # .lens_progress() writes to (NULL: none)
 .jw_run <- function(fun, args, path, name, progress) {
     assign(".lens_progress_file", progress, envir = globalenv())
     on.exit(assign(".lens_progress_file", NULL, envir = globalenv()), add = TRUE)
-    do.call(fun, c(list(.jw_object(path, name)), args))
+    .jw_do(fun, c(list(.jw_object(path, name)), args))
 }
 
 # One job in a daemon of its own (an import, adr/0035): `fun(...)`, with no
@@ -52,7 +61,7 @@
 .jw_call <- function(fun, args, progress) {
     assign(".lens_progress_file", progress, envir = globalenv())
     on.exit(assign(".lens_progress_file", NULL, envir = globalenv()), add = TRUE)
-    do.call(fun, args)
+    .jw_do(fun, args)
 }
 
 # For a job's `fun`: report how far it is, at most every 0.25 s (and always at
@@ -161,7 +170,7 @@
 # `log` (appended), so a daemon that dies leaves its last words there.
 .job_daemon <- function(profile, log = NULL) {
     mirai::daemons(1L, dispatcher = TRUE, cleanup = FALSE, .compute = profile)
-    helpers <- lapply(list(.jw_object = .jw_object, .jw_run = .jw_run, .jw_call = .jw_call,
+    helpers <- lapply(list(.jw_object = .jw_object, .jw_do = .jw_do, .jw_run = .jw_run, .jw_call = .jw_call,
         .lens_progress = .lens_progress, .lens_step_tracker = .lens_step_tracker,
         `%||%` = function(x, y) if (is.null(x)) y else x), .job_fun)
     mirai::everywhere({

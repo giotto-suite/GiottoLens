@@ -897,7 +897,7 @@
             env <- run_env()
             eval(code[[1L]], env)
             out <- env$g
-            if (!inherits(out, "giotto"))
+            if (!inherits(out, c("giotto", "giottoMulti")))
                 stop("the code left `g` as ", class(out)[[1L]], ", not a giotto object")
             w$vars[[key]] <- kept(env)
             if (rebase) {

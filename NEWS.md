@@ -1,6 +1,8 @@
 # GiottoLens (development version)
 
 * The QC filter of a workflow applies "min counts per cell", which it showed but ignored.
+* Workflow steps run on a giottoMulti; the QC filter refused its own result. A step or job that
+  fails on a large object says so at once, where it seemed to run on for up to hours.
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.

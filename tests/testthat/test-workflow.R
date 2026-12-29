@@ -218,16 +218,20 @@ test_that("a change reruns the steps that read what it changed", {
     expect_identical(r$ran(), ch$steps()$id)
 })
 
-test_that("the QC filter drops cells under the counts asked for", {
+test_that("the QC filter drops cells under the counts asked for, on a giottoMulti too", {
     skip_if_not_installed("Giotto")
-    # cell i has i counts
-    ids <- paste0("c", seq_len(40))
-    m <- vapply(seq_len(40), function(i) tabulate(rep_len(1:20, i), 20), numeric(20))
-    dimnames(m) <- list(paste0("g", 1:20), ids)
-    g <- suppressWarnings(suppressMessages(GiottoClass::createGiottoObject(m,
-        spatial_locs = data.frame(x = runif(40), y = runif(40), cell_ID = ids),
-        verbose = FALSE)))
-    kept <- function(counts) {
+    # cell i has i counts, all in one feature or spread
+    sample <- function(prefix) {
+        ids <- paste0(prefix, seq_len(40))
+        m <- vapply(seq_len(40), function(i) tabulate(rep_len(1:20, i), 20), numeric(20))
+        dimnames(m) <- list(paste0("g", 1:20), ids)
+        suppressWarnings(suppressMessages(GiottoClass::createGiottoObject(m,
+            spatial_locs = data.frame(x = runif(40), y = runif(40), cell_ID = ids),
+            verbose = FALSE)))
+    }
+    mg <- suppressWarnings(suppressMessages(GiottoClass::createGiottoMulti(
+        list(a = sample("a"), b = sample("b")))))
+    kept <- function(g, counts) {
         ch <- .LensWorkflow$new(.local_runner(g), root = "snapshot:test")
         ch$add("filter")
         ch$set("filter", min_counts_per_cell = counts, min_det_feats_per_cell = 0,
@@ -235,7 +239,34 @@ test_that("the QC filter drops cells under the counts asked for", {
         suppressWarnings(suppressMessages(ch$run()))
         as.integer(sub(" of.*", "", ch$state()$steps[[1L]]$message))
     }
-    expect_identical(vapply(c(0, 10, 31), kept, 0L), c(40L, 31L, 10L))
+    one <- sample("a")
+    expect_identical(vapply(c(0, 10, 31), kept, 0L, g = one), c(40L, 31L, 10L))
+    expect_identical(vapply(c(0, 10, 31), kept, 0L, g = mg), c(80L, 62L, 20L))
+})
+
+test_that("a workflow runs on a giottoMulti", {
+    skip_if_not_installed("Giotto")
+    sample <- function(prefix) {
+        set.seed(1)
+        ids <- paste0(prefix, seq_len(60))
+        m <- matrix(rpois(30 * 60, 3), 30, dimnames = list(paste0("g", 1:30), ids))
+        # ten cells with too few features
+        m[-(1:3), 1:10] <- 0
+        suppressWarnings(suppressMessages(GiottoClass::createGiottoObject(m,
+            spatial_locs = data.frame(x = runif(60), y = runif(60), cell_ID = ids),
+            verbose = FALSE)))
+    }
+    mg <- suppressWarnings(suppressMessages(GiottoClass::createGiottoMulti(
+        list(a = sample("a"), b = sample("b")))))
+    ch <- .LensWorkflow$new(.local_runner(mg), root = "snapshot:test")
+    ch$add_template("preprocess")
+    for (id in setdiff(ch$steps()$id, c("filter", "process", "pca"))) ch$remove(id)
+    ch$set("filter", min_det_feats_per_cell = 10)
+    ch$set("pca", feats_to_use = "all", ncp = 5)
+    suppressWarnings(suppressMessages(ch$run()))
+    expect_true(all(ch$steps()$status == "done"))
+    st <- ch$state()$steps
+    expect_match(st[[1L]]$message, "100 of 120 cells", fixed = TRUE)
 })
 
 test_that("a step that does not declare its reads reruns on any change above", {
