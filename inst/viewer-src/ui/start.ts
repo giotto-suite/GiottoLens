@@ -1,18 +1,20 @@
 // The start page (adr/0019): open a GiottoDisk project, from the recent ones,
-// a path or a folder dialog, and open one of its snapshots (the Objects tab,
-// drawn as a tree, where they are also deleted and pruned: adr/0039),
-// saves (adr/0026) or work viewers left (Recovered); or create a new project
+// a path or a folder dialog, and open one of its objects, a row each that
+// expands to its overview (adr/0048, ui/objects.ts), where its versions are
+// drawn as a tree and deleted (adr/0039); open the saves on an object (adr/0026) or work viewers left
+// on it; or create a new project
 // from a dataset (adr/0036, ui/create.ts), or add a dataset to a project
 // (adr/0035, adr/0038, ui/import.ts). R does all of it (askR()); the page only
 // lists and asks. A dialog: opened from the toolbar's project button, and on
 // its own when no object is loaded, when it cannot be closed.
 import { askR, onConnect } from '../core/comms.js';
 import { showImportBatch } from './import-batch.ts';
+import { isCombined, objectKey } from './combine.ts';
+import { combinedFrom, factList, lastWorked, latestSave, objectFacts, projectObjects, samplesOf, savesByObject, workedOn, type ProjectObject } from './objects.ts';
 import { showCreate } from './create.ts';
 import { closeRailPopup } from './rail-popup.ts';
 import { onEscape } from './escape.ts';
-import { layoutTree, lineages, otherParents, shownTree, bytesText, agoText, type Lineage,
-  type TreeRow } from './tree.ts';
+import { layoutTree, otherParents, shownTree, bytesText, agoText, type TreeRow } from './tree.ts';
 
 export interface Snapshot {
   name: string;
@@ -25,6 +27,10 @@ export interface Snapshot {
   feat_types: string[];
   object?: string | null;       // the uid of the object saved: its lineage
   parents: string[];            // tags of the live snapshots it was made from
+  samples?: string[];           // a combined object's samples; none for one dataset
+  cells?: number | null;
+  features?: number | null;
+  dataset?: Record<string, string> | null;    // what the import read of the run
   bytes: number | null;         // what it reaches
   own_bytes: number | null;     // what deleting it and pruning would free
 }
@@ -79,6 +85,14 @@ export function when(iso: string | null): string {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? iso : d.toLocaleString(undefined,
     { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+// In a column: without the year when it is this one
+export function whenShort(iso: string | null, now = new Date()): string {
+  const d = new Date(iso ?? '');
+  if (isNaN(d.getTime())) return iso ?? '';
+  return d.toLocaleString(undefined, { ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 const basename = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
@@ -159,7 +173,7 @@ function picker(values: string[], title: string): HTMLSelectElement | null {
 // The tree's geometry, in px: a lane's width, the node's height in its row
 // (the name's middle) and its radius
 const LANE = 14;
-const NODE_Y = 16;
+const NODE_Y = 13;
 const NODE_R = 4;
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -198,28 +212,26 @@ export function deleteSnapshotText(s: Snapshot, on: Save[]): string {
     ` using it${frees}. Objects made from it stay.${saves}`;
 }
 
-// `from`: parents in other lineages (a join's other objects), as links to
-// their rows
+// A cell of a row's column `name` (index.html), so rows line up
+const col = (name: string, text = '') => el('div', `start-col ${name}`, text);
+
+// `from`: parents in other lineages (a join's or a combined object's), as
+// links to their rows. `as`: the
+// spatial unit and feature type picked, for those it has. `alone`: its
+// object's only version, whose cells the object's row gives.
 function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: string | null,
   graph: { row: TreeRow; width: number } | null, saves: Save[], done: () => void,
-  from: { name: string; go: () => void }[] = []): HTMLElement {
+  from: { name: string; go: () => void }[] = [],
+  as: () => { spat_unit?: string; feat_type?: string } = () => ({}), alone = false): HTMLElement {
   const shown = s.tag === current;
-  const row = el('div', 'start-row' + (shown ? ' current' : '') + (graph ? ' tree' : ''));
+  const row = el('div', 'start-row line' + (shown ? ' current' : '') + (graph ? ' tree' : ''));
   row.dataset.tag = s.tag;
+  row.dataset.name = s.name;
   if (graph) row.append(graphCell(graph.row, graph.width, shown, isAuto(s)));
   const main = el('div', 'start-main');
   const title = el('div', 'start-name', s.name);
-  if (shown) title.append(el('span', 'start-badge', 'shown'));
   if (isAuto(s)) title.append(el('span', 'start-badge auto', 'automatic'));
   main.append(title);
-  const size = s.bytes != null ? bytesText(s.bytes) : '';
-  const meta = [when(s.created), s.creator, size].filter(Boolean).join(' · ');
-  if (meta) {
-    const sub = el('div', 'start-sub', meta);
-    if (size) sub.title = `${bytesText(s.bytes)} reached, ${bytesText(s.own_bytes)} its own:` +
-      ' what deleting it and pruning would free';
-    main.append(sub);
-  }
   if (s.description) main.append(el('div', 'start-desc', s.description));
   if (from.length) {
     const links = el('div', 'start-from', 'from ');
@@ -231,14 +243,20 @@ function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: stri
   }
   row.append(main);
 
-  const unit = picker(s.spat_units, 'spatial unit');
-  const feat = picker(s.feat_types, 'feature type');
+  const size = col('size', s.bytes != null ? bytesText(s.bytes) : '');
+  if (size.textContent) size.title = `${bytesText(s.bytes)} reached, ${bytesText(s.own_bytes)} its own:` +
+    ' what deleting it and pruning would free';
+  const made = col('date', whenShort(s.created));
+  made.title = [when(s.created), s.creator].filter(Boolean).join(' \u00b7 ');
+  if (!alone) row.append(col('cells', s.cells?.toLocaleString('en-US')));
+  row.append(size, made);
   const act = el('div', 'start-actions');
-  if (unit) act.append(unit);
-  if (feat) act.append(feat);
-  act.append(button('Open', () => open(root, row, 'open', s.name, {
-    path, ...(unit ? { spat_unit: unit.value } : {}), ...(feat ? { feat_type: feat.value } : {}),
-  })));
+  act.append(button('Open', () => {
+    const { spat_unit, feat_type } = as();
+    open(root, row, 'open', s.name, { path,
+      ...(spat_unit && s.spat_units.includes(spat_unit) ? { spat_unit } : {}),
+      ...(feat_type && s.feat_types.includes(feat_type) ? { feat_type } : {}) });
+  }));
   // The box goes in the row, under its name, so the tree's lines run past it
   const del = button('Delete', () => confirmBox(main.lastElementChild as HTMLElement,
     deleteSnapshotText(s, saves.filter(v => v.kind === 'save' && v.snapshot === s.name)), 'Delete', async () => {
@@ -247,7 +265,7 @@ function snapshotRow(root: HTMLElement, path: string, s: Snapshot, current: stri
     }), 'start-btn danger');
   if (shown) {
     del.disabled = true;
-    del.title = 'shown now: open another object to delete it';
+    del.title = 'open now: open another object to delete it';
   }
   act.append(del);
   row.append(act);
@@ -307,9 +325,10 @@ function remove(anchor: HTMLElement, path: string, saves: Save[], done: () => vo
   });
 }
 
+// `where`: say which version it is on
 function saveRow(root: HTMLElement, path: string, s: Save, done: () => void,
-  ticked: Set<string>, onTick: () => void): HTMLElement {
-  const row = el('div', 'start-row' + (s.current ? ' current' : ''));
+  ticked: Set<string>, onTick: () => void, where: boolean): HTMLElement {
+  const row = el('div', 'start-row line' + (s.current ? ' current' : ''));
   const left = s.kind === 'session';
   const tick = el('input', 'start-check');
   tick.type = 'checkbox';
@@ -322,15 +341,16 @@ function saveRow(root: HTMLElement, path: string, s: Save, done: () => void,
   });
   const main = el('div', 'start-main');
   const title = el('div', 'start-name', left ? 'Work not saved' : s.name);
-  if (s.current) title.append(el('span', 'start-badge', 'shown'));
   if (left) title.append(el('span', 'start-badge auto', s.mine === false
     ? `left by ${s.user}${s.host ? ' on ' + s.host : ''}` : 'left by a viewer that ended'));
   for (const l of s.labels) title.append(el('span', 'start-badge auto', l));
   main.append(title);
-  const on = s.snapshot ? `on ${s.snapshot}` : 'its snapshot was deleted';
-  main.append(el('div', 'start-sub', [when(s.updated), on].filter(Boolean).join(' · ')));
   if (s.description) main.append(el('div', 'start-desc', s.description));
   row.append(tick, main);
+  if (where) row.append(col('on', s.snapshot ? `on ${s.snapshot}` : 'its snapshot was deleted'));
+  const made = col('date', whenShort(s.updated));
+  made.title = when(s.updated);
+  row.append(made);
   const act = el('div', 'start-actions');
   if (s.snapshot) act.append(button('Open', () => open(root, row, 'open_save', s.name, { path })));
   act.append(button(left ? 'Discard' : 'Delete', () => remove(row, path, [s], done), 'start-btn danger'));
@@ -338,44 +358,23 @@ function saveRow(root: HTMLElement, path: string, s: Save, done: () => void,
   return row;
 }
 
-// A lineage's header, when the project has more than one: its name, size and
-// last change; a click folds it
-function lineageHead(g: Lineage<Snapshot>, folded: boolean, current: string | null,
-  toggle: () => void): HTMLElement {
-  const head = el('button', 'start-lineage' + (folded ? ' folded' : ''));
-  head.type = 'button';
-  head.setAttribute('aria-expanded', String(!folded));
-  head.append(el('span', 'start-caret', folded ? '\u25b8' : '\u25be'),
-    el('span', 'start-name', g.key ? g.name : 'Objects saved without a lineage'));
-  if (g.rows.some(r => r.tag === current)) head.append(el('span', 'start-badge', 'shown'));
-  const n = g.rows.length;
-  head.append(el('span', 'start-sub', ` ${n} object${n === 1 ? '' : 's'}` +
-    (g.last ? ` \u00b7 changed ${when(g.last)}` : '')));
-  head.addEventListener('click', toggle);
-  return head;
-}
-
-// The lineages folded on the Objects tab, for the project `path` they were
-// folded in. With more than LINEAGES_OPEN, a project opens with all but the
-// lineage changed last and the one shown folded.
-const LINEAGES_OPEN = 3;
-let folded: { path: string; keys: Set<string> } | null = null;
-export function firstFolded(groups: Lineage<Snapshot>[], current: string | null): Set<string> {
-  if (groups.length <= LINEAGES_OPEN) return new Set();
-  return new Set(groups.slice(1).filter(g => !g.rows.some(r => r.tag === current)).map(g => g.key));
-}
+// The objects expanded on each tab, in the project `path` they were expanded
+// in. On Objects, at first, the one worked on last (`latest`).
+let expanded: { path: string; latest: string | null; keys: Record<Tab, Set<string>> } | null = null;
 
 let showAuto = false;
 let showOthers = false;
 
-// The project page's three tabs: the object's snapshots, the saves of Lens
-// work, and work viewers that ended left (adr/0026)
-export type Tab = 'objects' | 'saves' | 'recovered';
-const TABS: [Tab, string][] = [['objects', 'Objects'], ['saves', 'Saves'], ['recovered', 'Recovered']];
-// The tab picked while the page is open; until then, Saves when there are any
+// The project page's tabs: the objects worked on, with their saves, and every
+// dataset (adr/0048)
+export type Tab = 'objects' | 'datasets';
+// The tab picked while the page is open; until then, Objects
 let picked: Tab | null = null;
-export const firstTab = (saves: Save[], pick: Tab | null): Tab =>
-  pick ?? (saves.some(s => s.kind === 'save') ? 'saves' : 'objects');
+// `work`: the project has objects worked on, or saves
+export const firstTab = (pick: Tab | null, work: boolean): Tab => work ? pick ?? 'objects' : 'datasets';
+
+// The saves of an object shown before the rest are asked for
+const SAVES_SHOWN = 10;
 
 function toggle(text: string, on: boolean, change: (on: boolean) => void): HTMLLabelElement {
   const lab = el('label', 'start-toggle');
@@ -387,46 +386,46 @@ function toggle(text: string, on: boolean, change: (on: boolean) => void): HTMLL
   return lab;
 }
 
-// A list of saves (or work left) with a bar to delete ticked ones together.
-// `shown()`: the rows listed now; `empty`: the note when there are none.
-function saveList(root: HTMLElement, path: string, shown: () => Save[], verb: string,
-  empty: string, done: () => void): { el: HTMLElement; draw: () => void } {
-  const wrap = el('div', 'start-pane');
+// A list of saves and work left, the first SAVES_SHOWN until the rest are
+// asked for, with a bar to delete ticked ones together
+function saveList(root: HTMLElement, path: string, saves: Save[], done: () => void,
+  label = 'Saves', where = false): HTMLElement {
+  let whole = saves.length <= SAVES_SHOWN;
+  const shown = () => whole ? saves : saves.slice(0, SAVES_SHOWN);
+  const wrap = el('div', 'start-part');
   // Ticked for deleting together; only the rows listed count
   const ticked = new Set<string>();
-  const bar = el('div', 'start-bulk');
+  const bar = el('div', 'start-part-head');
   const tickAll = el('input', 'start-check');
   tickAll.type = 'checkbox';
   tickAll.setAttribute('aria-label', 'select all');
-  const delSel = button(`${verb} selected`, () => {
+  const delSel = button('Delete selected', () => {
     const sel = shown().filter(s => ticked.has(s.name));
     if (sel.length) remove(bar, path, sel, done);
   }, 'start-btn danger');
-  const tickAllLab = el('label', 'start-toggle');
-  tickAllLab.append(tickAll, ' select all');
-  bar.append(tickAllLab, delSel);
+  bar.append(tickAll, el('span', 'start-label', label), delSel);
   const list = el('div', 'start-list');
+  const more = button('Show all', () => { whole = true; draw(); }, 'start-link');
   const updateBar = () => {
     const rows = shown();
     const n = rows.filter(s => ticked.has(s.name)).length;
-    delSel.disabled = !n;
-    delSel.textContent = n ? `${verb} selected (${n})` : `${verb} selected`;
+    delSel.hidden = !n;
+    delSel.textContent = `Delete selected (${n})`;
     tickAll.checked = n > 0 && n === rows.length;
     tickAll.indeterminate = n > 0 && n < rows.length;
   };
   const draw = () => {
-    const rows = shown();
-    list.replaceChildren(...rows.map(s => saveRow(root, path, s, done, ticked, updateBar)));
-    if (!rows.length) list.append(el('div', 'start-sub', empty));
-    bar.style.display = rows.length > 1 ? '' : 'none';
+    list.replaceChildren(...shown().map(s => saveRow(root, path, s, done, ticked, updateBar, where)));
+    more.hidden = whole;
     updateBar();
   };
   tickAll.addEventListener('change', () => {
     for (const s of shown()) if (tickAll.checked) ticked.add(s.name); else ticked.delete(s.name);
     draw();
   });
-  wrap.append(bar, list);
-  return { el: wrap, draw };
+  wrap.append(bar, list, more);
+  draw();
+  return wrap;
 }
 
 function say(root: HTMLElement, text: string, error = false) {
@@ -453,91 +452,195 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
 
   const again = () => showProject(root, body, path, back);
   const all = res.saves ?? [];
-  const saves = all.filter(s => s.kind === 'save');
-  const left = all.filter(s => s.kind === 'session');
   const objects = () => listed(res.snapshots, showAuto, res.current);
-  const recovered = () => listedSaves(left, showOthers);
-  const nAuto = res.snapshots.filter(isAuto).length;
-  const nOthers = left.length - listedSaves(left, false).length;
+  const nOthers = all.length - listedSaves(all, false).length;
+  const everything = projectObjects(res.snapshots);
+  // Those of a combined object, whichever of its versions are listed
+  const joint = new Set(everything.filter(o => o.combined).map(o => o.key));
+  // The saves listed, by object
+  const savesOf = () => savesByObject(res.snapshots, listedSaves(all, showOthers));
+  const latest = workedOn(everything, everything, savesOf())[0]?.key ?? null;
+  if (expanded?.path !== res.path || expanded.latest !== latest)
+    expanded = { path: res.path, latest, keys: { objects: new Set(latest ? [latest] : []),
+      datasets: expanded?.path === res.path ? expanded.keys.datasets : new Set() } };
+  const keys = expanded.keys;
 
   const tabs = el('div', 'start-tabs');
   tabs.setAttribute('role', 'tablist');
   const pane = el('div', 'start-pane');
-  const count = (t: Tab) => t === 'objects' ? objects().length : t === 'saves' ? saves.length : recovered().length;
-  let tab = firstTab(all, picked);
+  let tab = firstTab(picked, latest != null || all.length > 0);
+  const show = (t: Tab) => { tab = picked = t; drawTab(); };
 
-  const drawTab = () => {
-    for (const b of tabs.children as HTMLCollectionOf<HTMLElement>) {
-      const t = b.dataset.tab as Tab;
+  const drawTabs = (worked: number, datasets: number) => {
+    const make = (t: Tab, label: string, n: number) => {
+      const b = el('button', 'start-tab');
+      b.type = 'button';
+      b.dataset.tab = t;
+      b.setAttribute('role', 'tab');
       b.classList.toggle('active', t === tab);
       b.setAttribute('aria-selected', String(t === tab));
-      (b.querySelector('.start-tab-n') as HTMLElement).textContent = String(count(t));
-    }
-    if (tab === 'objects') {
-      const list = el('div', 'start-list');
-      const rows = shownTree(res.snapshots, s => objects().includes(s));
-      // A tree per lineage, so a line never runs past another object's rows;
-      // the graph cells as wide as the widest, so names line up
-      const groups = lineages(rows);
-      const trees = groups.map(g => layoutTree(g.rows));
-      const width = Math.max(1, ...trees.map(t => t.width));
-      // A tree with no lines (snapshots saved before parents were recorded)
-      // is a list
-      const lined = trees.some(t => t.rows.some(r => r.segs.length));
-      const headed = groups.length > 1;
-      if (folded?.path !== res.path) folded = { path: res.path, keys: firstFolded(groups, res.current) };
-      const keys = folded.keys;
-      const names = new Map(rows.map(s => [s.tag, s.name]));
-      const lineageOf = new Map(groups.flatMap(g => g.rows.map(r => [r.tag, g.key] as const)));
-      // To a row in another lineage: unfolds it, then shows the row
-      const jump = (tag: string) => {
-        keys.delete(lineageOf.get(tag) ?? '');
-        drawTab();
-        const r = pane.querySelector(`.start-row[data-tag="${CSS.escape(tag)}"]`);
-        r?.scrollIntoView?.({ block: 'center' });
-        r?.classList.add('flash');
-        setTimeout(() => r?.classList.remove('flash'), 1500);
-      };
-      groups.forEach((g, i) => {
-        if (headed) list.append(lineageHead(g, keys.has(g.key), res.current, () => {
-          if (!keys.delete(g.key)) keys.add(g.key);
-          drawTab();
-        }));
-        if (headed && keys.has(g.key)) return;
-        g.rows.forEach((s, j) => list.append(snapshotRow(root, res.path, s, res.current,
-          lined ? { row: trees[i].rows[j], width } : null, all, again,
-          otherParents(s, g.rows).filter(p => names.has(p))
-            .map(p => ({ name: names.get(p)!, go: () => jump(p) })))));
-      });
-      if (!rows.length) list.append(el('div', 'start-sub', res.snapshots.length
-        ? 'Only automatic objects: show them below.' : 'No objects in this project.'));
-      pane.replaceChildren(list);
-      if (res.disk) pane.append(diskBar(res.path, res.disk, again));
-      if (nAuto) pane.append(toggle(`show automatic objects (${nAuto})`, showAuto,
-        on => { showAuto = on; drawTab(); }));
-    } else if (tab === 'saves') {
-      const l = saveList(root, res.path, () => saves, 'Delete',
-        'No saves yet: save from the tools bar, or viewer$save(name) in R.', again);
-      l.draw();
-      pane.replaceChildren(l.el);
-    } else {
-      const l = saveList(root, res.path, recovered, 'Discard', nOthers
-        ? 'Only work left by others: show it below.' : 'Nothing to recover: no viewer left work not saved.', again);
-      l.draw();
-      pane.replaceChildren(l.el);
-      if (nOthers) pane.append(toggle(`show work left by others (${nOthers})`, showOthers,
-        on => { showOthers = on; drawTab(); }));
-    }
+      b.append(el('span', 'start-tab-name', label), el('span', 'start-tab-n', String(n)));
+      b.addEventListener('click', () => show(t));
+      return b;
+    };
+    // Redrawn on a click: the tab clicked keeps the focus
+    const focused = tabs.contains(document.activeElement);
+    tabs.replaceChildren(make('objects', 'Objects', worked), make('datasets', 'Datasets', datasets));
+    if (focused) (tabs.querySelector('.active') as HTMLElement | null)?.focus();
   };
-  for (const [t, label] of TABS) {
-    const b = el('button', 'start-tab');
-    b.type = 'button';
-    b.dataset.tab = t;
-    b.setAttribute('role', 'tab');
-    b.append(label, el('span', 'start-tab-n'));
-    b.addEventListener('click', () => { tab = picked = t; drawTab(); });
-    tabs.append(b);
-  }
+
+  // To an object's row, expanded, or to one of its versions there
+  const reveal = (o: ProjectObject<Snapshot>, tag: string | null = null) => {
+    const to = o.combined ? 'objects' : 'datasets';
+    keys[to].add(o.key);
+    show(to);
+    const box = pane.querySelector(`.start-obj[data-key="${CSS.escape(o.key)}"]`);
+    const at = tag ? box?.querySelector(`.start-row[data-tag="${CSS.escape(tag)}"]`) : box?.querySelector('.start-obj-row');
+    at?.scrollIntoView?.({ block: 'center' });
+    at?.classList.add('flash');
+    setTimeout(() => at?.classList.remove('flash'), 1500);
+  };
+
+  // What an object's row expands to: on the left what it
+  // is, on the right the Lens work saved or left on it, and its versions.
+  const overview = (o: ProjectObject<Snapshot>, objs: ProjectObject<Snapshot>[]): HTMLElement[] => {
+    const about = el('div', 'start-object');
+    about.append(factList(objectFacts(o, tab === 'objects', when)));
+    const samples = samplesOf(o, objs);
+    if (samples.length) {
+      const list = el('div', 'start-samples');
+      list.append(el('span', 'start-as', 'Samples'), ...samples.map(({ name, from, version }) =>
+        from ? button(`${name} \u2197`, () => reveal(from, version!.tag), 'start-link') : el('span', '', name)));
+      about.append(list);
+    }
+    // Made from, but under no sample's name
+    const named = new Set(samples.map(x => x.version?.tag));
+    // What its versions open as; the first: as R picks
+    const choose = (label: string, values: string[]) => {
+      const pick = picker([...new Set(values)], label.toLowerCase());
+      if (!pick) return null;
+      pick.prepend(new Option('auto', '', true, true));
+      const lab = el('label', 'start-as', label);
+      lab.append(pick);
+      about.append(lab);
+      return pick;
+    };
+    const into = combinedFrom(o, objs);
+    if (into.length) {
+      const links = el('div', 'start-from', 'combined in ');
+      into.forEach((c, i) => {
+        if (i) links.append(', ');
+        links.append(button(`${c.name} \u2197`, () => reveal(c), 'start-link'));
+      });
+      about.append(links);
+    }
+    const unit = choose('Spatial unit', o.versions.flatMap(v => v.spat_units));
+    const feat = choose('Feature type', o.versions.flatMap(v => v.feat_types));
+    const as = () => ({ spat_unit: unit?.value, feat_type: feat?.value });
+    const tree = layoutTree(o.versions);
+    // A tree with no lines (snapshots saved before parents were recorded) is
+    // a list
+    const lined = tree.rows.some(r => r.segs.length);
+    const list = el('div', 'start-list');
+    const several = o.versions.length > 1;
+    o.versions.forEach((s, j) => list.append(snapshotRow(root, res.path, s, res.current,
+      lined ? { row: tree.rows[j], width: tree.width } : null, all, again,
+      otherParents(s, o.versions).filter(p => !named.has(p)).flatMap(p => {
+        const from = objs.find(x => x.versions.some(v => v.tag === p));
+        return from ? [{ name: from.versions.find(v => v.tag === p)!.name, go: () => reveal(from, p) }] : [];
+      }),
+      as, !several)));
+    const work = el('div', 'start-parts');
+    const on = savesOf().get(o.key);
+    if (on) work.append(saveList(root, res.path, on, again, 'Saves', several));
+    const head = el('div', 'start-part-head');
+    head.append(el('span', 'start-label', 'Versions'));
+    const part = el('div', 'start-part');
+    part.append(head, list);
+    work.append(part);
+    return [about, work];
+  };
+
+  // The object rows' columns, named
+  const columns = (technology: boolean): HTMLElement => {
+    const row = el('div', 'start-obj-row start-cols');
+    row.append(col('fold'), el('div', 'start-main', 'Name'),
+      ...(technology ? [col('tech', 'Technology')] : []), col('cells', 'Cells'),
+      col('count', 'Versions'), col('count', 'Saves'), col('date', 'Last worked on'), col('go'));
+    return row;
+  };
+
+  // An object's row, which opens it as it was last left, and a button that
+  // expands it in place, so the rest of the page stays as it is
+  const objectRow = (o: ProjectObject<Snapshot>, objs: ProjectObject<Snapshot>[]): HTMLElement => {
+    const now = o.versions[0];
+    const n = o.versions.length;
+    const on = savesOf().get(o.key) ?? [];
+    const last = lastWorked(o, on);
+    const unfolded = keys[tab];
+    const box = el('div', 'start-obj');
+    box.dataset.key = o.key;
+    box.dataset.name = o.name;
+    const row = el('div', 'start-obj-row' + (o.versions.some(v => v.tag === res.current) ? ' current' : ''));
+    const panel = el('div', 'start-obj-panel');
+    const draw = () => {
+      const on = unfolded.has(o.key);
+      box.classList.toggle('open', on);
+      expand.textContent = on ? '\u25be' : '\u25b8';
+      expand.setAttribute('aria-expanded', String(on));
+      panel.hidden = !on;
+      panel.replaceChildren(...(on ? overview(o, objs) : []));
+    };
+    const flip = () => { if (!unfolded.delete(o.key)) unfolded.add(o.key); draw(); };
+    const expand = button('', flip, 'start-expand');
+    expand.setAttribute('aria-label', `overview of ${o.name}`);
+    const title = el('div', 'start-name', o.name);
+    if (row.classList.contains('current')) title.append(el('span', 'start-badge', 'open now'));
+    if (o.versions.every(isAuto)) title.append(el('span', 'start-badge auto', 'automatic'));
+    if (o.combined) title.append(el('span', 'start-badge auto folded', `${o.versions.find(isCombined)!.samples!.length} samples`));
+    // What Open opens: the save last made, or the newest version
+    const save = latestSave(now, on);
+    const what = save ? (save.kind === 'session' ? 'work not saved' : save.name) : now.name !== o.name ? now.name : '';
+    if (what) title.append(el('span', 'start-latest', what));
+    const main = el('div', 'start-main');
+    main.append(title);
+    const act = el('div', 'start-actions');
+    act.append(button('Open', () => save ? open(root, row, 'open_save', save.name, { path: res.path })
+      : open(root, row, 'open', now.name, { path: res.path })));
+    row.append(expand, main,
+      ...(tab === 'datasets' ? [col('tech', o.versions.find(v => v.dataset)?.dataset?.platform ?? '')] : []), col('cells', now.cells?.toLocaleString('en-US')),
+      col('count', String(n)), col('count', on.length ? String(on.length) : ''),
+      col('date', last ? whenShort(new Date(last).toISOString()) : ''), act);
+    box.append(row, panel);
+    draw();
+    return box;
+  };
+
+  const drawTab = () => {
+    const rows = shownTree(res.snapshots, s => objects().includes(s));
+    const objs = projectObjects(rows);
+    const by = savesOf();
+    const worked = workedOn(objs, everything, by);
+    const datasets = objs.filter(o => !o.combined);
+    drawTabs(worked.length, datasets.length);
+    const work = tab === 'objects';
+    const here = work ? worked : datasets;
+    const list = el('div', 'start-list');
+    if (here.length) list.append(columns(!work), ...here.map(o => objectRow(o, objs)));
+    const nAuto = res.snapshots.filter(s => isAuto(s) && (work || !joint.has(objectKey(s)))).length;
+    // On no object listed: its snapshot was deleted, or is automatic
+    const listedKeys = new Set(objs.map(o => o.key));
+    const loose = work ? [...by].flatMap(([k, l]) => listedKeys.has(k) ? [] : l) : [];
+    if (!here.length && !loose.length) list.append(el('div', 'start-sub',
+      work ? 'No objects worked on.' : nAuto ? 'Only automatic objects: show them below.' : 'No datasets in this project.'));
+    pane.replaceChildren(...(list.childElementCount ? [list] : []));
+    if (loose.length) pane.append(saveList(root, res.path, loose, again, 'Saves on no object listed', true));
+    if (res.disk) pane.append(diskBar(res.path, res.disk, again));
+    if (nAuto) pane.append(toggle(`show automatic objects (${nAuto})`, showAuto,
+      on => { showAuto = on; drawTab(); }));
+    if (work && nOthers) pane.append(toggle(`show work left by others (${nOthers})`, showOthers,
+      on => { showOthers = on; drawTab(); }));
+  };
   drawTab();
   body.replaceChildren(head, tabs, pane);
   if (res.browse) {

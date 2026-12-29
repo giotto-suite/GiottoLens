@@ -50,7 +50,7 @@ test_that("the start page opens a project's snapshot from the path box", {
     on.exit(v$close(), add = TRUE)
     br <- lens_browser(v$url)
     on.exit(br$close(), add = TRUE)
-    row_open <- function(name) sprintf(paste0("(() => { const r = [...document.querySelectorAll('.start-row')]",
+    row_open <- function(name) sprintf(paste0("(() => { const r = [...document.querySelectorAll('.start-obj')]",
         ".find(r => r.querySelector('.start-name')?.firstChild?.textContent === '%s');",
         " r?.querySelector('.start-actions .start-btn')?.click(); return !!r; })()"), name)
 
@@ -127,9 +127,42 @@ test_that("the page saves the work, and the start page asks before dropping work
     expect_identical(nrow(v$saves()), 1L)
     br$js("document.querySelector('.start-confirm .danger').click()")
     expect_true(pump_until(function() nrow(v$saves()) == 0L))
-    # The list falls back to the Objects tab, whose snapshot rows have their own Delete
-    expect_true(browser_wait(br, paste0("!!document.querySelector('.start-row') && ",
+    # Nothing is worked on any more: the page falls back to the datasets
+    expect_true(browser_wait(br, paste0("!!document.querySelector('.start-obj') && ",
         "![...document.querySelectorAll('.start-row')].some(r => ",
         "r.querySelector('.start-name')?.firstChild?.textContent === 'first')")))
+    expect_no_browser_errors(br)
+})
+
+test_that("the objects tab shows the object worked on last with its ten latest saves, the rest on asking", {
+    bx <- lens_bins_fixture()
+    td <- tempfile("lensproj_")
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    v <- suppressMessages(launch_lens(bx$mem, spat_unit = "bin", feat_type = NULL, open = FALSE,
+        project = td))
+    on.exit(v$close(discard = TRUE), add = TRUE)
+    ids <- lens_priv(v)$cell_ids
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE)
+    expect_true(browser_wait(br, "window.__giottolens?.state?.cells?.n === 900"))
+    expect_true(pump_until(function() v$connected()))
+    for (i in 1:12) {
+        v$save_selection(paste0("s", i), lens_cells(ids[seq_len(i)]))
+        suppressMessages(v$save(sprintf("save%02d", i)))
+    }
+    br$js("document.querySelector('[data-panel=tools] [data-act=project]').click()")
+    saves <- function() unlist(br$js("[...document.querySelectorAll('.start-row .start-check')].map(t => t.closest('.start-row').querySelector('.start-name').firstChild.textContent)"))
+    expect_true(browser_wait(br, "!!document.querySelector('.start-obj.open .start-row .start-check')"))
+    expect_identical(br$js("document.querySelector('.start-tab.active').dataset.tab"), "objects")
+    expect_length(saves(), 10L)
+    expect_false(any(c("save01", "save02") %in% saves()))
+    br$js("[...document.querySelectorAll('.start-link')].find(b => b.textContent === 'Show all').click()")
+    expect_length(saves(), 12L)
+    # The object's own Open opens it as last left: the newest save
+    v$save_selection("later", lens_cells(ids[1:3]))
+    br$js("document.querySelector('.start-obj-row .start-actions .start-btn').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('.start-confirm .danger')"))
+    br$js("document.querySelector('.start-confirm .danger').click()")
+    expect_true(pump_until(function() setequal(v$selections()$name, paste0("s", 1:12))))
     expect_no_browser_errors(br)
 })

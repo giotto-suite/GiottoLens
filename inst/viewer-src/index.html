@@ -1532,6 +1532,7 @@
       color: var(--fg-1); font-size: 12px; line-height: 1.5;
       display: flex; flex-direction: column; gap: 10px;
     }
+    .start:has(.start-tabs) { width: min(880px, calc(100% - 32px)); font-size: 11px; }
     .start.busy { opacity: 0.6; pointer-events: none; }
     /* The project and preferences dialogs: above every popup and flyout (the highest, the
        Analysis help, is 1100) so none is left over a dialog and clickable through its scrim;
@@ -1562,6 +1563,8 @@
     .start-btn.danger { border-color: var(--err-deep); color: var(--err-text); }
     .start-link { align-self: flex-start; background: none; border: none; color: var(--accent-fg); font-family: monospace; font-size: 11px; cursor: pointer; padding: 0; }
     .start-head { display: flex; flex-direction: column; gap: 4px; }
+    .start-path { overflow-wrap: anywhere; }
+    .start-path .start-sub { white-space: normal; }
     .start-path b { color: var(--fg-0); }
     .start-list { display: flex; flex-direction: column; border: 1px solid var(--bg-2); border-radius: 6px; }
     .start-list > .start-sub { padding: 8px 10px; }
@@ -1590,20 +1593,29 @@
     .start-confirm-text.error { color: var(--err-text); }
     .start-list > .start-confirm { margin: 0 8px 8px; }
     .start-main > .start-confirm { margin: 6px 0 0; }
-    .start-tabs { display: flex; align-self: flex-start; border: 1px solid var(--bg-3); border-radius: 6px; overflow: hidden; margin-top: 4px; }
+    /* Many objects: the tabs wrap, each row's lower border hidden under the box's */
+    .start-tabs { display: flex; flex-wrap: wrap; flex: none; align-self: flex-start; max-width: 100%; border: 1px solid var(--bg-3); border-radius: 6px; overflow: hidden; margin-top: 4px; }
     .start-tab {
-      padding: 4px 12px; background: none; border: none; border-left: 1px solid var(--bg-3);
+      display: flex; margin-bottom: -1px;
+      padding: 4px 12px; background: none; border: none; border-left: 1px solid var(--bg-3); border-bottom: 1px solid var(--bg-3);
       color: var(--fg-2); font-size: 11px; font-family: monospace; cursor: pointer;
     }
     .start-tab:first-child { border-left: none; }
     .start-tab:hover { color: var(--fg-0); }
     .start-tab.active { background: var(--bg-3); color: var(--fg-0); }
     .start-tab-n { margin-left: 6px; color: var(--fg-3); }
+    .start-tab-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* An object's facts (ui/objects.ts) */
+    .start-object { flex: none; width: 210px; display: flex; flex-direction: column; gap: 6px; }
+    .start-as { display: flex; align-items: center; justify-content: space-between; color: var(--fg-3); }
+    .start-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0 10px; margin: 0; font-size: 11px; }
+    .start-facts dt { color: var(--fg-3); }
+    .start-facts dd { margin: 0; color: var(--fg-1); overflow-wrap: anywhere; }
     .start-pane { display: flex; flex-direction: column; gap: 8px; }
     /* The snapshot tree (ui/tree.ts): the graph cell spans the row, padding
        and border too, so lines join across rows; the name's middle is the node */
     .start-row.tree { align-items: flex-start; padding-left: 6px; }
-    .start-graph { position: relative; flex: none; align-self: stretch; margin: -7px 0; }
+    .start-graph { position: relative; flex: none; align-self: stretch; margin: -3px 0; }
     .start-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
     .start-graph line { stroke-width: 2; }
     .start-graph .node { stroke-width: 2; }
@@ -1615,17 +1627,50 @@
     .start-graph .lane-2 { stroke: var(--lane-2); fill: var(--lane-2); }
     .start-graph .lane-3 { stroke: var(--lane-3); fill: var(--lane-3); }
     .start-graph .lane-4 { stroke: var(--lane-4); fill: var(--lane-4); }
-    /* A lineage's header (ui/start.ts lineageHead()): a row of its own, folds the rows under it */
-    .start-lineage { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 6px 10px;
-      border: none; border-top: 1px solid var(--bg-2); background: var(--bg-1); color: inherit;
-      font: inherit; text-align: left; cursor: pointer; }
-    .start-lineage:first-child { border-top: none; border-radius: 6px 6px 0 0; }
-    .start-lineage:hover { background: var(--hover-tint); }
-    .start-lineage .start-name { font-weight: 600; }
-    .start-caret { width: 10px; color: var(--fg-3); }
+    /* An object's row and its overview (ui/start.ts objectRow()), in columns */
+    .start-obj { border-top: 1px solid var(--bg-2); }
+    .start-obj:first-child { border-top: none; }
+    .start-obj-row { display: flex; align-items: center; gap: 10px; padding: 4px 8px; min-height: 26px; }
+    .start-obj-row.current { background: var(--row-sel); }
+    .start-obj.open > .start-obj-row { background: var(--bg-2); }
+    .start-obj-row .start-name { font-weight: 600; }
+    /* What the overview gives in full */
+    .start-obj.open > .start-obj-row .start-badge.folded { display: none; }
+    .start-samples { display: flex; flex-wrap: wrap; gap: 0 10px; }
+    .start-obj-row.start-cols { padding: 2px 8px; min-height: 0; color: var(--fg-3); font-size: 10px; }
+    .start-latest { margin-left: 8px; font-weight: 400; color: var(--fg-2); }
+    .start-latest::before { content: '\203A'; margin-right: 8px; color: var(--fg-3); }
+    .start-col { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; color: var(--fg-2); }
+    .start-cols .start-col { color: inherit; }
+    .start-col.fold { width: 18px; }
+    .start-col.tech { width: 66px; }
+    .start-col.cells { width: 58px; text-align: right; }
+    .start-col.count { width: 50px; text-align: right; }
+    .start-col.size { width: 50px; text-align: right; }
+    .start-col.on { width: 120px; }
+    .start-col.date { width: 126px; text-align: right; }
+    .start-col.go { width: 42px; }
+    .start-obj .start-btn, .start-part .start-btn { padding: 0 7px; font-size: 10.5px; line-height: 18px; }
+    .start-row.line .start-btn.danger { border-color: transparent; background: none; }
+    .start-row.line .start-btn.danger:hover:not(:disabled) { border-color: var(--err-deep); }
+    .start-obj-panel { display: flex; align-items: flex-start; gap: 14px; padding: 8px; }
+    .start-obj-panel[hidden] { display: none; }
+    .start-obj-panel .start-select { padding: 1px 4px; max-width: 110px; }
+    .start-parts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+    .start-part { display: flex; flex-direction: column; gap: 4px; }
+    .start-part-head { display: flex; align-items: center; gap: 8px; min-height: 20px; padding: 0 8px; }
+    .start-part-head .start-label { margin: 0; }
+    .start-part-head .start-btn { margin-left: auto; }
+    .start-row.line { gap: 8px; padding: 3px 8px; align-items: flex-start; line-height: 20px; }
+    .start-row.line > .start-check { margin-top: 4px; }
+    .start-row.line .start-desc, .start-row.line .start-from { line-height: 1.4; }
+    .start-obj > .start-confirm { margin: 0 8px 8px; }
+    .start-expand { flex: none; width: 18px; height: 18px; padding: 0; border: 1px solid var(--bg-3); border-radius: 3px; background: none; color: var(--fg-1); font-size: 11px; line-height: 1; cursor: pointer; }
+    .start-expand:hover { background: var(--bg-3); color: var(--fg-0); }
+    @media (max-width: 760px) { .start-obj-panel { flex-direction: column; } .start-parts { align-self: stretch; } }
     .start-from { font-size: 11px; color: var(--fg-3); }
     .start-from .start-link { font-size: 11px; padding: 0; }
-    .start-row.flash { animation: start-flash 1.5s ease-out; }
+    :is(.start-row, .start-obj-row).flash { animation: start-flash 1.5s ease-out; }
     @keyframes start-flash { from { background: var(--accent-bg); } }
     .start-disk { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .start-pane > .start-confirm, .start-disk + .start-confirm { margin: 0; }

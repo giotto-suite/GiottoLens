@@ -8,6 +8,13 @@
   are imported into it. Each dataset is a bar with what it holds and
   whether it can import; Details opens its whole import form. Import
   runs them one after another, each its own snapshot, and a failed one does not stop the rest.
+* A project's page opens on the objects worked on, the last one first and expanded: combined
+  objects, and datasets with a second version or a save. A second tab lists every dataset. Each
+  object is a row whose Open opens it as it was last left (its newest save, or a version made
+  since), and that expands to an overview: its features, what the
+  import read of the run, its ten latest saves (the rest on asking), work a viewer left on it,
+  and its versions. The Saves and Recovered tabs are gone.
+  See adr/0048.
 * Imports are safer to retry. A dataset that failed has a Retry button that imports it alone.
   An import is refused before it starts when its project's disk has less than 1.5 times the
   dataset's size free, and a disk that fills during an import or a combine is reported as
