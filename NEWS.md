@@ -1,5 +1,13 @@
 # GiottoLens (development version)
 
+* Create new project and a project's Add datasets import several datasets at once:
+  "Import dataset" adds one folder and "Import multiple datasets" every dataset in a folder
+  (up to three levels down), each with its technology told from its files, so the new
+  project form no longer asks for a technology. The project's name is left to the user; each
+  snapshot is named from its dataset. A new project's first dataset makes it and the rest
+  are imported into it. Each dataset is a bar with what it holds and
+  whether it can import; Details opens its whole import form. Import
+  runs them one after another, each its own snapshot, and a failed one does not stop the rest.
 * The QC filter of a workflow applies "min counts per cell", which it showed but ignored.
 * Workflow steps run on a giottoMulti; the QC filter refused its own result. A step or job that
   fails on a large object says so at once, where it seemed to run on for up to hours.

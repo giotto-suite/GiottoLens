@@ -97,6 +97,23 @@ export interface ImportTarget {
   blocked?: () => string | null;
   label?: string;
   done: (path: string, name: string, anchor: HTMLElement) => void;
+  // Part of a list of datasets (ui/import-batch.ts): the form's fields only,
+  // no Import button or snapshot of its own; the list runs the import with
+  // the form's `request()`. `analyze`: whether Preprocessing starts.
+  // `onChange`: a value was edited; `onDetected`: R detected the folder again.
+  embedded?: boolean;
+  analyze?: () => boolean;
+  onChange?: (values: Record<string, FieldValue>) => void;
+  onDetected?: (form: ImportForm, values: Record<string, FieldValue>) => void;   // detected again
+}
+
+// What drawImportForm() returns: `refresh()` redraws whether Import can
+// run; `request()` and `values()` what an embedded form imports, following
+// the form drawn anew when R detects it again
+export interface DrawnForm {
+  refresh: () => void;
+  request: () => ReturnType<typeof request>;
+  values: () => Record<string, FieldValue>;
 }
 
 // Opens the import form for `project` in `body`. `back` returns to the
@@ -155,11 +172,15 @@ export function showImport(root: HTMLElement, body: HTMLElement, project: string
 // runs the page shows only its steps (`.start.importing`); a failed or
 // cancelled import puts the form back.
 export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: ImportForm,
-  target: ImportTarget): { refresh: () => void } {
+  target: ImportTarget): DrawnForm {
   const say = statusOf(root);
   const values = initialValues(form);
   const marks = new Map<string, HTMLElement>();
-  const mark = (f: Field) => marks.get(f.key)?.classList.toggle('edited', changed(f, values[f.key]));
+  let built = false;
+  const mark = (f: Field) => {
+    marks.get(f.key)?.classList.toggle('edited', changed(f, values[f.key]));
+    if (built) target.onChange?.(values);
+  };
   const set = (f: Field, v: FieldValue) => { values[f.key] = v; mark(f); };
   // A path field is needed while its load switch is on
   const LOADS: Record<string, string> = {
@@ -292,7 +313,9 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
   const analyzeLab = el('label', 'imp-label', 'Run Preprocessing');
   analyzeLab.title = 'start the Analysis panel\'s Preprocessing when the imported snapshot opens';
   let snap = target.snapshot;
-  if (!snap) {
+  if (target.embedded) {
+    snap = snap ?? (() => ({ name: form.snapshot, description: '' }));
+  } else if (!snap) {
     parts.push(el('div', 'start-label', 'Snapshot'));
     const pgrid = el('div', 'imp-grid imp-project');
     const snapshot = input(form.snapshot);
@@ -323,7 +346,8 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
   code.append(el('summary', '', 'R code'), pre);
   const req = () => {
     const n = named();
-    return request(form, values, target.project(), n.name, n.description, analyze.checked);
+    return request(form, values, target.project(), n.name, n.description,
+      target.analyze ? target.analyze() : analyze.checked);
   };
   code.addEventListener('toggle', async () => {
     if (!code.open) return;
@@ -347,7 +371,7 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
   cancel.hidden = true;
   const progress = el('span', 'start-sub imp-progress');
   act.append(go, cancel, progress);
-  parts.push(act);
+  if (!target.embedded) parts.push(act);
 
   // The import's checklist: each step with its mark, time and, where it
   // counts its work, a bar; the reader's messages below
@@ -358,8 +382,9 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
   logBox.append(el('summary', '', 'Messages'), logText);
   steps.append(stepList, logBox);
   steps.hidden = true;
-  parts.push(steps);
+  if (!target.embedded) parts.push(steps);
   formHost.replaceChildren(...parts);
+  built = true;
 
   const job = (): Job | undefined => [...runningJobs(), ...finishedJobs()].find(x => x.ref === ref);
   function drawSteps() {
@@ -449,7 +474,7 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
   }
   // A redetect field's value: R detects the folder again with it and the form
   // is drawn anew, without the edits made here
-  let next: { refresh: () => void } | null = null;
+  let next: DrawnForm | null = null;
   async function redetect(f: Field, v: FieldValue) {
     say('detecting\u2026');
     root.classList.add('busy');
@@ -460,6 +485,7 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
           project: typeof into === 'string' ? into : undefined });
       say('');
       next = drawImportForm(root, formHost, nf, target);
+      target.onDetected?.(nf, next.values());
     } catch (e: any) {
       say(e.message, true);
     } finally {
@@ -467,5 +493,9 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
     }
   }
 
-  return { refresh: () => (next ? next.refresh() : ready()) };
+  return {
+    refresh: () => (next ? next.refresh() : ready()),
+    request: () => (next ? next.request() : req()),
+    values: () => (next ? next.values() : values),
+  };
 }

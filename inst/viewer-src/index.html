@@ -1695,6 +1695,7 @@
     .imp-running { display: flex; flex-direction: column; gap: 8px; }
     .start.importing .start-close { display: none; }
     .create-rest[hidden] { display: none; }
+    .start-open[hidden] { display: none; }
     .create-details:empty { display: none; }
     .create-details { margin-top: 2px; }
     .create-hint.error { color: var(--err-text); }
@@ -1723,6 +1724,56 @@
     .imp-step-time, .imp-step-count { color: var(--fg-2); font-family: monospace; text-align: right; }
     .imp-step-bar { height: 5px; background: var(--bg-3); border-radius: 3px; overflow: hidden; }
     .imp-step-bar > span { display: block; height: 100%; background: var(--accent-bg); }
+    /* The import form for several datasets (ui/import-batch.ts): a card per dataset, folded */
+    .start-open.locked { pointer-events: none; opacity: 0.5; }
+    :is(.ib-overview, .ib-list, .ib-why, .ib-bar, .ib-body, .ib-steps, .ib-actions, .ib-remove)[hidden] { display: none; }
+    .ib-overview { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+    .ib-ov-text { flex: 1; color: var(--fg-2); font-size: 11px; }
+    .ib-list { display: flex; flex-direction: column; gap: 6px; }
+    .ib-card { border: 1px solid var(--bg-3); border-left: 3px solid var(--bg-3); border-radius: 6px; background: var(--bg-1); overflow: hidden; }
+    .ib-card.state-ready, .ib-card.state-done { border-left-color: var(--ok); }
+    .ib-card.state-attention, .ib-card.state-error, .ib-card.state-failed { border-left-color: var(--warn); }
+    .ib-card.state-importing { border-left-color: var(--accent); }
+    .ib-card.state-detecting, .ib-card.state-queued { border-left-color: var(--fg-4); }
+    .ib-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 8px; cursor: pointer; user-select: none; }
+    .ib-head:hover { background: var(--hover-tint); }
+    .ib-head:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+    .ib-icon { flex: none; width: 26px; height: 26px; }
+    .ib-icon svg { width: 26px; height: 26px; }
+    .ib-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .ib-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .ib-title .ib-dir { flex: 1; min-width: 0; }
+    .ib-contents { display: flex; flex-wrap: nowrap; gap: 0; overflow: hidden; white-space: nowrap; color: var(--fg-2); font-size: 11px; }
+    .ib-item { flex: none; }
+    .ib-item:first-child { color: var(--fg-1); }
+    .ib-item:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .ib-item + .ib-item::before { content: '\00b7'; margin: 0 6px; color: var(--fg-4); }
+    .ib-more { flex: none; color: var(--accent-fg); font-size: 11px; padding-left: 4px; }
+    .ib-more::after { content: ' \25BE'; }
+    .ib-card.open .ib-more::after { content: ' \25B4'; }
+    .ib-name { flex: none; max-width: 60%; color: var(--fg-0); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ib-plat { flex: none; color: var(--fg-3); font-size: 11px; }
+    .ib-dir { color: var(--fg-3); font-family: monospace; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ib-badges { display: flex; align-items: center; gap: 4px; flex: none; }
+    .ib-chip { font-size: 10px; white-space: nowrap; }
+    .ib-chip.good { color: var(--ok-text); }
+    .ib-chip.bad { color: var(--err-text); background: color-mix(in srgb, var(--err-deep) 40%, transparent); }
+    .ib-state { font-size: 10px; padding: 1px 7px; border-radius: 8px; white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+    .ib-state.ready, .ib-state.done { background: var(--ok-deep); color: var(--ok-pale); }
+    .ib-state.attention, .ib-state.error, .ib-state.failed { background: var(--warn-deep); color: var(--run-pale); }
+    .ib-state.importing { background: var(--accent-bg); color: var(--accent-fg); }
+    .ib-state.detecting, .ib-state.queued, .ib-state.cancelled { background: var(--bg-2); color: var(--fg-2); }
+    .ib-open { font-size: 10px; padding: 1px 8px; }
+    .ib-remove { flex: none; }
+    .ib-why { padding: 0 10px 7px 42px; color: var(--warn-text); font-size: 11px; }
+    .ib-bar { height: 2px; background: var(--bg-2); }
+    .ib-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.4s; }
+    .ib-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 12px; border-top: 1px solid var(--bg-2); }
+    .ib-body.locked :is(.imp-form, .imp-project) { pointer-events: none; opacity: 0.6; }
+    .ib-body > .imp-project { grid-template-columns: 110px 1fr; }
+    .ib-steps { padding-top: 2px; }
+    .ib-actions { position: sticky; bottom: -1px; background: var(--bg-1); padding: 8px 0 2px; border-top: 1px solid var(--bg-2); }
+    .ib-grow { flex: 1; }
     /* The dialog follows the theme; the start page is in the always-dark spatial pane */
   </style>
 </head>

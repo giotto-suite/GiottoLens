@@ -15,41 +15,10 @@ export function joinPath(parent: string, name: string): string {
   return parent.replace(/[\\/]+$/, '') + sep + name;
 }
 
-// A field R fills until the user edits it
-export interface Auto { value: string; edited: boolean }
-
-export const auto = (value = ''): Auto => ({ value, edited: false });
-
-// `a` with R's `value`, unless the user edited it
-export function fill(a: Auto, value: string | null | undefined): Auto {
-  return a.edited ? a : auto(value ?? '');
-}
-
-// `a` as the user typed it
-export const edit = (value: string): Auto => ({ value, edited: true });
-
-// The run's details R read (`import_name` `details`) as label and value:
-// keys in words, times in the page's locale
-export function detailRows(details: Record<string, string> | null | undefined): [string, string][] {
-  if (!details || Array.isArray(details)) return [];
-  return Object.entries(details).map(([k, v]) => {
-    const label = k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
-      .replace(/\bid\b/i, 'ID').replace(/\bsn\b/i, 'SN');
-    const t = /_time$/.test(k) ? new Date(v) : null;
-    const value = t && !isNaN(t.getTime()) ? t.toLocaleString(undefined,
-      { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : v;
-    return [label, value];
-  });
-}
-
-export interface CreateState { platform: string; dir: string; name: string; parent: string }
-
-// Why the project cannot be created yet, else null
-export function blocked(s: CreateState): string | null {
-  if (!s.platform) return 'choose a technology';
-  if (!s.dir) return 'choose the dataset folder';
-  if (!s.name) return 'give the project a name';
-  if (!validName(s.name)) return "the project name must be letters, digits, '.', '_' or '-'";
-  if (!s.parent) return 'choose the folder the project goes in';
+// Why a new project of `name` in folder `parent` cannot be made, else null
+export function projectBlocked(name: string, parent: string): string | null {
+  if (!name) return 'give the project a name';
+  if (!validName(name)) return "the project name must be letters, digits, '.', '_' or '-'";
+  if (!parent) return 'choose the folder the project goes in';
   return null;
 }
