@@ -29,3 +29,21 @@ fake_merscope <- function(parent = tempfile("mer")) {
         softwareVersion = "234b"), file.path(parent, "experiment.json"), auto_unbox = TRUE)
     d
 }
+
+skip_no_giotto <- function() {
+    skip_if_not_installed("Giotto")
+    skip_if_not_installed("GiottoDisk")
+}
+
+# The GiottoData datasets atera_mini_tiny, cosmx_mini_colon_wtx,
+# visiumhd_mini_crc and stereoseq_mini_mouse_eyeball, unzipped in
+# GIOTTOLENS_DATASETS_DIR
+datasets_dir <- function(name) {
+    base <- Sys.getenv("GIOTTOLENS_DATASETS_DIR")
+    skip_if(!nzchar(base), "GIOTTOLENS_DATASETS_DIR not set")
+    d <- file.path(base, name)
+    inner <- file.path(d, name)
+    if (dir.exists(inner)) d <- inner
+    skip_if(!dir.exists(d), paste("no", name, "in GIOTTOLENS_DATASETS_DIR"))
+    normalizePath(d)
+}

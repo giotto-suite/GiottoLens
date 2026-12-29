@@ -1517,3 +1517,51 @@
     tr$finish(TRUE)
     list(path = normalizePath(project), name = snapshot)
 }
+
+# Several datasets at once (ui/import-batch.ts) ----------------------------
+
+# The technology of the dataset in `dir`, from the files only its output
+# has; NULL for a folder that is not a dataset
+.import_scan_platform <- function(dir) {
+    f <- list.files(dir, all.files = FALSE, no.. = TRUE)
+    sub <- function(d, x) x %in% list.files(file.path(dir, d))
+    if ("experiment.xenium" %in% f) return("xenium")
+    if ("experiment.spatial" %in% f) return("atera")
+    if (any(c("detected_transcripts.parquet", "detected_transcripts.csv", "cell_by_gene.csv") %in% f))
+        return("merscope")
+    if (any(grepl("_fov_positions_file\\.csv(\\.gz)?$|_tx_file\\.csv(\\.gz)?$", f))) return("cosmx")
+    if ("binned_outputs" %in% f || ("outs" %in% f && sub("outs", "binned_outputs"))) return("visiumhd")
+    if (("spatial" %in% f && any(grepl("feature_bc_matrix", f))) ||
+            ("outs" %in% f && sub("outs", "spatial"))) return("visium")
+    if (any(grepl("\\.(gef|gem)(\\.gz)?$", f)) ||
+            ("feature_expression" %in% f && any(grepl("\\.gef$", list.files(file.path(dir, "feature_expression"))))))
+        return("stereoseq")
+    NULL
+}
+
+# The datasets in `dir`: `dir` itself when it is one, else those in its
+# folders, `depth` levels down at most; a dataset's own folders are not
+# looked in. Each with its technology and, where it can be read, its name;
+# folders as normalizePath() gives them, links followed.
+.import_scan <- function(dir, site, depth = 3L) {
+    dir <- .import_dir_check(dir, site)
+    found <- list()
+    look <- dir
+    for (level in 0:depth) {
+        nxt <- character()
+        for (d in look) {
+            p <- .import_scan_platform(d)
+            if (!is.null(p)) {
+                name <- tryCatch(.import_sample(p, d)$name, error = function(e) NULL)
+                # As R checks it later (.import_dir_check()): links followed
+                found[[length(found) + 1L]] <- list(dir = normalizePath(d), platform = p, name = name)
+            } else {
+                kids <- list.dirs(d, recursive = FALSE, full.names = TRUE)
+                nxt <- c(nxt, kids[!startsWith(basename(kids), ".")])
+            }
+        }
+        look <- head(nxt, 2000L)
+        if (!length(look)) break
+    }
+    list(dir = dir, datasets = found)
+}
