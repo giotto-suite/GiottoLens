@@ -10,7 +10,7 @@
 import { askR, onConnect } from '../core/comms.js';
 import { showImportBatch } from './import-batch.ts';
 import { isCombined, objectKey } from './combine.ts';
-import { combinedFrom, factList, lastWorked, latestSave, objectFacts, projectObjects, samplesOf, savesByObject, workedOn, type ProjectObject } from './objects.ts';
+import { combinedFrom, factList, lastWorked, latestSave, objectFacts, projectObjects, samplesOf, savesByObject, setThumb, thumbBox, thumbOf, workedOn, type ProjectObject } from './objects.ts';
 import { showCreate } from './create.ts';
 import { closeRailPopup } from './rail-popup.ts';
 import { onEscape } from './escape.ts';
@@ -471,6 +471,23 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   let tab = firstTab(picked, latest != null || all.length > 0);
   const show = (t: Tab) => { tab = picked = t; drawTab(); };
 
+  // The thumbnails, by tag: asked for once the page is up, and again for the
+  // objects never shown, whose thumbnails R then draws
+  let thumbs: Record<string, string> = {};
+  const thumb = (s: Snapshot, name = s.name, go: (() => void) | null = null) =>
+    thumbBox(thumbOf(s, res.snapshots, thumbs), s.tag, name, go);
+  const loadThumbs = async (draw = false) => {
+    let got: { thumbnails: Record<string, string>; missing: boolean };
+    try { got = await askR('thumbnails', { path: res.path, draw }); } catch { return; }
+    if (!pane.isConnected) return;
+    thumbs = got.thumbnails;
+    for (const box of pane.querySelectorAll<HTMLElement>('.start-thumb')) {
+      const s = res.snapshots.find(x => x.tag === box.dataset.thumb);
+      if (s) setThumb(box, thumbOf(s, res.snapshots, thumbs));
+    }
+    if (got.missing && !draw) loadThumbs(true);
+  };
+
   const drawTabs = (worked: number, datasets: number) => {
     const make = (t: Tab, label: string, n: number) => {
       const b = el('button', 'start-tab');
@@ -501,11 +518,11 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     setTimeout(() => at?.classList.remove('flash'), 1500);
   };
 
-  // What an object's row expands to: on the left what it
+  // What an object's row expands to: on the left its thumbnail and what it
   // is, on the right the Lens work saved or left on it, and its versions.
   const overview = (o: ProjectObject<Snapshot>, objs: ProjectObject<Snapshot>[]): HTMLElement[] => {
     const about = el('div', 'start-object');
-    about.append(factList(objectFacts(o, tab === 'objects', when)));
+    about.append(thumb(o.versions[0]), factList(objectFacts(o, tab === 'objects', when)));
     const samples = samplesOf(o, objs);
     if (samples.length) {
       const list = el('div', 'start-samples');
@@ -564,7 +581,7 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   // The object rows' columns, named
   const columns = (technology: boolean): HTMLElement => {
     const row = el('div', 'start-obj-row start-cols');
-    row.append(col('fold'), el('div', 'start-main', 'Name'),
+    row.append(col('fold'), col('pic'), el('div', 'start-main', 'Name'),
       ...(technology ? [col('tech', 'Technology')] : []), col('cells', 'Cells'),
       col('count', 'Versions'), col('count', 'Saves'), col('date', 'Last worked on'), col('go'));
     return row;
@@ -607,7 +624,7 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
     const act = el('div', 'start-actions');
     act.append(button('Open', () => save ? open(root, row, 'open_save', save.name, { path: res.path })
       : open(root, row, 'open', now.name, { path: res.path })));
-    row.append(expand, main,
+    row.append(expand, thumb(now, `overview of ${o.name}`, flip), main,
       ...(tab === 'datasets' ? [col('tech', o.versions.find(v => v.dataset)?.dataset?.platform ?? '')] : []), col('cells', now.cells?.toLocaleString('en-US')),
       col('count', String(n)), col('count', on.length ? String(on.length) : ''),
       col('date', last ? whenShort(new Date(last).toISOString()) : ''), act);
@@ -643,6 +660,7 @@ async function showProject(root: HTMLElement, body: HTMLElement, path: string, b
   };
   drawTab();
   body.replaceChildren(head, tabs, pane);
+  loadThumbs();
   if (res.browse) {
     const add = el('div', 'start-open');
     add.append(button('Add datasets\u2026', () => showImportBatch(root, body, res.path,

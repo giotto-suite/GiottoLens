@@ -11,10 +11,12 @@
 * A project's page opens on the objects worked on, the last one first and expanded: combined
   objects, and datasets with a second version or a save. A second tab lists every dataset. Each
   object is a row whose Open opens it as it was last left (its newest save, or a version made
-  since), and that expands to an overview: its features, what the
+  since), and that expands to an overview: a larger thumbnail, cells and features, what the
   import read of the run, its ten latest saves (the rest on asking), work a viewer left on it,
-  and its versions. The Saves and Recovered tabs are gone.
-  See adr/0048.
+  and its versions. The Saves and Recovered tabs are gone. Every object
+  has a thumbnail, as in Xenium Explorer: the spatial view as it was last left, or the
+  cells' density until the object is first opened. They are kept in the project
+  (`lens/thumbnails/`); `viewer$thumbnails()` gives the files. See adr/0048.
 * Imports are safer to retry. A dataset that failed has a Retry button that imports it alone.
   An import is refused before it starts when its project's disk has less than 1.5 times the
   dataset's size free, and a disk that fills during an import or a combine is reported as

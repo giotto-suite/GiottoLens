@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { combinedFrom, objectFacts, latestSave, projectObjects, samplesOf, savesByObject, workedOn, type ObjectVersion } from '../../ui/objects.ts';
+import { combinedFrom, objectFacts, latestSave, projectObjects, samplesOf, savesByObject, thumbOf, workedOn, type ObjectVersion } from '../../ui/objects.ts';
+import { fitThumb, thumbSource } from '../../ui/thumbnail.ts';
 
 const v = (name: string, object: string | null, more: Partial<ObjectVersion> = {}): ObjectVersion =>
   ({ name, tag: `${name}.x`, object, parents: [], ...more });
@@ -69,5 +70,30 @@ describe('the objects worked on', () => {
   it('have their saves newest first, those on no snapshot apart', () => {
     expect(by.get('A')!.map(s => s.updated)).toEqual([at(9), at(7)]);
     expect(by.get('')!).toHaveLength(2);
+  });
+});
+
+describe('thumbnails', () => {
+  it('a version without one shows its object\'s, never another object\'s', () => {
+    const t = { 'a.x': 'A', 'joint.x': 'J' };
+    expect(thumbOf(snaps[0], snaps, t)).toBe('A');
+    expect(thumbOf(snaps[1], snaps, t)).toBe('J');
+    expect(thumbOf(snaps[2], snaps, t)).toBeNull();
+  });
+
+  const vp = { width: 600, height: 800 };
+  const ext = { xmin: 0, xmax: 1000, ymin: -500, ymax: 0 };
+  it('show the data when all of it is in view, whatever the view\'s shape', () => {
+    const b = thumbSource(vp, { zoom: -1, target: [500, -250] }, ext);
+    expect(b).toEqual({ x: 35, y: 260, width: 530, height: 280 });
+  });
+  it('show the middle of the view when zoomed in', () => {
+    expect(thumbSource(vp, { zoom: 2, target: [500, -250] }, ext)).toEqual({ x: 0, y: 250, width: 600, height: 300 });
+  });
+
+  it('are scaled whole, centred', () => {
+    expect(fitThumb(1600, 800)).toEqual({ x: 0, y: 0, width: 400, height: 200 });
+    expect(fitThumb(800, 800)).toEqual({ x: 100, y: 0, width: 200, height: 200 });
+    expect(fitThumb(1600, 400)).toEqual({ x: 0, y: 50, width: 400, height: 100 });
   });
 });

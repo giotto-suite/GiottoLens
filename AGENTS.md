@@ -44,6 +44,8 @@ R/
                holds from its sidecars (.object_info()); the tree's parents through deleted
                snapshots (.live_parents()) and the project's disk use (.project_disk()),
                adr/0039; a combined object's parts, not listed (.combined_parts()), adr/0047
+  thumbnails.R thumbnails of a project's objects, lens/thumbnails/<tag>.png: the page's view as
+               last left (.thumb_write()), or drawn from cells in a job (.jw_thumbs()), adr/0048
   import.R     adding a dataset to a project (adr/0035, adr/0038): platforms (Xenium, MERSCOPE), the
                form from Giotto's reader (.import_detect()), its values to reader arguments
                (.import_form_args()), project checks, the R code, the job (.jw_import());
@@ -92,7 +94,8 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
               modal.ts (a dialog up makes the rest of the page inert),
               tree.ts (an object's versions as a tree: lanes, hidden snapshots, sizes),
-              objects.ts (an object's row and facts, adr/0048),
+              objects.ts (an object's row: facts, thumbnail boxes) and thumbnail.ts (the view
+              captured after it settles, adr/0048),
               combine.ts (its versions, and which are combined objects), job-steps.ts (a job's
               steps drawn), import-batch.ts + import-batch-model.ts (several datasets imported,
               a bar each),
@@ -524,7 +527,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - The other way, the page asks R with `askR(op, args)`: `{type: 'ask', id, data: {op, ...}}`,
   answered to that page only as `{type: 'answer', data: {id, data | error, code}}` (private
   `answer()` / `ask()`). The start page's ops: `projects`, `browse`, `snapshots`, `open`
-  (adr/0019), `open_save` (adr/0026), `delete_snapshot` and `prune` (adr/0039); the Data panel's `catalog`, `pull`, the item cache's
+  (adr/0019), `open_save` (adr/0026), `delete_snapshot` and `prune` (adr/0039), `thumbnails` (with `draw`, once the missing ones are drawn; adr/0048);
+  the page's own `thumbnail` (the view, a PNG); the Data panel's `catalog`, `pull`, the item cache's
   `item` and the tools bar's `save`, answered only to a page showing the current load
   (`.lens_object_ops`). The start page's `new_project` (a new or empty folder from a dialog,
   made a GiottoDisk project; not on the page since adr/0036). The import forms: `browse`

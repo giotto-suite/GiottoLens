@@ -1605,8 +1605,13 @@
     .start-tab.active { background: var(--bg-3); color: var(--fg-0); }
     .start-tab-n { margin-left: 6px; color: var(--fg-3); }
     .start-tab-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* An object's facts (ui/objects.ts) */
+    /* Thumbnails and an object's tab (ui/objects.ts), 2:1 as R draws them */
+    .start-thumb { flex: none; width: 48px; height: 24px; padding: 0; border: 1px solid var(--bg-3); border-radius: 3px; overflow: hidden; background: var(--bg-0); }
+    button.start-thumb { cursor: pointer; }
+    button.start-thumb:hover { border-color: var(--fg-4); }
+    .start-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .start-object { flex: none; width: 210px; display: flex; flex-direction: column; gap: 6px; }
+    .start-object .start-thumb { width: 210px; height: 105px; border-radius: 4px; }
     .start-as { display: flex; align-items: center; justify-content: space-between; color: var(--fg-3); }
     .start-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0 10px; margin: 0; font-size: 11px; }
     .start-facts dt { color: var(--fg-3); }
@@ -1636,6 +1641,7 @@
     .start-obj-row .start-name { font-weight: 600; }
     /* What the overview gives in full */
     .start-obj.open > .start-obj-row .start-badge.folded { display: none; }
+    .start-obj.open > .start-obj-row > .start-thumb { visibility: hidden; }
     .start-samples { display: flex; flex-wrap: wrap; gap: 0 10px; }
     .start-obj-row.start-cols { padding: 2px 8px; min-height: 0; color: var(--fg-3); font-size: 10px; }
     .start-latest { margin-left: 8px; font-weight: 400; color: var(--fg-2); }
@@ -1643,6 +1649,7 @@
     .start-col { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; color: var(--fg-2); }
     .start-cols .start-col { color: inherit; }
     .start-col.fold { width: 18px; }
+    .start-col.pic { width: 48px; }
     .start-col.tech { width: 66px; }
     .start-col.cells { width: 58px; text-align: right; }
     .start-col.count { width: 50px; text-align: right; }
