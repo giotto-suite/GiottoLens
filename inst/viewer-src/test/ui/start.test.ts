@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deleteSnapshotText, deleteText, firstFolded, firstTab, isAuto, listed, listedSaves, mayClose, pruneText, when,
+import { deleteSnapshotText, deleteText, firstTab, isAuto, listed, listedSaves, mayClose, pruneText, when, whenShort,
   type Save, type Snapshot } from '../../ui/start.ts';
 
 const snap = (name: string, creator: string | null, keep: boolean | null): Snapshot => ({
@@ -28,6 +28,10 @@ describe('start page snapshot list', () => {
     expect(when(null)).toBe('');
     expect(when('not a time')).toBe('not a time');
     expect(when('2026-11-12T19:55:13Z')).toMatch(/2026/);
+    const now = new Date('2026-12-29T12:00:00Z');
+    expect(whenShort('2026-11-12T19:55:13Z', now)).not.toMatch(/2026/);
+    expect(whenShort('2025-06-12T19:55:13Z', now)).toMatch(/2025/);
+    expect(whenShort(null, now)).toBe('');
   });
 });
 
@@ -43,10 +47,10 @@ describe('start page save list', () => {
     expect(listedSaves(all, true)).toHaveLength(4);
   });
 
-  it('opens on Saves when there are saves, else Objects, unless a tab was picked', () => {
-    expect(firstTab(all, null)).toBe('saves');
-    expect(firstTab(all.slice(1), null)).toBe('objects');
-    expect(firstTab(all, 'recovered')).toBe('recovered');
+  it('opens on the objects worked on, unless a tab was picked or there is none', () => {
+    expect(firstTab(null, true)).toBe('objects');
+    expect(firstTab('datasets', true)).toBe('datasets');
+    expect(firstTab('objects', false)).toBe('datasets');
   });
 
   it('says what deleting does, for one save, one left work or several', () => {
@@ -87,18 +91,5 @@ describe('start page snapshot tree', () => {
     expect(pruneText(disk('2026-12-11T11:50:00Z'), now)).toMatch(/3 artifacts .*1\.2 MB.*10 minutes ago/);
     expect(pruneText(disk('2026-12-01T00:00:00Z'), now)).not.toMatch(/ago/);
     expect(pruneText(disk(null), now)).not.toMatch(/ago/);
-  });
-});
-
-describe('start page lineages', () => {
-  const group = (key: string, ...tags: string[]) =>
-    ({ key, name: key, last: null, rows: tags.map(t => ({ ...snap(t, 'user', true), tag: t })) });
-
-  it('opens every lineage when there are a few, else the last changed and the one shown', () => {
-    const three = [group('a', 'a1'), group('b', 'b1'), group('c', 'c1')];
-    expect([...firstFolded(three, null)]).toEqual([]);
-    const five = [...three, group('d', 'd1'), group('e', 'e1')];
-    expect([...firstFolded(five, null)]).toEqual(['b', 'c', 'd', 'e']);
-    expect([...firstFolded(five, 'd1')]).toEqual(['b', 'c', 'e']);
   });
 });

@@ -91,8 +91,9 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               rules.js (rule labels), selbar.js (selection bar), release.js, dom.js, registration.ts
               (landmark tool, image pane), start.ts (start page and project dialog, through askR()),
               modal.ts (a dialog up makes the rest of the page inert),
-              tree.ts (the start page's snapshot tree: lanes, lineages, hidden snapshots, sizes),
-              job-steps.ts (a job's
+              tree.ts (an object's versions as a tree: lanes, hidden snapshots, sizes),
+              objects.ts (an object's row and facts, adr/0048),
+              combine.ts (its versions, and which are combined objects), job-steps.ts (a job's
               steps drawn), import-batch.ts + import-batch-model.ts (several datasets imported,
               a bar each),
               import.ts + import-model.ts (the start page's import form), create.ts +
