@@ -41,7 +41,8 @@ test_that("a snapshot's spatial units and feature types come from its manifest",
     expect_identical(.manifest_keys(f)$spat_units, c("bin100", "cell"))
     jsonlite::write_json(list(slots = list(
         spatial_info = list(list(keys = list(name = "z0"))))), f, auto_unbox = TRUE)
-    expect_identical(.manifest_keys(f), list(spat_units = "z0", feat_types = NULL))
+    expect_identical(.manifest_keys(f), list(spat_units = "z0", feat_types = NULL,
+        cells = NULL, features = NULL))
     # Newest first; other tests may have saved into the fixture's project
     s <- .project_snapshots(src)
     created <- vapply(s, `[[`, "", "created")

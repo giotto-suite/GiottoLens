@@ -43,7 +43,7 @@ R/
                GiottoLens.dialog in tests) (adr/0019, adr/0035); what a snapshot is and
                holds from its sidecars (.object_info()); the tree's parents through deleted
                snapshots (.live_parents()) and the project's disk use (.project_disk()),
-               adr/0039
+               adr/0039; a combined object's parts, not listed (.combined_parts()), adr/0047
   import.R     adding a dataset to a project (adr/0035, adr/0038): platforms (Xenium, MERSCOPE), the
                form from Giotto's reader (.import_detect()), its values to reader arguments
                (.import_form_args()), project checks, the R code, the job (.jw_import());

@@ -21,17 +21,40 @@
 # shares (its lineage); null for a snapshot saved before it was recorded.
 # `parents`: the live snapshots each was made from (.live_parents()).
 # `bytes`: what it reaches, its folder included; `own_bytes`: what deleting
-# it and pruning would free.
+# it and pruning would free. `cells`, `features`: how many it has (its first
+# spatial unit's, its RNA's); `dataset`: what the import read of the run
+# (.dataset_facts()). A combined object (giottoMulti) is one snapshot with its
+# `samples`' names: the parts GiottoDisk saves beside it are not listed, their
+# sizes and cells are counted in its own, and a snapshot made from a part has
+# the combined object as its parent (adr/0047).
 .project_snapshots <- function(src) {
     all <- GiottoDisk::snapshotInfo(src, deleted = TRUE, sizes = TRUE)
     info <- all[!all$deleted, , drop = FALSE]
     info <- info[order(info$created, decreasing = TRUE), , drop = FALSE]
+    parts <- .combined_parts(info)
+    part_of <- stats::setNames(rep(names(parts), lengths(parts)), unlist(parts))
+    parents_of <- function(tag) {
+        up <- .live_parents(all, tag)
+        # One saved without its samples' snapshots as parents: its parts name them
+        if (!length(up)) up <- unlist(lapply(parts[[tag]], function(p) .live_parents(all, p)))
+        up <- as.character(up)
+        up <- ifelse(up %in% names(part_of), part_of[up], up)
+        setdiff(unique(unname(up)), tag)
+    }
     # A snapshot saved before snapshot.json existed has no creator, keep or
     # description: null to the page
     val <- function(v) if (!is.na(v)) v
-    lapply(seq_len(nrow(info)), function(i) {
-        keys <- .manifest_keys(file.path(src@path, "giottosave", info$tag[[i]],
-            "manifest.json"))
+    keys_of <- function(tag) .manifest_keys(file.path(src@path, "giottosave", tag,
+        "manifest.json"))
+    # A combined object has no manifest: its parts' cells
+    cells_of <- function(tag, keys) {
+        if (!length(parts[[tag]])) return(keys$cells)
+        n <- lapply(parts[[tag]], function(p) keys_of(p)$cells)
+        if (!any(vapply(n, is.null, NA))) sum(unlist(n))
+    }
+    lapply(which(!info$tag %in% names(part_of)), function(i) {
+        own <- match(c(info$tag[[i]], parts[[info$tag[[i]]]]), info$tag)
+        keys <- keys_of(info$tag[[i]])
         list(
             name        = info$name[[i]],
             tag         = info$tag[[i]],
@@ -42,11 +65,35 @@
             spat_units  = as.list(keys$spat_units),
             feat_types  = as.list(keys$feat_types),
             object      = val(info$object[[i]]),
-            parents     = as.list(.live_parents(all, info$tag[[i]])),
-            bytes       = info$object_bytes[[i]] + info$own_bytes[[i]] + info$shared_bytes[[i]],
-            own_bytes   = info$object_bytes[[i]] + info$own_bytes[[i]]
+            parents     = as.list(parents_of(info$tag[[i]])),
+            samples     = as.list(names(parts[[info$tag[[i]]]])),
+            cells       = cells_of(info$tag[[i]], keys),
+            features    = keys$features,
+            dataset     = .dataset_facts(info$extra[[i]]),
+            bytes       = sum(info$object_bytes[own], info$own_bytes[own], info$shared_bytes[own]),
+            own_bytes   = sum(info$object_bytes[own], info$own_bytes[own])
         )
     })
+}
+
+# What an import recorded of the dataset in a snapshot's `extra`: its single
+# values, by name (platform, region_name, ...); NULL for none
+.dataset_facts <- function(extra) {
+    out <- lapply(extra, function(v) if (is.atomic(v) && length(v) == 1L && !is.na(v)) as.character(v))
+    out <- out[!vapply(out, is.null, NA) & nzchar(names(out) %||% character(length(out)))]
+    if (length(out)) out
+}
+
+# The combined objects (giottoMulti) among the snapshots `info`
+# (snapshotInfo()): tag -> the tags of its parts, named by sample. Saving one,
+# GiottoDisk first saves each sample as `<name>_<sample>`, whose tag keeps the
+# sample's data from a prune, and records them as its `members`. A member that
+# is deleted is left out.
+.combined_parts <- function(info) {
+    info <- info[!info$deleted, , drop = FALSE]
+    parts <- lapply(info$members, function(m) m[m %in% info$tag])
+    names(parts) <- info$tag
+    parts[lengths(parts) > 0L]
 }
 
 # The live snapshots `tag` was made from, main line first. A deleted parent
@@ -195,17 +242,23 @@
 # Spatial units with cells (polygons or spatial locations) and feature types
 # with points, from a snapshot's manifest.json; NULL fields if it has none.
 # First come "cell" if it has expression, the other units with expression,
-# then "cell" / "rna": the page's pickers open on the first.
+# then "cell" / "rna": the page's pickers open on the first. `cells`: how many
+# the first spatial unit has; `features`: how many RNA features, else of the
+# first feature type.
 .manifest_keys <- function(file) {
     if (!file.exists(file)) return(list())
-    m <- jsonlite::fromJSON(file, simplifyVector = FALSE)$slots
+    all <- jsonlite::fromJSON(file, simplifyVector = FALSE)
+    m <- all$slots
     key <- function(slot, k) unique(unlist(lapply(m[[slot]], function(r) r$keys[[k]])))
     first <- function(have, lead) if (length(have)) union(intersect(lead, have), have)
+    units <- first(unique(c(key("spatial_info", "name"), key("spatial_locs", "spat_unit"))),
+        c(.units_with_expression(key("expression", "spat_unit")), "cell"))
+    n <- all$summary$n_features
     list(
-        spat_units = first(unique(c(key("spatial_info", "name"),
-            key("spatial_locs", "spat_unit"))),
-            c(.units_with_expression(key("expression", "spat_unit")), "cell")),
-        feat_types = first(key("feat_info", "feat_type"), "rna")
+        spat_units = units,
+        feat_types = first(key("feat_info", "feat_type"), "rna"),
+        cells = if (length(units)) all$summary$n_cells[[units[[1L]]]],
+        features = n$rna %||% if (length(n)) n[[1L]]
     )
 }
 
