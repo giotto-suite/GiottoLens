@@ -2988,6 +2988,14 @@ LensViewer <- R6::R6Class("LensViewer",
                         details = s$details,
                         parent = if (!is.null(base)) normalizePath(base, mustWork = FALSE)))
                 },
+                # The datasets in a folder picked (ui/import-batch.ts): each one found
+                # may then be detected and imported
+                import_scan = {
+                    res <- .import_scan(private$import_picked(str1(dat$dir), "the folder"), "LensViewer")
+                    private$picked <- union(private$picked,
+                        vapply(res$datasets, function(d) d$dir, character(1)))
+                    list(data = res)
+                },
                 # Importing a dataset into a project (adr/0035, adr/0038); `project`: the
                 # one imported into, whose snapshot names the default name avoids
                 import_detect = {

@@ -2,11 +2,6 @@
 
 ask <- function(v, ...) get("private", v$.__enclos_env__)$ask(list(...), function(r) NULL)
 
-skip_no_giotto <- function() {
-    skip_if_not_installed("Giotto")
-    skip_if_not_installed("GiottoDisk")
-}
-
 field <- function(form, key) Filter(function(f) f$key == key, form$fields)[[1L]]
 
 test_that("detection fills the form from Giotto's Xenium reader", {
@@ -610,18 +605,6 @@ test_that("scalar fields: checked, and arguments only where they differ from the
     expect_error(.import_scalar_args(form, list(other = 1)), "unknown field: other")
 })
 
-# The GiottoData datasets atera_mini_tiny, cosmx_mini_colon_wtx,
-# visiumhd_mini_crc and stereoseq_mini_mouse_eyeball, unzipped in
-# GIOTTOLENS_DATASETS_DIR
-datasets_dir <- function(name) {
-    base <- Sys.getenv("GIOTTOLENS_DATASETS_DIR")
-    skip_if(!nzchar(base), "GIOTTOLENS_DATASETS_DIR not set")
-    d <- file.path(base, name)
-    inner <- file.path(d, name)
-    if (dir.exists(inner)) d <- inner
-    skip_if(!dir.exists(d), paste("no", name, "in GIOTTOLENS_DATASETS_DIR"))
-    normalizePath(d)
-}
 
 test_that("Atera: detection fills the form; as detected, the folder is the one argument", {
     skip_no_giotto()
@@ -834,10 +817,11 @@ test_that("Stereo-seq bin sizes: bin1 to bin200 without a .gef, with the current
     expect_length(.import_stereoseq_sizes(file.path(tempdir(), "none.gef")), 8L)
 })
 
-test_that("the import job imports Atera, CosMx, Visium HD and Stereo-seq folders", {
+test_that("the import job imports Atera, CosMx, MERSCOPE, Visium HD and Stereo-seq folders", {
     skip_no_giotto()
     skip_on_cran()
     sets <- list(atera = "atera_mini_tiny", cosmx = "cosmx_mini_colon_wtx",
+        merscope = "merscope_mini_400/region_R1",
         visiumhd = "visiumhd_mini_crc", stereoseq = "stereoseq_mini_mouse_eyeball")
     values <- list(cosmx = list(version = "v6"), visiumhd = list(bin = 16))
     for (pl in names(sets)) {
