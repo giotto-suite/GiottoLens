@@ -26,6 +26,16 @@ test_that(".affine_box bounds a rotated box", {
     expect_equal(.affine_box(quarter, 0, 2, 0, 1), c(-1, 0, 0, 2))
 })
 
+test_that(".pick_multi_images takes samples without images", {
+    skip_if_not_installed("GiottoClass")
+    g <- GiottoClass::giotto()
+    x <- list(a = g, b = g)
+    samples <- list(a = list(m = diag(3)), b = list(m = diag(3)))
+    out <- .pick_multi_images(x, NULL, samples)
+    expect_length(out, 0L)
+    expect_length(attr(out, "place"), 0L)
+})
+
 test_that("the QC filter runs on a multi with a spatial unit no sample has expression for", {
     skip_if_not_installed("Giotto")
     skip_if_not_installed("GiottoClass")
