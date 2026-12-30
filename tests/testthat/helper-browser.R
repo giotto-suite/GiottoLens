@@ -4,7 +4,7 @@ lens_browser <- function(url, width = 1200, height = 800) {
     testthat::skip_if_not_installed("chromote")
     if (is.null(tryCatch(chromote::find_chrome(), error = function(e) NULL)))
         testthat::skip("Chrome not available")
-    b <- chromote::ChromoteSession$new(width = width, height = height)
+    b <- .chrome_session(width = width, height = height)
     errors <- new.env()
     errors$list <- character()
     add <- function(x) errors$list <- c(errors$list, x)
@@ -27,6 +27,16 @@ lens_browser <- function(url, width = 1200, height = 800) {
             returnByValue = TRUE)$result$value,
         close = function() b$close()
     )
+}
+
+# A Chrome session. chromote draws the port of a process's Chrome with R's random numbers, and
+# files running in parallel may have set the same seed (the fixtures do), so they would share a
+# port: it is drawn from a seed of its own.
+.chrome_session <- function(...) {
+    old <- .Random.seed_or_null()
+    on.exit(.restore_seed(old), add = TRUE)
+    set.seed(NULL)
+    chromote::ChromoteSession$new(...)
 }
 
 browser_wait <- function(br, cond_js, timeout = 30) {

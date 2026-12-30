@@ -201,28 +201,6 @@ test_that("a job the page started reports to the page when it ends; R's to the c
     expect_warning(pump_until(function() !is.null(end), timeout = 30), "applied 1")
 })
 
-test_that("a lost or restarted worker ends the jobs in it, not one in another worker", {
-    jv <- jobs_viewer()
-    on.exit(jv$v$close(), add = TRUE)
-    priv <- jv$priv
-    pid <- function() priv$run_job("t", "pid", function(g) Sys.getpid())
-    a <- pid()
-    # A job in a worker of its own (as an import's), standing in
-    other <- new.env(parent = emptyenv())
-    other$profile <- "elsewhere"
-    other$end <- function(...) stop("ended by the viewer's worker")
-    priv$running_jobs[["999"]] <- other
-    on.exit(priv$running_jobs[["999"]] <- NULL, add = TRUE, after = FALSE)
-    expect_length(priv$in_worker(), 0L)
-    tools::pskill(a, tools::SIGKILL)
-    expect_true(pump_until(function() .job_daemon_lost(priv$job_profile), timeout = 10))
-    expect_false(identical(pid(), a))
-    expect_identical(priv$running_jobs[["999"]], other)
-    jv$v$restart_worker()
-    expect_identical(priv$running_jobs[["999"]], other)
-    expect_null(other$cancelled)
-})
-
 test_that("a job in a worker of its own and the viewer's worker do not end each other", {
     jv <- jobs_viewer()
     on.exit(jv$v$close(), add = TRUE)
@@ -238,12 +216,19 @@ test_that("a job in a worker of its own and the viewer's worker do not end each 
     expect_match(end$message, "its R worker exited; what it printed is in .*jobs.*\\.log$")
     expect_identical(priv$worker_lost, 0L)
     expect_identical(pid(), a)
-    # The viewer's worker exiting leaves it running
+    # The viewer's worker exiting, or restarted, leaves it running: it ends once `go` is there
     end <- NULL
-    priv$start_job("own", function() { Sys.sleep(4); 2 }, own = TRUE, on_end = function(r) end <<- r)
+    go <- tempfile("go")
+    priv$start_job("own", function(go) { while (!file.exists(go)) Sys.sleep(0.1); 2 },
+        args = list(go = go), own = TRUE, on_end = function(r) end <<- r)
+    expect_length(priv$in_worker(), 0L)
     tools::pskill(a, tools::SIGKILL)
     expect_true(pump_until(function() .job_daemon_lost(priv$job_profile), timeout = 10))
     expect_false(identical(pid(), a))
+    jv$v$restart_worker()
+    expect_length(jv$v$jobs()$id, 1L)
+    expect_null(end)
+    file.create(go)
     expect_true(pump_until(function() !is.null(end), timeout = 60))
     expect_identical(end$state, "done")
     expect_identical(end$result, 2)

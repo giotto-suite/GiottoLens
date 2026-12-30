@@ -134,9 +134,13 @@ cd inst/viewer-src && npm ci && npm test && npm run typecheck && npm run build:d
 
 ```r
 devtools::load_all(); devtools::test()   # e2e needs Chrome and NOT_CRAN=true
+devtools::test(filter = "jobs")          # the files a change touches, while working
 viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 ```
 
+- **Tests run in parallel by file**, in 2 processes unless `TESTTHAT_CPUS` says otherwise
+  (8 takes about 3 minutes, one process about 15). A file must not rely on another's state, and
+  what it writes goes under `tempfile()`.
 - **Branches.** Feature branches open PRs against `dev` and are deleted on merge. `dev` →
   `main` is a release: bump the version in `DESCRIPTION`. Rulesets block deleting or
   force-pushing `dev` and `main`.
