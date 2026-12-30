@@ -11,6 +11,8 @@
 * Opening an object whose transcript tiles are each written as several parquet files (Atera
   v1 from its zarr) no longer opens every file to count its rows: on a 60k-file store that
   was more than a minute of the open.
+* A giottoMulti opens when some or all of its samples have no transcripts, as a CosMx import
+  leaves them by default: those are shown without points.
 * The spatial view has zoom out and zoom in buttons (- and +, side by side) in its bottom
   right corner, and the - and + keys do the same: each step halves or doubles the scale
   about the centre of the view, within the view's zoom limits. From R,
