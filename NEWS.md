@@ -3,6 +3,10 @@
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.
+* A giottoMulti's samples are told apart on the spatial view: each has a faint box round it,
+  with its name above while it fits. A sample too small for its name shows it under the
+  pointer.
+* Opening a giottoMulti whose samples have no images no longer fails in `launch_lens()`.
 * Spatial views can be opened more than once: a pane's `+` adds another beside it, and
   `viewer$add_view()` does from R. Each view has its own camera and its own selection rule
   (`spatial:<id>`); with a giottoMulti each can show one sample, picked at its top right or

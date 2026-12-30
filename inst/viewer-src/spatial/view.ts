@@ -29,6 +29,7 @@ import type { SavedView } from '../core/store.ts';
 import type { PanelCtx, PanelHandle } from '../panels/dock.ts';
 import { noteDeckMetrics } from '../perf/hooks.ts';
 import { zoomedBy } from './zoom.ts';
+import { attachSampleHover } from './sample-boxes.ts';
 
 const TEMPLATE = `
   <canvas class="deck-canvas"></canvas>
@@ -271,6 +272,7 @@ export function createSpatialPanel(body: HTMLElement, ctx: PanelCtx): PanelHandl
 
   attachInput(view);
   attachCellHover(view);
+  attachSampleHover(view, requestRender);
   attachSlowNotice(view);
   attachOverview(view, (vs: any) => moveView(view, vs));
   const detachReg = attachRegistration(view);

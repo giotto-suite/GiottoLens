@@ -271,6 +271,8 @@
     which <- list()
     for (s in names(samples)) {
         imgs <- x[[s]]@images
+        # A sample without images adds none (paste0() would name one)
+        if (!length(imgs)) next
         names(imgs) <- paste0(s, "::", names(imgs))
         out <- c(out, imgs)
         for (n in names(imgs)) {
