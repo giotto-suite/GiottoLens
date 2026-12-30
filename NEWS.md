@@ -1,5 +1,7 @@
 # GiottoLens (development version)
 
+* `viewer$columns()` lists the metadata columns the viewer holds with their kind and number
+  of categories; `viewer$columns(name)` returns one column's values by cell.
 * The spatial view's camera button and `viewer$screenshot()` paint the pane's background under
   the cells, so the PNG is no longer transparent (blank in most image viewers).
 * The Analysis panel is removed, with `viewer$analysis()` and `LensAnalysis`: analyses are run
