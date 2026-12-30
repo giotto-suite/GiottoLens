@@ -114,7 +114,8 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               preferences.ts (the tools bar's Preferences dialog), cell-hover.ts (the tooltip
               of cells drawn as marks, found on the CPU when the pointer rests, adr/0041),
               slow-notice.ts (the slow-drawing note over the spatial view),
-              assistant-setup.ts (the assistant's setup dialog: requirements, model, data notice)
+              assistant-options.ts (the preferences' Assistant section: provider, account, model,
+              data notice, and what is missing)
   panels/     dock.ts (dockview: view types, placement, layout), tray.ts (the controls' tray:
               CONTROLS, rail, sections), tools.ts (the tools rail), selection.ts (the selection
               panel: AND/OR, invert, clear, the rule cards, saved selections),
@@ -578,7 +579,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   stand-in model: run it when either is updated or its arguments change. An app older than
   `min_version` is refused, and one that uses a tool of its own is stopped (`forbidden()`).
 - The secret in the tools' address goes in a file only the user can read, or over stdin; never on
-  a command line. Never read, print or pass on what an app says while signing in.
+  a command line. A sign-in's link and code (`.assistant_sign_in_link()`) go only to the window or call that
+  asked, checked against the provider's `sign_in_host`; never log or save them.
 - A conversation is never passed from one provider to another: `follow_provider()` starts a new
   one when the chosen provider changed, after the answer under way.
 - A tool is an entry of `.lens_assistant_tools()`: a name, a description, a JSON schema and
@@ -608,17 +610,21 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   files only through `.read_chat()` (id checked, no links, fields checked): the project is
   written by others. The page asks `chats`, `chat` and `chat_delete` (`.lens_object_ops`); a
   saved chat is shown read-only and never sent to a provider.
-- Setup (`lens_assistant_setup()`, `ui/assistant-setup.ts`): nothing reaches a provider until its
+- Setup (`lens_assistant_setup()`, `ui/assistant-options.ts`: the Assistant section of the
+  Preferences dialog, its one place in the page, which the panel's "options" button opens;
+  each choice is saved at once, and a requirement is shown only when missing): nothing reaches a provider until its
   own data notice is accepted (`.assistant_accepted()`: its `accepted_pref` at least its
   `notice_version`, or option `GiottoLens.assistant_accept`, set in
   `tests/testthat/setup.R`). `need_assistant()` checks `.assistant_unavailable()` on every
   message, so withdrawing stops a chat under way. Bump the `notice_version`s when what
   is sent changes. `assistant_state` carries `setup` (`.assistant_setup_status()`, without
-  asking the app); the dialog's asks, each with a `provider`, are `assistant_setup` (which asks
-  the app whether it is signed in; of `claude auth status` only `loggedIn` and `authMethod` are
-  read), `assistant_install` (processx, a job with `own = TRUE`), `assistant_sign_in` (answered
-  when the user is done in the browser) and `assistant_configure` (`.assistant_configure()`:
-  provider, model and acceptance as preferences, then `.assistant_broadcast()`). The model is
+  asking the app); the section's asks, each with a `provider`, are `assistant_setup` (which asks
+  the app whether it is signed in, and as whom: `account`, for the window or call that asked;
+  never in `assistant_state`, a chat or a log), `assistant_install` (processx, a job with `own = TRUE`), `assistant_sign_in` (answered
+  when the user is done in the browser; an `assistant_sign_in` message brings the page to open and
+  the code first, and `assistant_sign_in_code` and `_cancel` go with it) and `assistant_configure` (`.assistant_configure()`:
+  provider, model and acceptance as preferences; `lens_preferences()` then calls
+  `.assistant_broadcast()`). The model is
   option `GiottoLens.assistant_model`, else the provider's `model_pref` (`.assistant_model()`).
   `.cli_bin()` looks on the PATH, then `.cli_places()`. App errors a user can act on
   (not signed in, too old) go through `.assistant_error_text()`.

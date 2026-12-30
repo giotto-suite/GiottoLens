@@ -63,8 +63,8 @@ tool that starts steps answers with a promise, polled with `later`, and stops wa
 user stops the turn.
 
 Nothing is sent to Claude until the user accepts a data notice: what they type and what the
-tools return leave the machine for Anthropic. The Assistant panel opens a setup dialog the
-first time it is shown before that, listing what is missing (processx, which it can install
+tools return leave the machine for Anthropic. The Assistant panel opens its options (the
+preferences' Assistant section) the first time it is shown before that, listing what is missing (processx, which it can install
 as a job; the CLI and whether it is signed in), the model (Opus, Sonnet or Haiku, a
 preference) and the notice; `lens_assistant_setup()` is the same in R. Acceptance is a
 preference holding the notice's version, so a changed notice is asked again. The sign-in is

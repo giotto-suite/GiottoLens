@@ -21,11 +21,11 @@ export interface Conversation {
   model?: string | null; error?: string | null; turns: Turn[];
   // The saved chat this is (adr/0052), and why it could not be saved
   chat_id?: string | null; save_error?: string | null;
-  // What the assistant needs, for the setup dialog (lens_assistant_setup())
+  // What the assistant needs, for its options (lens_assistant_setup())
   setup: Setup;
 }
 
-// ── Setup (lens_assistant_setup(), ui/assistant-setup.ts): what R has and
+// ── Setup (lens_assistant_setup(), ui/assistant-options.ts): what R has and
 // lacks, the models offered and the data notice ──
 
 export interface ModelChoice { id: string; label: string; about: string }
@@ -39,7 +39,9 @@ export interface Setup {
   processx: boolean;
   cli: string | null; version: string | null;
   // null: not asked (assistant_state), or the CLI could not tell
-  signed_in: boolean | null; auth_method: string | null;
+  signed_in: boolean | null;
+  // The account's name or address, when its app says
+  account: string | null; auth_method: string | null;
   model: string; model_fixed: boolean; models: ModelChoice[];
   accepted: boolean; notice: string[];
   ready: boolean;
@@ -49,7 +51,7 @@ export const emptySetup = (): Setup => ({
   provider: 'claude', provider_fixed: false, providers: [], label: 'Claude', company: 'Anthropic',
   cli_name: 'Claude Code CLI', command: 'claude', url: '', option: '', min_version: null, new_enough: false,
   sign_in: '', signs_in: false,
-  processx: false, cli: null, version: null, signed_in: null, auth_method: null,
+  processx: false, cli: null, version: null, signed_in: null, account: null, auth_method: null,
   model: '', model_fixed: false, models: [], accepted: false, notice: [], ready: false,
 });
 
@@ -76,6 +78,7 @@ export function fromSetup(msg: unknown): Setup {
     sign_in: str('sign_in'), signs_in: m.signs_in === true,
     processx: m.processx === true,
     cli: strOrNull(m.cli), version: strOrNull(m.version),
+    account: strOrNull(m.account),
     signed_in: typeof m.signed_in === 'boolean' ? m.signed_in : null,
     auth_method: strOrNull(m.auth_method),
     model: strOrNull(m.model) ?? '', model_fixed: m.model_fixed === true, models,
@@ -86,16 +89,20 @@ export function fromSetup(msg: unknown): Setup {
   };
 }
 
-// What still stops the assistant, in the dialog's order; empty when Start
-// can be pressed. Signing in is not on it: the CLI cannot always tell (an
-// API key, a cloud provider), and an unsigned CLI says so on the first message.
-export function setupMissing(s: Setup, accept: boolean): string[] {
-  const out: string[] = [];
-  if (!s.processx) out.push('the processx package');
-  if (!s.cli) out.push(`the ${s.cli_name}`);
-  else if (!s.new_enough) out.push(`${s.cli_name} ${s.min_version} or later`);
-  if (!accept) out.push('your acceptance of the data notice');
-  return out;
+// Whether the models are offered: once signed in. Claude Code may not be able to
+// say (an API key, a cloud provider), which does not hide them
+export const showModels = (s: Setup, checking: boolean): boolean =>
+  s.cli !== null && s.new_enough
+  && (s.signed_in === true || (s.signed_in === null && !s.signs_in && !checking));
+
+// R's `assistant_sign_in`: the company's sign-in page, to open on any computer,
+// and the code to type there, or whether it ends with one to paste here.
+// null when it is not a web page, which must not become a link
+export interface SignInPrompt { provider: string; url: string; code: string | null; paste: boolean }
+export function fromPrompt(d: unknown): SignInPrompt | null {
+  const m = (d ?? {}) as Record<string, unknown>;
+  if (typeof m.url !== 'string' || !/^https:\/\//.test(m.url) || typeof m.provider !== 'string') return null;
+  return { provider: m.provider, url: m.url, code: strOrNull(m.code), paste: m.paste === true };
 }
 
 // A model as the panel's foot shows it

@@ -24,7 +24,7 @@
     chatgpt = list(id = "chatgpt", label = "ChatGPT", company = "OpenAI",
         cli = "Codex CLI", command = "codex", url = "https://developers.openai.com/codex/cli",
         min_version = "0.180.0", option = "GiottoLens.codex_bin",
-        account = "ChatGPT account",
+        account = "ChatGPT account", sign_in_host = "auth.openai.com",
         model_pref = "assistant_model_chatgpt", accepted_pref = "assistant_accepted_chatgpt", notice_version = 1L,
         sign_in = "lens_assistant_setup(provider = \"chatgpt\", sign_in = TRUE)", signs_in = TRUE,
         update = "codex update",
@@ -32,7 +32,7 @@
     gemini = list(id = "gemini", label = "Gemini", company = "Google",
         cli = "Antigravity CLI", command = "agy", url = "https://antigravity.google/product/antigravity-cli",
         min_version = "1.6.6", option = "GiottoLens.agy_bin",
-        account = "Google account",
+        account = "Google account", sign_in_host = "accounts.google.com",
         model_pref = "assistant_model_gemini", accepted_pref = "assistant_accepted_gemini", notice_version = 1L,
         sign_in = "lens_assistant_setup(provider = \"gemini\", sign_in = TRUE)", signs_in = TRUE,
         update = "agy update",
@@ -118,7 +118,7 @@
     !is.na(v) && package_version(v) >= p$min_version
 }
 
-.unknown_auth <- function() list(signed_in = NA, method = NA_character_)
+.unknown_auth <- function() list(signed_in = NA, method = NA_character_, account = NULL)
 
 # ── Setup: the models offered and the data notice ────────────────────────────
 
@@ -170,7 +170,7 @@
     NULL
 }
 
-# What the setup has and lacks for provider `p`, for the page's dialog and
+# What the setup has and lacks for provider `p`, for the page's options and
 # lens_assistant_setup(). `auth = TRUE` asks the app whether it is signed in
 # and which models it has (a second or so); otherwise `signed_in` is NA.
 .assistant_setup_status <- function(auth = FALSE, p = .assistant_provider()) {
@@ -189,7 +189,7 @@
         processx = processx,
         cli = if (has) bin else NULL,
         version = if (has) .cli_version(bin) else NULL,
-        signed_in = a$signed_in, auth_method = a$method,
+        signed_in = a$signed_in, auth_method = a$method, account = if (isTRUE(a$signed_in)) a$account,
         model = .assistant_model(p), model_fixed = !is.null(getOption("GiottoLens.assistant_model")),
         models = if (auth && new) p$models(bin) else .models_known(p, bin),
         accepted = .assistant_accepted(p), notice = .assistant_notice(p),
@@ -211,7 +211,7 @@
             paste("Claude Code is not signed in. Open a terminal, run `claude auth login`",
                 "(or `claude` and sign in), then send your message again. With an API key, set it",
                 "in R (`Sys.setenv(ANTHROPIC_API_KEY = \"...\")`, or in ~/.Renviron) and start a new chat.")
-            else paste0(p$label, " is not signed in. Sign in from the assistant's setup, or in R with `",
+            else paste0(p$label, " is not signed in. Sign in from the assistant's options, or in R with `",
                 p$sign_in, "`, then send your message again."))
     if (grepl("unknown option|unknown argument|error: option|unexpected argument|flags? provided but not defined",
         m, ignore.case = TRUE))
@@ -225,8 +225,8 @@
 #' Checks what the assistant (the Assistant panel and [LensViewer]
 #' `$chat()`) needs and sets it up: who answers (Claude, ChatGPT or Gemini),
 #' the processx package, the provider's own command-line app signed in, the
-#' model, and your acceptance of the data notice. The Assistant panel's setup
-#' dialog does the same. Called with no arguments, it prints what is set up
+#' model, and your acceptance of the data notice. The Assistant section of
+#' the viewer's preferences does the same. Called with no arguments, it prints what is set up
 #' and what is missing, and the notice.
 #'
 #' Each provider is reached through its company's app, with your own account:
@@ -247,7 +247,7 @@
 #' The assistant sends what you type, and what the viewer's tools return
 #' (column and gene names, categories, counts, expression summaries,
 #' screenshots), to the provider's company, under your own account. It does
-#' not start until you accept this for that provider, here or in the dialog.
+#' not start until you accept this for that provider, here or in the preferences.
 #' Option `GiottoLens.assistant_accept = TRUE` accepts it for a session, for
 #' scripts.
 #'
@@ -267,9 +267,12 @@
 #'   conversation is never passed from one company to another.
 #' @param sign_in `TRUE` to sign in to ChatGPT or Gemini: opens the company's
 #'   sign-in page in the browser of the machine running R, and waits for it.
-#'   `FALSE` signs out.
+#'   `"link"`, for R reached over SSH: gives the page's link, to open on any
+#'   computer, and a code (ChatGPT must have device code login turned on, in
+#'   its security settings). `FALSE` signs out.
 #' @return A list: `provider`, `processx`, `cli` (its path, or `NULL`),
 #'   `version`, `signed_in` (`NA` when the app cannot tell), `auth_method`,
+#'   `account`,
 #'   `model`, `accepted` and `ready`, invisibly (what it prints says the
 #'   same).
 #' @examples
@@ -292,13 +295,23 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     }
     if (.assistant_configure(model, accept, site, provider)) changed <- TRUE
     if (!is.null(sign_in)) {
-        if (!(is.logical(sign_in) && length(sign_in) == 1L && !is.na(sign_in)))
-            stop(site, " `sign_in` must be TRUE or FALSE", call. = FALSE)
+        link <- identical(sign_in, "link")
+        if (!link && !(is.logical(sign_in) && length(sign_in) == 1L && !is.na(sign_in)))
+            stop(site, " `sign_in` must be TRUE, FALSE or \"link\"", call. = FALSE)
         p <- .assistant_provider(provider)
-        if (sign_in) {
-            if (p$signs_in) message("Sign in to ", p$label, " in the browser window that opens.")
+        if (link || sign_in) {
             done <- NULL
-            .assistant_sign_in(p, function(err) done <<- list(err), site)
+            if (link) {
+                on.exit(if (is.null(done)) .sign_in_cancel(p), add = TRUE)
+                .assistant_sign_in_link(p, function(x) {
+                    message("Open this page on any computer to sign in to ", p$label, ":\n", x$url,
+                        if (!is.null(x$code)) paste0("\nand enter the code ", x$code))
+                    if (x$paste) .sign_in_paste(p, readline("The code it gives you: "), site)
+                }, function(err) done <<- list(err), site)
+            } else {
+                if (p$signs_in) message("Sign in to ", p$label, " in the browser window that opens.")
+                .assistant_sign_in(p, function(err) done <<- list(err), site)
+            }
             while (is.null(done)) later::run_now(0.1)
             if (!is.null(done[[1L]])) stop(site, " ", done[[1L]], call. = FALSE)
         } else .assistant_sign_out(p, site)
@@ -307,7 +320,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     if (changed) .assistant_broadcast()
     st <- .assistant_setup_status(auth = TRUE, p = .assistant_provider(provider))
     .print_assistant_setup(st)
-    invisible(st[c("provider", "processx", "cli", "version", "signed_in", "auth_method", "model",
+    invisible(st[c("provider", "processx", "cli", "version", "signed_in", "auth_method", "account", "model",
         "accepted", "ready")])
 }
 
@@ -336,7 +349,6 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     if (!is.null(accept)) prefs[[p$accepted_pref]] <- if (accept) p$notice_version else 0L
     if (!length(prefs)) return(FALSE)
     do.call(lens_preferences, prefs)
-    .assistant_broadcast()
     TRUE
 }
 
@@ -350,7 +362,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
         else paste0(": ", st$cli, if (!is.na(st$version %||% NA)) paste0(" (", st$version, ")") else "",
             if (!st$new_enough) paste0("   -> needs ", st$min_version, " or later")))
     if (!is.null(st$cli) && st$new_enough)
-        line(st$signed_in, "signed in",
+        line(st$signed_in, if (!is.null(st$account)) paste("signed in as", st$account) else "signed in",
             if (isTRUE(st$signed_in)) { if (!is.na(st$auth_method)) paste0(" (", st$auth_method, ")") else "" }
             else if (isFALSE(st$signed_in)) paste0("   -> ", if (st$signs_in) st$sign_in
                 else paste0("run `", st$sign_in, "` in a terminal"))
@@ -379,8 +391,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
         stop(site, " signing in needs the processx package", call. = FALSE)
     bin <- .cli_bin(p)
     if (!nzchar(bin)) stop(site, " the ", p$cli, " was not found; see ", p$url, call. = FALSE)
-    old <- .sign_ins[[p$id]]
-    if (!is.null(old)) try(old$kill_tree(), silent = TRUE)
+    .sign_in_cancel(p)
     proc <- processx::process$new(bin, "login", stdin = NULL, stdout = "|", stderr = "2>&1",
         env = c("current", if (p$id == "chatgpt") .codex_env()), cleanup = TRUE, cleanup_tree = TRUE)
     .sign_ins[[p$id]] <- proc
@@ -409,6 +420,107 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     invisible()
 }
 
+# The same from another computer's browser (R reached over SSH): the app gives a
+# link, and a code to type there (ChatGPT) or takes the code the page ends with
+# (Gemini, .sign_in_paste()). `on_prompt(list(url, code, paste))` gets them,
+# for the user alone: they are sent to the window that asked, or printed for the
+# call that asked, and kept nowhere. `on_end(err)` as above.
+.assistant_sign_in_link <- function(p, on_prompt, on_end, site, secs = 900) {
+    if (!p$signs_in)
+        stop(site, " sign in to ", p$label, " in a terminal: ", p$sign_in, call. = FALSE)
+    if (!requireNamespace("processx", quietly = TRUE))
+        stop(site, " signing in needs the processx package", call. = FALSE)
+    bin <- .cli_bin(p)
+    if (!nzchar(bin)) stop(site, " the ", p$cli, " was not found; see ", p$url, call. = FALSE)
+    .sign_in_cancel(p)
+    codex <- p$id == "chatgpt"
+    proc <- processx::process$new(bin, if (codex) "app-server" else c("login", "--no-browser"),
+        stdin = "|", stdout = "|", stderr = if (codex) NULL else "2>&1",
+        env = c("current", if (codex) .codex_env()), cleanup = TRUE, cleanup_tree = TRUE)
+    .sign_ins[[p$id]] <- proc
+    say <- function(x) proc$write_input(paste0(jsonlite::toJSON(x, auto_unbox = TRUE), "\n"))
+    if (codex) {
+        say(list(id = 1L, method = "initialize", params = list(clientInfo = list(name = "giottolens",
+            title = "GiottoLens", version = as.character(utils::packageVersion("GiottoLens"))))))
+        say(list(method = "initialized"))
+        say(list(id = 2L, method = "account/login/start", params = list(type = "chatgptDeviceCode")))
+    }
+    until <- Sys.time() + secs
+    buf <- ""
+    prompted <- over <- FALSE
+    finish <- function(err) {
+        if (over) return(invisible())
+        over <<- TRUE
+        buf <<- ""
+        if (identical(.sign_ins[[p$id]], proc)) .sign_ins[[p$id]] <- NULL
+        try(proc$kill_tree(), silent = TRUE)
+        .forget_models(bin)
+        on_end(err)
+    }
+    prompt <- function(url, code = NULL) {
+        # Only the company's own page becomes a link
+        if (!is.character(url) || !startsWith(url, paste0("https://", p$sign_in_host, "/")))
+            return(finish(paste0("the ", p$cli, " gave no sign-in page of ", p$company)))
+        prompted <<- TRUE
+        on_prompt(list(url = url, code = code, paste = !codex))
+    }
+    line <- function(l) {
+        e <- tryCatch(jsonlite::fromJSON(l, simplifyVector = FALSE), error = function(e) NULL)
+        if (identical(e$id, 2L)) {
+            if (!is.null(e$error)) finish(paste0("ChatGPT refused a sign-in with a code: ", e$error$message))
+            else prompt(e$result$verificationUrl, e$result$userCode)
+        } else if (identical(e$method, "account/login/completed")) {
+            finish(if (!isTRUE(e$params$success)) paste0("not signed in to ChatGPT",
+                if (is.character(e$params$error)) paste0(": ", e$params$error)))
+        }
+    }
+    tick <- function() {
+        if (over) return(invisible())
+        running <- proc$is_alive()
+        buf <<- paste0(buf, tryCatch(proc$read_output(), error = function(e) ""))
+        if (codex) {
+            while (!over && grepl("\n", buf, fixed = TRUE)) {
+                l <- sub("\n.*$", "", buf)
+                buf <<- substring(buf, nchar(l) + 2L)
+                line(l)
+            }
+        } else if (!prompted) {
+            m <- regmatches(buf, regexpr("https://\\S+(?=\\s)", buf, perl = TRUE))
+            if (length(m)) prompt(m)
+        }
+        if (over) return(invisible())
+        if (running && Sys.time() >= until)
+            return(finish(paste0("the sign-in to ", p$label, " was not finished within ", round(secs / 60), " minutes")))
+        if (!running) {
+            if (!identical(.sign_ins[[p$id]], proc)) return(finish("the sign-in was stopped"))
+            return(finish(if (!isTRUE(p$auth(bin)$signed_in)) paste0("not signed in to ", p$label,
+                if (!codex && prompted) ": the code was not accepted")))
+        }
+        later::later(tick, 0.1)
+    }
+    later::later(tick, 0.1)
+    invisible()
+}
+
+# The code the sign-in page ended with, for the sign-in under way
+.sign_in_paste <- function(p, code, site) {
+    proc <- .sign_ins[[p$id]]
+    if (is.null(proc) || !proc$is_alive()) stop(site, " no sign-in to ", p$label, " is waiting for a code", call. = FALSE)
+    if (!(is.character(code) && length(code) == 1L && !is.na(code) && nchar(code) <= 4096L &&
+        grepl("^\\S+$", trimws(code))))
+        stop(site, " that is not a sign-in code", call. = FALSE)
+    proc$write_input(paste0(trimws(code), "\n"))
+    invisible()
+}
+
+# Ends the sign-in to `p` under way, if there is one
+.sign_in_cancel <- function(p) {
+    old <- .sign_ins[[p$id]]
+    .sign_ins[[p$id]] <- NULL
+    if (!is.null(old)) try(old$kill_tree(), silent = TRUE)
+    invisible()
+}
+
 .assistant_sign_out <- function(p, site) {
     if (!p$signs_in) stop(site, " sign out of ", p$label, " in a terminal: claude auth logout", call. = FALSE)
     bin <- .cli_bin(p)
@@ -434,7 +546,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     r
 }
 
-# Install packages in a job's worker (the page's Install button)
+# Install packages in a job's worker (the page's install button)
 .jw_install <- function(pkgs, lib, repos) {
     utils::install.packages(pkgs, lib = lib, repos = repos, quiet = TRUE)
     have <- pkgs %in% rownames(utils::installed.packages(lib.loc = lib))
@@ -567,16 +679,15 @@ AssistantBackend <- R6::R6Class("AssistantBackend",
 # ── Claude: headless Claude Code (`claude -p`, adr/0051) ─────────────────────
 
 # Whether Claude Code is signed in, from `claude auth status` (JSON):
-# list(signed_in = TRUE, FALSE or NA when it cannot tell, method). Only these
-# two fields are read; the status also holds the account's email, which stays
-# where it is.
+# list(signed_in = TRUE, FALSE or NA when it cannot tell, method, account).
+# `account` is the account's address, for the options alone (see
+# .assistant_setup_status()): no other field is read.
 .claude_auth <- function(bin) {
     if (!nzchar(bin)) return(.unknown_auth())
     x <- tryCatch(jsonlite::fromJSON(.cli_out(bin, c("auth", "status"), any_status = TRUE)), error = function(e) NULL)
     if (!is.list(x) || !is.logical(x$loggedIn)) return(.unknown_auth())
-    method <- x$authMethod
-    list(signed_in = isTRUE(x$loggedIn),
-        method = if (is.character(method) && length(method) == 1L) method else NA_character_)
+    one <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v) && nzchar(v)) v
+    list(signed_in = isTRUE(x$loggedIn), method = one(x$authMethod) %||% NA_character_, account = one(x[["email"]]))
 }
 
 # Its arguments: stream-json both ways, partial messages for streaming text,
@@ -695,7 +806,32 @@ ClaudeBackend <- R6::R6Class("ClaudeBackend", inherit = AssistantBackend,
     if (grepl("not logged in", out, ignore.case = TRUE)) return(list(signed_in = FALSE, method = NA_character_))
     m <- regmatches(out, regexec("[Ll]ogged in using (an )?([A-Za-z ]+)", out))[[1L]]
     if (!length(m)) return(.unknown_auth())
-    list(signed_in = TRUE, method = trimws(m[3L]))
+    list(signed_in = TRUE, method = trimws(m[3L]), account = .codex_account(bin))
+}
+
+# The address of the ChatGPT account signed in, which only the app-server says
+.codex_account <- function(bin, secs = 5) {
+    if (!requireNamespace("processx", quietly = TRUE)) return(NULL)
+    p <- tryCatch(processx::process$new(bin, "app-server", stdin = "|", stdout = "|", stderr = NULL,
+        env = c("current", .codex_env()), cleanup = TRUE, cleanup_tree = TRUE), error = function(e) NULL)
+    if (is.null(p)) return(NULL)
+    on.exit(try(p$kill_tree(), silent = TRUE))
+    try(p$write_input(paste0(c(jsonlite::toJSON(list(id = 1L, method = "initialize", params = list(clientInfo =
+        list(name = "giottolens", title = "GiottoLens", version = as.character(utils::packageVersion("GiottoLens"))))),
+        auto_unbox = TRUE), '{"method":"initialized"}', '{"id":2,"method":"account/read","params":{"refreshToken":false}}', ""),
+        collapse = "\n")), silent = TRUE)
+    until <- Sys.time() + secs
+    while (Sys.time() < until && p$is_alive()) {
+        p$poll_io(200L)
+        for (l in p$read_output_lines()) {
+            e <- tryCatch(jsonlite::fromJSON(l, simplifyVector = FALSE), error = function(e) NULL)
+            if (identical(e$id, 2L)) {
+                a <- e$result$account$email
+                return(if (is.character(a) && nzchar(a)) a)
+            }
+        }
+    }
+    NULL
 }
 
 # Codex's list of models (JSON text), with its file-editing tool taken out of
@@ -894,25 +1030,27 @@ CodexBackend <- R6::R6Class("CodexBackend", inherit = AssistantBackend,
 
 # ── Gemini: Google's Antigravity CLI (`agy`) ─────────────────────────────────
 
-# `agy login --status`: exit 0 when signed in, 1 when not
+# `agy login --status`: exit 0 and "Signed in as <account> (<method>)." when
+# signed in, 1 when not
 .agy_auth <- function(bin) {
     if (!nzchar(bin)) return(.unknown_auth())
-    st <- tryCatch(suppressWarnings(system2(bin, c("login", "--status"), stdout = FALSE, stderr = FALSE,
-        timeout = 15)), error = function(e) NA_integer_)
-    list(signed_in = if (identical(as.integer(st), 0L)) TRUE else if (identical(as.integer(st), 1L)) FALSE else NA,
-        method = NA_character_)
+    out <- tryCatch(suppressWarnings(system2(bin, c("login", "--status"), stdout = TRUE, stderr = TRUE,
+        timeout = 15)), error = function(e) structure(character(), status = NA_integer_))
+    st <- as.integer(attr(out, "status") %||% 0L)
+    m <- regmatches(paste(out, collapse = " "), regexec("Signed in as (\\S+@\\S+)( \\(([^)]*)\\))?", paste(out, collapse = " ")))[[1L]]
+    list(signed_in = if (identical(st, 0L)) TRUE else if (identical(st, 1L)) FALSE else NA,
+        method = if (length(m) && nzchar(m[4L])) m[4L] else NA_character_, account = if (length(m)) m[2L])
 }
 
-# The models it offers, from `agy models`: one a line, as a label. Its list is
-# asked over the network, and only when signed in
+# The models it offers, from `agy models`: one a line, its id, a tab and its
+# name. Its list is asked over the network, and only when signed in
 .agy_models <- function(bin) {
     key <- paste0("models:", bin)
     if (is.null(.cli_cache[[key]])) {
         out <- strsplit(.cli_out(bin, "models", secs = 10), "\n", fixed = TRUE)[[1L]]
-        out <- trimws(sub("^[^[:alnum:]]+", "", out))
-        out <- out[grepl("^gemini", out, ignore.case = TRUE)]
+        out <- strsplit(out[grepl("^gemini[^[:space:]]*\t", out)], "\t", fixed = TRUE)
         if (!length(out)) return(list())
-        .cli_cache[[key]] <- lapply(out, function(m) list(id = m, label = m, about = ""))
+        .cli_cache[[key]] <- lapply(out, function(m) list(id = m[1L], label = trimws(m[2L]), about = ""))
     }
     .cli_cache[[key]]
 }

@@ -265,8 +265,8 @@ test_that("the setup's state: the CLI's version and sign-in, the model, the noti
     expect_identical(st$version, "9.9.9")
     expect_true(st$signed_in)
     expect_identical(st$auth_method, "claude.ai")
-    # Only loggedIn and authMethod are read from the status
-    expect_false(any(grepl("example.org", unlist(st), fixed = TRUE)))
+    expect_identical(st$account, "someone@example.org")
+    expect_null(.assistant_setup_status()$account)
     expect_identical(st$model, "opus")
     expect_setequal(vapply(st$models, `[[`, "", "id"), c("opus", "sonnet", "haiku"))
     expect_false(st$accepted)

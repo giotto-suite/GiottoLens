@@ -194,18 +194,19 @@ to that company**; see [SECURITY.md](SECURITY.md).
 | Provider | App to install | Sent to | Sign in |
 |---|---|---|---|
 | Claude (default) | [Claude Code](https://claude.com/claude-code) | Anthropic | in a terminal, `claude auth login`; or set `ANTHROPIC_API_KEY` in R |
-| ChatGPT | [Codex CLI](https://developers.openai.com/codex/cli) 0.180.0 or later | OpenAI | the dialog's Sign in button |
-| Gemini | [Antigravity CLI](https://antigravity.google/product/antigravity-cli) 1.6.6 or later | Google | the dialog's Sign in button |
+| ChatGPT | [Codex CLI](https://developers.openai.com/codex/cli) 0.180.0 or later | OpenAI | in the options |
+| Gemini | [Antigravity CLI](https://antigravity.google/product/antigravity-cli) 1.6.6 or later | Google | in the options |
 
-To set it up, open the Assistant panel: its setup dialog lets you pick the provider and the
-model, shows what is missing, installs processx, and asks you to accept the provider's data
-notice before the first chat. The same from R:
+To set it up, open the Assistant panel, which opens its options (also under Preferences,
+Assistant): pick the provider, install what it says is missing, sign in, pick a model, and
+accept the provider's data notice. The same from R:
 
 ```r
 lens_assistant_setup()                                   # what is set up, and the notice
 lens_assistant_setup(install = TRUE)                     # install processx
 lens_assistant_setup(model = "sonnet", accept = TRUE)    # pick the model, accept the notice
 lens_assistant_setup(provider = "chatgpt", sign_in = TRUE)  # ChatGPT instead, signed in
+lens_assistant_setup(provider = "chatgpt", sign_in = "link")  # the same, from another computer
 ```
 
 GiottoLens finds each app on the PATH or where its installers put it (`~/.local/bin`,

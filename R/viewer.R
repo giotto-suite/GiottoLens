@@ -2341,7 +2341,7 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(private$lens_assistant)) private$lens_assistant$follow_provider()
             if (self$connected()) private$broadcast(.encode_ws_message("assistant_state", private$assistant_state()))
         },
-        # Install processx for the setup dialog's button: in a worker of its
+        # Install processx for the options' install button: in a worker of its
         # own, as a job, answered when it ends
         assistant_install = function(reply, p) {
             if (requireNamespace("processx", quietly = TRUE))
@@ -3075,9 +3075,13 @@ LensViewer <- R6::R6Class("LensViewer",
         # current object may do (adr/0017). An op that runs a job (an item,
         # a pull) returns NULL and answers through `reply` when it ends.
         answer = function(ws, id, dat) {
-            reply <- function(res) {
-                if (!is.null(res$error)) res$error <- .console_text(res$error)
-                try(ws$send(.encode_ws_message("answer", c(list(id = id), res))), silent = TRUE)
+            # `type`: another message to that page alone, before the answer
+            reply <- function(res, type = "answer") {
+                if (type == "answer") {
+                    if (!is.null(res$error)) res$error <- .console_text(res$error)
+                    res <- c(list(id = id), res)
+                }
+                try(ws$send(.encode_ws_message(type, res)), silent = TRUE)
             }
             res <- if (isTRUE(dat$op %in% .lens_object_ops) && !private$conn_current(ws)) {
                 list(error = "the page shows an earlier object; reload it", code = "stale")
@@ -3090,7 +3094,7 @@ LensViewer <- R6::R6Class("LensViewer",
 
         ask = function(dat, reply) {
             str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
-            # The provider the assistant's setup dialog asks about, else the one chosen
+            # The provider the assistant's options ask about, else the one chosen
             provider_of <- function(dat) .assistant_provider(
                 if (!is.null(id <- str1(dat$provider)) && id %in% names(.assistant_providers())) id)
             switch(str1(dat$op) %||% "",
@@ -3110,24 +3114,36 @@ LensViewer <- R6::R6Class("LensViewer",
                 },
                 # A new, empty GiottoDisk project in a folder picked in a dialog
                 new_project = list(data = private$new_project()),
-                # The Assistant panel's setup dialog (lens_assistant_setup()):
+                # The preferences' Assistant section (lens_assistant_setup()):
                 # what is set up for the provider it shows, with its app asked
                 # whether it is signed in
                 assistant_setup = list(data = .assistant_setup_status(auth = TRUE, p = provider_of(dat))),
                 # Its Install button: processx, as a job (lens_assistant_setup(install = TRUE))
                 assistant_install = private$assistant_install(reply, provider_of(dat)),
-                # Its Sign in button (lens_assistant_setup(sign_in = TRUE)),
-                # answered when the user is done in the browser
+                # Its Sign in button (lens_assistant_setup(sign_in = "link")): the
+                # window that asked, and no other, is sent the page to open and
+                # the code in an `assistant_sign_in` message, then answered when
+                # the user is done there
                 assistant_sign_in = {
                     p <- provider_of(dat)
-                    .assistant_sign_in(p, function(err) {
-                        reply(if (is.null(err)) list(data = .assistant_setup_status(auth = TRUE, p = p))
-                            else list(error = err))
-                        if (is.null(err)) .assistant_broadcast()
-                    }, "[LensViewer]")
+                    .assistant_sign_in_link(p, function(x)
+                        reply(c(list(provider = p$id), x), type = "assistant_sign_in"), function(err) {
+                            reply(if (is.null(err)) list(data = .assistant_setup_status(auth = TRUE, p = p))
+                                else list(error = err))
+                            if (is.null(err)) .assistant_broadcast()
+                        }, "[LensViewer]")
                     NULL
                 },
-                # Its Start button: the provider, the model and the notice
+                # The code the sign-in page ended with; and the sign-in given up
+                assistant_sign_in_code = {
+                    .sign_in_paste(provider_of(dat), dat$code, "[LensViewer]")
+                    list(data = TRUE)
+                },
+                assistant_sign_in_cancel = {
+                    .sign_in_cancel(provider_of(dat))
+                    list(data = TRUE)
+                },
+                # A choice made there: the provider, the model or the notice
                 # accepted (lens_assistant_setup(provider =, model =, accept =))
                 assistant_configure = {
                     model <- if (is.character(dat$model) && length(dat$model) == 1L) dat$model

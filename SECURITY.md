@@ -116,7 +116,7 @@ control.
   the view, the results of workflow steps such as marker tables, and screenshots of the spatial
   view), is sent to that company. Do not use it on
   data you may not share with that company under your account's terms. Nothing is sent until you
-  accept a notice saying so, in the panel's setup dialog or with
+  accept a notice saying so, in the assistant's options or with
   `lens_assistant_setup(accept = TRUE)`; each company's notice is accepted
   separately, saved as a preference and asked again when it changes. A conversation is never
   passed from one company to another. The app is given only
@@ -138,9 +138,15 @@ control.
   given to Codex over its standard input; it is never sent to a page. Requests from a browser (with an `Origin` header) are refused.
   Anyone who can read your files can read that secret, as they could read your sign-in
   to these apps.
-- **Signing in to ChatGPT and Gemini.** The Sign in button and
-  `lens_assistant_setup(sign_in = TRUE)` run the app's own login, which opens the company's page
-  in your browser. GiottoLens does not read, show or keep what the login prints. ChatGPT's
+- **Signing in to ChatGPT and Gemini.** The options' sign in button runs the app's own
+  login, opens the company's page in a tab of the browser showing the viewer, and shows its link
+  and one-time code in the window that asked and nowhere else. `lens_assistant_setup(sign_in =
+  "link")` prints them in the R console instead; `sign_in = TRUE` opens the page in the browser
+  of the computer running R, and GiottoLens does not show or keep what that login prints.
+  for Gemini, the code you paste back goes to `agy` over its standard input. None of it is
+  saved or logged. Only a link to the company's own sign-in address is shown. Enter a code
+  only for a sign-in you started. The options and `lens_assistant_setup()` show the address of
+  the account signed in; it is not saved, logged, or given to the assistant. ChatGPT's
   sign-in is kept by Codex in a folder for GiottoLens (`tools::R_user_dir("GiottoLens",
   "config")`'s `codex/`), apart from `~/.codex`. Gemini's is kept by Antigravity and shared with
   your own use of `agy`: signing out with `sign_in = FALSE` signs that out too.

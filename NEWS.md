@@ -1,9 +1,12 @@
 # GiottoLens (development version)
 
-* The assistant can be ChatGPT or Gemini as well as Claude (adr/0053). The setup dialog has a
-  Provider choice, with each one's app, sign-in, models and data notice; ChatGPT and Gemini are
-  signed in from its Sign in button, in the browser. From R:
-  `lens_assistant_setup(provider = "chatgpt", sign_in = TRUE)`. ChatGPT runs in OpenAI's Codex
+* The assistant can be ChatGPT or Gemini as well as Claude (adr/0053). The Assistant
+  section of the preferences, which the panel's "options" button opens, has the provider, the
+  account signed in, the model and the data notice, and says what is missing. ChatGPT and Gemini
+  are signed in from its sign in button, in a tab of the browser showing the viewer, so it works with
+  R reached over SSH; the models are offered once signed in. From R:
+  `lens_assistant_setup(provider = "chatgpt", sign_in = TRUE)`, or `sign_in = "link"` when R is
+  on another computer. ChatGPT runs in OpenAI's Codex
   CLI and Gemini in Google's Antigravity CLI, with your own account and the viewer's tools only.
   Each company's notice is accepted separately. Choosing another provider starts a new chat;
   the last one stays saved. New preferences `assistant_provider`, `assistant_model_chatgpt`,
@@ -21,10 +24,10 @@
   names, categories, counts, per-group expression summaries, step results, screenshots) is
   sent to Anthropic.
 
-  The first time the Assistant panel opens, a setup dialog shows what is missing (processx,
-  with an Install button; the `claude` CLI and whether it is signed in), lets you pick the
+  The first time the Assistant panel opens, its options show what is missing (processx,
+  with an install button; the `claude` CLI; the sign-in), let you pick the
   model (Opus, Sonnet or Haiku: preference `assistant_model`, or
-  `options(GiottoLens.assistant_model =)`) and asks you to accept a notice that your data is
+  `options(GiottoLens.assistant_model =)`) and ask you to accept a notice that your data is
   sent to Anthropic. Nothing reaches Claude, from the panel or `viewer$chat()`, until it is
   accepted. `lens_assistant_setup()` does the same from R.
 
