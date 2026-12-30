@@ -36,8 +36,13 @@ export interface Prefs {
   import_dir: string;
   perf_monitor: 'off' | 'on';
   overview: 'on' | 'off';
+  assistant_provider: 'claude' | 'chatgpt' | 'gemini';
   assistant_model: 'opus' | 'sonnet' | 'haiku';
+  assistant_model_chatgpt: string;
+  assistant_model_gemini: string;
   assistant_accepted: number;
+  assistant_accepted_chatgpt: number;
+  assistant_accepted_gemini: number;
 }
 export type PrefName = keyof Prefs;
 
@@ -50,7 +55,8 @@ export const BUILTIN: Prefs = {
   outline_opacity: 0.8, fill_opacity: 0.9, expr_values: 'normalized', de_values: 'normalized',
   color_by: '', threads: 4, import_dir: '', perf_monitor: 'off',
   overview: 'on',
-  assistant_model: 'opus', assistant_accepted: 0,
+  assistant_provider: 'claude', assistant_model: 'opus', assistant_model_chatgpt: '', assistant_model_gemini: '',
+  assistant_accepted: 0, assistant_accepted_chatgpt: 0, assistant_accepted_gemini: 0,
 };
 
 let defaults: Prefs = { ...BUILTIN };

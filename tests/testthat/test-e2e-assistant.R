@@ -108,7 +108,7 @@ test_that("the Assistant panel's setup dialog opens before the first chat, and S
     br$js(sprintf("%s.click()", d(".asu-accept input")))
     expect_true(browser_wait(br, sprintf("!%s.disabled", d(".asu-start"))))
     expect_match(br$js(sprintf("%s.textContent", d(".asu-r"))),
-        'lens_assistant_setup(model = "sonnet", accept = TRUE)', fixed = TRUE)
+        'lens_assistant_setup(provider = "claude", model = "sonnet", accept = TRUE)', fixed = TRUE)
     br$js(sprintf("%s.click()", d(".asu-start")))
     # Saved in R, and the panel is ready
     expect_true(browser_wait(br, "!document.querySelector('[data-panel=assistant-setup]')"))

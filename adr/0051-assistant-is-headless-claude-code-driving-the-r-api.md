@@ -5,6 +5,8 @@
 - **Supersedes:** —
 - **Superseded by:** —
 
+Extended by [0053](0053-assistant-providers-run-in-their-own-apps.md): ChatGPT and Gemini, through the same tools.
+
 ## Context
 
 The goal is to let a user ask Claude, from inside the viewer, to change what it shows ("colour by

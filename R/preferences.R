@@ -44,10 +44,16 @@
     import_dir = list(type = "text", default = ""),
     perf_monitor = list(type = "choice", default = "off", choices = c("off", "on")),
     overview = list(type = "choice", default = "on", choices = c("on", "off")),
-    # The assistant (lens_assistant_setup()): its model, and the version of
-    # its data notice accepted (0: none)
+    # The assistant (lens_assistant_setup()): who answers, and for each its
+    # model ("": its app's choice) and the version of its data notice accepted
+    # (0: none). The two without a provider's name are Claude's
+    assistant_provider = list(type = "choice", default = "claude", choices = c("claude", "chatgpt", "gemini")),
     assistant_model = list(type = "choice", default = "opus", choices = c("opus", "sonnet", "haiku")),
-    assistant_accepted = list(type = "number", default = 0L, min = 0, max = 1e6, integer = TRUE)
+    assistant_model_chatgpt = list(type = "text", default = ""),
+    assistant_model_gemini = list(type = "text", default = ""),
+    assistant_accepted = list(type = "number", default = 0L, min = 0, max = 1e6, integer = TRUE),
+    assistant_accepted_chatgpt = list(type = "number", default = 0L, min = 0, max = 1e6, integer = TRUE),
+    assistant_accepted_gemini = list(type = "number", default = 0L, min = 0, max = 1e6, integer = TRUE)
 )
 
 # The preferences file: option GiottoLens.preferences_file, else
@@ -212,9 +218,13 @@
 #'   open, the import asks for a folder).
 #' * `perf_monitor`: `"on"` shows the performance monitor over the spatial
 #'   view (see [LensViewer] `$perf()` and `$benchmark()`); `"off"` hides it.
-#' * `assistant_model`: the model of the viewer's assistant, `"opus"`,
-#'   `"sonnet"` or `"haiku"` (see [lens_assistant_setup()]).
-#' * `assistant_accepted`: the version of the assistant's data notice you
+#' * `assistant_provider`: who answers in the viewer's assistant, `"claude"`,
+#'   `"chatgpt"` or `"gemini"` (see [lens_assistant_setup()]).
+#' * `assistant_model`: Claude's model, `"opus"`, `"sonnet"` or `"haiku"`.
+#' * `assistant_model_chatgpt`, `assistant_model_gemini`: theirs, as their apps
+#'   name it; `""` leaves it to the app.
+#' * `assistant_accepted`, `assistant_accepted_chatgpt`,
+#'   `assistant_accepted_gemini`: the version of each provider's data notice you
 #'   accepted, 0 for none; set it with [lens_assistant_setup()] `accept =`.
 #'
 #' @param ... `name = value` pairs to set; `name = NULL` takes the built-in

@@ -96,9 +96,13 @@ it is given none (empty: the folder of the project open; with no project
 open, the import asks for a folder).
 \item \code{perf_monitor}: \code{"on"} shows the performance monitor over the spatial
 view (see \link{LensViewer} \verb{$perf()} and \verb{$benchmark()}); \code{"off"} hides it.
-\item \code{assistant_model}: the model of the viewer's assistant, \code{"opus"},
-\code{"sonnet"} or \code{"haiku"} (see \code{\link[=lens_assistant_setup]{lens_assistant_setup()}}).
-\item \code{assistant_accepted}: the version of the assistant's data notice you
+\item \code{assistant_provider}: who answers in the viewer's assistant, \code{"claude"},
+\code{"chatgpt"} or \code{"gemini"} (see \code{\link[=lens_assistant_setup]{lens_assistant_setup()}}).
+\item \code{assistant_model}: Claude's model, \code{"opus"}, \code{"sonnet"} or \code{"haiku"}.
+\item \code{assistant_model_chatgpt}, \code{assistant_model_gemini}: theirs, as their apps
+name it; \code{""} leaves it to the app.
+\item \code{assistant_accepted}, \code{assistant_accepted_chatgpt},
+\code{assistant_accepted_gemini}: the version of each provider's data notice you
 accepted, 0 for none; set it with \code{\link[=lens_assistant_setup]{lens_assistant_setup()}} \verb{accept =}.
 }
 }

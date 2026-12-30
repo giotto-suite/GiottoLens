@@ -94,8 +94,14 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
       title: 'Folder the new-project dialog starts in; empty, the folder of the project open.' },
   ] }] },
   { title: 'Assistant', groups: [{ title: null, items: [
-    { id: 'assistant_model', label: 'model', kind: 'select', options: ['opus', 'sonnet', 'haiku'],
-      title: 'the model of the Assistant panel and viewer$chat(); a chat under way keeps its model (lens_assistant_setup(model =))' },
+    { id: 'assistant_provider', label: 'provider', kind: 'select', options: ['claude', 'chatgpt', 'gemini'],
+      title: 'who answers in the Assistant panel and viewer$chat() (lens_assistant_setup(provider =))' },
+    { id: 'assistant_model', label: 'Claude model', kind: 'select', options: ['opus', 'sonnet', 'haiku'],
+      title: 'a chat under way keeps its model (lens_assistant_setup(model =))' },
+    { id: 'assistant_model_chatgpt', label: 'ChatGPT model', kind: 'text', placeholder: 'default',
+      title: 'a chat under way keeps its model (lens_assistant_setup(provider = "chatgpt", model =))' },
+    { id: 'assistant_model_gemini', label: 'Gemini model', kind: 'text', placeholder: 'default',
+      title: 'a chat under way keeps its model (lens_assistant_setup(provider = "gemini", model =))' },
   ] }] },
   { title: 'Developer', groups: [{ title: null, items: [
     { id: 'perf_monitor', label: 'Performance monitor', kind: 'select', options: ['off', 'on'],

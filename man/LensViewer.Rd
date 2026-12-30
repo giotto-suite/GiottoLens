@@ -1834,16 +1834,16 @@ columns of the viewer.
 \if{html}{\out{<a id="method-LensViewer-chat"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-chat}{}}}
 \subsection{\code{LensViewer$chat()}}{
-  Ask the viewer's assistant (Claude, adr/0051): the same
-conversation as the page's Assistant panel, which shows it. Claude
-acts on the viewer through its tools (the methods of this class);
-\code{chat_history()} gives the R code of each call. Runs headless
-Claude Code (\code{claude -p}) with your own sign-in, started on first
-use; it has the viewer's tools only. Needs the processx package
-and the \code{claude} CLI (or \code{options(GiottoLens.claude_bin =)}), and
-your acceptance of its data notice: what you type and what its
-tools return are sent to Anthropic. See \code{\link[=lens_assistant_setup]{lens_assistant_setup()}},
-which also picks the model (default \code{"opus"}).
+  Ask the viewer's assistant (Claude, ChatGPT or Gemini,
+adr/0051, adr/0053): the same conversation as the page's Assistant
+panel, which shows it. The model acts on the viewer through its
+tools (the methods of this class); \code{chat_history()} gives the R
+code of each call. It runs in its company's own command-line app
+with your own sign-in, started on first use, and has the viewer's
+tools only. Needs the processx package, that app, and your
+acceptance of its data notice: what you type and what its tools
+return are sent to that company. See \code{\link[=lens_assistant_setup]{lens_assistant_setup()}},
+which picks the provider (default \code{"claude"}) and the model.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$chat(text, wait = TRUE, timeout = 600)}

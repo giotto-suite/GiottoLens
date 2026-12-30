@@ -1893,16 +1893,16 @@ LensViewer <- R6::R6Class("LensViewer",
             private$lens_workflow
         },
 
-        #' @description Ask the viewer's assistant (Claude, adr/0051): the same
-        #'   conversation as the page's Assistant panel, which shows it. Claude
-        #'   acts on the viewer through its tools (the methods of this class);
-        #'   `chat_history()` gives the R code of each call. Runs headless
-        #'   Claude Code (`claude -p`) with your own sign-in, started on first
-        #'   use; it has the viewer's tools only. Needs the processx package
-        #'   and the `claude` CLI (or `options(GiottoLens.claude_bin =)`), and
-        #'   your acceptance of its data notice: what you type and what its
-        #'   tools return are sent to Anthropic. See [lens_assistant_setup()],
-        #'   which also picks the model (default `"opus"`).
+        #' @description Ask the viewer's assistant (Claude, ChatGPT or Gemini,
+        #'   adr/0051, adr/0053): the same conversation as the page's Assistant
+        #'   panel, which shows it. The model acts on the viewer through its
+        #'   tools (the methods of this class); `chat_history()` gives the R
+        #'   code of each call. It runs in its company's own command-line app
+        #'   with your own sign-in, started on first use, and has the viewer's
+        #'   tools only. Needs the processx package, that app, and your
+        #'   acceptance of its data notice: what you type and what its tools
+        #'   return are sent to that company. See [lens_assistant_setup()],
+        #'   which picks the provider (default `"claude"`) and the model.
         #' @param text What to ask
         #' @param wait Wait for the answer and print it; `FALSE` returns at once
         #'   (the page shows the answer)
@@ -2272,7 +2272,7 @@ LensViewer <- R6::R6Class("LensViewer",
         col_types   = list(),
         catalog_data = NULL,    # what the object shown can pull (.lens_catalog())
         owned = list(),         # metadata columns by owner (the workflow), own_columns()
-        # ── The assistant (R/assistant.R, adr/0051) ──
+        # ── The assistant (R/assistant.R, adr/0051, adr/0053) ──
         lens_assistant = NULL,
         # Where this viewer's chats are kept (adr/0052): the project's
         # `lens/chats/`, else the user's chat folder
@@ -2291,7 +2291,9 @@ LensViewer <- R6::R6Class("LensViewer",
         # Asked again on every message: the setup can change under a chat
         # (lens_assistant_setup(accept = FALSE))
         need_assistant = function() {
-            why <- .assistant_unavailable()
+            if (!is.null(private$lens_assistant)) private$lens_assistant$follow_provider()
+            why <- if (is.null(private$lens_assistant)) .assistant_unavailable()
+                else .assistant_unavailable(private$lens_assistant$provider())
             if (!is.null(why))
                 stop("[LensViewer$chat] the assistant is not available: ", why, call. = FALSE)
             if (is.null(private$lens_assistant))
@@ -2336,13 +2338,14 @@ LensViewer <- R6::R6Class("LensViewer",
         # The setup changed (lens_assistant_setup(), the page's dialog): every
         # page gets the panel's state again
         push_assistant_state = function() {
+            if (!is.null(private$lens_assistant)) private$lens_assistant$follow_provider()
             if (self$connected()) private$broadcast(.encode_ws_message("assistant_state", private$assistant_state()))
         },
         # Install processx for the setup dialog's button: in a worker of its
         # own, as a job, answered when it ends
-        assistant_install = function(reply) {
+        assistant_install = function(reply, p) {
             if (requireNamespace("processx", quietly = TRUE))
-                return(list(data = .assistant_setup_status(auth = TRUE)))
+                return(list(data = .assistant_setup_status(auth = TRUE, p = p)))
             lib <- .install_lib("LensViewer")
             private$start_job("install processx", .jw_install,
                 list(pkgs = "processx", lib = lib, repos = .install_repos()), own = TRUE,
@@ -2351,7 +2354,7 @@ LensViewer <- R6::R6Class("LensViewer",
                         private$add_log("install", list(packages = "processx", lib = lib))
                         .assistant_broadcast()
                     }
-                    reply(.job_answer(r, function(x) .assistant_setup_status(auth = TRUE)))
+                    reply(.job_answer(r, function(x) .assistant_setup_status(auth = TRUE, p = p)))
                 })
             NULL
         },
@@ -3087,6 +3090,9 @@ LensViewer <- R6::R6Class("LensViewer",
 
         ask = function(dat, reply) {
             str1 <- function(v) if (is.character(v) && length(v) == 1L && !is.na(v)) v
+            # The provider the assistant's setup dialog asks about, else the one chosen
+            provider_of <- function(dat) .assistant_provider(
+                if (!is.null(id <- str1(dat$provider)) && id %in% names(.assistant_providers())) id)
             switch(str1(dat$op) %||% "",
                 projects = {
                     recent <- .recent_projects()
@@ -3105,17 +3111,30 @@ LensViewer <- R6::R6Class("LensViewer",
                 # A new, empty GiottoDisk project in a folder picked in a dialog
                 new_project = list(data = private$new_project()),
                 # The Assistant panel's setup dialog (lens_assistant_setup()):
-                # what is set up, with the CLI asked whether it is signed in
-                assistant_setup = list(data = .assistant_setup_status(auth = TRUE)),
+                # what is set up for the provider it shows, with its app asked
+                # whether it is signed in
+                assistant_setup = list(data = .assistant_setup_status(auth = TRUE, p = provider_of(dat))),
                 # Its Install button: processx, as a job (lens_assistant_setup(install = TRUE))
-                assistant_install = private$assistant_install(reply),
-                # Its Start button: the model and the notice accepted
-                # (lens_assistant_setup(model =, accept =))
+                assistant_install = private$assistant_install(reply, provider_of(dat)),
+                # Its Sign in button (lens_assistant_setup(sign_in = TRUE)),
+                # answered when the user is done in the browser
+                assistant_sign_in = {
+                    p <- provider_of(dat)
+                    .assistant_sign_in(p, function(err) {
+                        reply(if (is.null(err)) list(data = .assistant_setup_status(auth = TRUE, p = p))
+                            else list(error = err))
+                        if (is.null(err)) .assistant_broadcast()
+                    }, "[LensViewer]")
+                    NULL
+                },
+                # Its Start button: the provider, the model and the notice
+                # accepted (lens_assistant_setup(provider =, model =, accept =))
                 assistant_configure = {
-                    model <- str1(dat$model)
+                    model <- if (is.character(dat$model) && length(dat$model) == 1L) dat$model
                     accept <- if (is.logical(dat$accept) && length(dat$accept) == 1L) dat$accept
-                    .assistant_configure(model, accept, "[LensViewer]")
-                    list(data = .assistant_setup_status(auth = TRUE))
+                    p <- provider_of(dat)
+                    .assistant_configure(model, accept, "[LensViewer]", if (!is.null(str1(dat$provider))) p$id)
+                    list(data = .assistant_setup_status(auth = TRUE, p = p))
                 },
                 # The sample's name and the new project's folder, read before
                 # the form (adr/0036)

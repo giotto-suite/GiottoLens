@@ -1,5 +1,15 @@
 # GiottoLens (development version)
 
+* The assistant can be ChatGPT or Gemini as well as Claude (adr/0053). The setup dialog has a
+  Provider choice, with each one's app, sign-in, models and data notice; ChatGPT and Gemini are
+  signed in from its Sign in button, in the browser. From R:
+  `lens_assistant_setup(provider = "chatgpt", sign_in = TRUE)`. ChatGPT runs in OpenAI's Codex
+  CLI and Gemini in Google's Antigravity CLI, with your own account and the viewer's tools only.
+  Each company's notice is accepted separately. Choosing another provider starts a new chat;
+  the last one stays saved. New preferences `assistant_provider`, `assistant_model_chatgpt`,
+  `assistant_model_gemini`; options `GiottoLens.assistant_provider`, `GiottoLens.codex_bin`,
+  `GiottoLens.agy_bin`.
+
 * An assistant in the viewer (adr/0051): the tools rail's sparkles button opens the Assistant
   panel in the left tray, where Claude changes what the viewer shows and answers questions
   about the data ("colour by cluster, select the B cells and zoom to them"). It acts through
@@ -33,7 +43,7 @@
   `viewer$chat_delete(id)` deletes one. They stay on this machine unless the project folder
   is synced. An old chat is shown, not continued: Claude does not remember it.
 
-* The protocol is 20.
+* The protocol is 21.
 
 * `viewer$columns()` lists the metadata columns the viewer holds with their kind and number
   of categories; `viewer$columns(name)` returns one column's values by cell.
