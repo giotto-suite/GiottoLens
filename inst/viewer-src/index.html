@@ -461,8 +461,8 @@
     .as-reset:hover, .as-history:hover, .as-setup:hover { color: var(--fg-1); text-decoration: underline; }
     .as-setup-go { margin-top: 4px; }
     /* The Assistant section of the preferences (ui/assistant-options.ts) */
-    .pref-row[data-pref=account], .pref-row[data-pref=processx], .pref-row[data-pref=cli], .pref-row[data-pref=assistant_accepted] { align-items: start; }
-    .pref-row[data-pref=account] .pref-ctl, .pref-row[data-pref=processx] .pref-ctl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+    .pref-row[data-pref=account], .pref-row[data-pref=package], .pref-row[data-pref=cli], .pref-row[data-pref=assistant_accepted] { align-items: start; }
+    .pref-row[data-pref=account] .pref-ctl, .pref-row[data-pref=package] .pref-ctl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
     .pref-row[data-pref=cli] .start-btn { margin-top: 6px; }
     .pref-row[data-pref=account] .pref-ctl > div { flex: 1 0 100%; }
     .asu-missing, .asu-problem { color: var(--err-text); }
@@ -472,6 +472,8 @@
     .pref-panel .asu-notice { border: 0; color: var(--fg-1); }
     .pref-panel .asu-notice summary { padding: 0; font-weight: 600; color: var(--err-text); }
     .asu-notice p { margin: 6px 0; }
+    .asu-progress { display: block; width: 100%; margin: 6px 0; accent-color: var(--accent); }
+    .pref-row[data-pref=pull] { align-items: start; }
     .asu-accept { display: flex; gap: 8px; align-items: center; margin-top: 6px; color: var(--fg-0); cursor: pointer; }
     .as-actions { display: flex; gap: 10px; align-items: center; }
     .as-unsaved { color: var(--err-text); cursor: help; }

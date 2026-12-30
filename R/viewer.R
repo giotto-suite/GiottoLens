@@ -1893,11 +1893,12 @@ LensViewer <- R6::R6Class("LensViewer",
             private$lens_workflow
         },
 
-        #' @description Ask the viewer's assistant (Claude, ChatGPT or Gemini,
-        #'   adr/0051, adr/0053): the same conversation as the page's Assistant
+        #' @description Ask the viewer's assistant (Claude, ChatGPT, Gemini
+        #'   or Ollama, adr/0051, adr/0053, adr/0054): the same conversation as the page's Assistant
         #'   panel, which shows it. The model acts on the viewer through its
         #'   tools (the methods of this class); `chat_history()` gives the R
-        #'   code of each call. It runs in its company's own command-line app
+        #'   code of each call. A model of Ollama's runs on this computer, and
+        #'   nothing is sent. The others: each runs in its company's own command-line app
         #'   with your own sign-in, started on first use, and has the viewer's
         #'   tools only. Needs the processx package, that app, and your
         #'   acceptance of its data notice: what you type and what its tools
@@ -2341,17 +2342,18 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(private$lens_assistant)) private$lens_assistant$follow_provider()
             if (self$connected()) private$broadcast(.encode_ws_message("assistant_state", private$assistant_state()))
         },
-        # Install processx for the options' install button: in a worker of its
+        # Install the provider's R package for the options' install button: in a worker of its
         # own, as a job, answered when it ends
         assistant_install = function(reply, p) {
-            if (requireNamespace("processx", quietly = TRUE))
+            pkg <- .assistant_package(p)
+            if (.has_package(pkg))
                 return(list(data = .assistant_setup_status(auth = TRUE, p = p)))
             lib <- .install_lib("LensViewer")
-            private$start_job("install processx", .jw_install,
-                list(pkgs = "processx", lib = lib, repos = .install_repos()), own = TRUE,
+            private$start_job(paste("install", pkg), .jw_install,
+                list(pkgs = pkg, lib = lib, repos = .install_repos()), own = TRUE,
                 on_end = function(r) {
                     if (r$state == "done") {
-                        private$add_log("install", list(packages = "processx", lib = lib))
+                        private$add_log("install", list(packages = pkg, lib = lib))
                         .assistant_broadcast()
                     }
                     reply(.job_answer(r, function(x) .assistant_setup_status(auth = TRUE, p = p)))
@@ -3118,7 +3120,7 @@ LensViewer <- R6::R6Class("LensViewer",
                 # what is set up for the provider it shows, with its app asked
                 # whether it is signed in
                 assistant_setup = list(data = .assistant_setup_status(auth = TRUE, p = provider_of(dat))),
-                # Its Install button: processx, as a job (lens_assistant_setup(install = TRUE))
+                # Its install button: the R package, as a job (lens_assistant_setup(install = TRUE))
                 assistant_install = private$assistant_install(reply, provider_of(dat)),
                 # Its Sign in button (lens_assistant_setup(sign_in = "link")): the
                 # window that asked, and no other, is sent the page to open and
@@ -3142,6 +3144,16 @@ LensViewer <- R6::R6Class("LensViewer",
                 assistant_sign_in_cancel = {
                     .sign_in_cancel(provider_of(dat))
                     list(data = TRUE)
+                },
+                # Its download button (lens_assistant_setup(pull =)): Ollama gets a
+                # model; `assistant_pull` messages say how far it is
+                assistant_pull = {
+                    .ollama_pull(dat$model, "[LensViewer]")
+                    list(data = .assistant_setup_status(p = .assistant_provider("ollama")))
+                },
+                assistant_pull_cancel = {
+                    .ollama_pull_cancel()
+                    list(data = .assistant_setup_status(p = .assistant_provider("ollama")))
                 },
                 # A choice made there: the provider, the model or the notice
                 # accepted (lens_assistant_setup(provider =, model =, accept =))

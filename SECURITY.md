@@ -138,6 +138,11 @@ control.
   given to Codex over its standard input; it is never sent to a page. Requests from a browser (with an `Origin` header) are refused.
   Anyone who can read your files can read that secret, as they could read your sign-in
   to these apps.
+- **Ollama (adr/0054).** With a local model, what you type and what the tools return go to the
+  Ollama server on the computer running R and nowhere else, so no notice is asked for. GiottoLens
+  uses a loopback address only (downloading a model has Ollama fetch it from ollama.com, and sends
+  only its name), no proxy, and refuses the models Ollama lists as running on its own
+  servers. Any program on that computer can use the Ollama server, as before.
 - **Signing in to ChatGPT and Gemini.** The options' sign in button runs the app's own
   login, opens the company's page in a tab of the browser showing the viewer, and shows its link
   and one-time code in the window that asked and nowhere else. `lens_assistant_setup(sign_in =

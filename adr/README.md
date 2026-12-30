@@ -99,3 +99,4 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0051](0051-assistant-is-headless-claude-code-driving-the-r-api.md) | The assistant is headless Claude Code driving the R API through an MCP endpoint | Proposed | 2026-12-08 |
 | [0052](0052-assistant-chats-saved-as-json-in-the-project.md) | Assistant chats are saved as JSON in the project, shown read-only | Proposed | 2026-12-10 |
 | [0053](0053-assistant-providers-run-in-their-own-apps.md) | ChatGPT and Gemini join Claude, each in its company's own app, locked to the viewer's tools | Proposed | 2026-12-30 |
+| [0054](0054-local-models-through-ollama-run-the-tools-in-r.md) | Local models through Ollama: R holds the conversation and runs the tools | Proposed | 2026-12-30 |

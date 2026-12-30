@@ -104,11 +104,11 @@ test_that("the Assistant panel opens its options in the preferences, which show 
     expect_false(br$js("!!document.querySelector('[data-panel=assistant] .as-suggest')"))
     # What is there already is not listed; the account and models are
     expect_true(asu_is(br, "[data-pref=assistant_model] select"))
-    expect_true(asu_no(br, "[data-pref=processx]"))
+    expect_true(asu_no(br, "[data-pref=package]"))
     expect_true(asu_no(br, "[data-pref=cli]"))
     expect_identical(br$js(sprintf("%s.innerText", asu("[data-pref=account] .pref-ctl"))), "Signed in as someone@example.org")
     expect_identical(br$js(sprintf("[...%s.options].map(o => o.value)", asu("[data-pref=assistant_provider] select"))),
-        list("claude", "chatgpt", "gemini"))
+        list("claude", "chatgpt", "gemini", "ollama"))
     expect_identical(br$js(sprintf("[...%s.options].map(o => o.value)", asu("[data-pref=assistant_model] select"))),
         list("opus", "sonnet", "haiku"))
     # The notice, in full until accepted; each choice saved at once
@@ -194,5 +194,56 @@ test_that("only what is missing is asked for, and signing in opens a tab, with t
     expect_true(asu_is(br, ".asu-sign-in-paste input"))
     br$js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
     expect_true(pump_until(function() is.null(.sign_ins$gemini), 10))
+    expect_no_browser_errors(br)
+})
+
+test_that("Ollama asks for no account or notice, and offers the models on this computer", {
+    p <- use_fake_ollama()
+    withr::local_options(GiottoLens.assistant_provider = NULL, GiottoLens.claude_bin = "/no/such/claude")
+    withr::defer(lens_preferences(reset = grep("^assistant_", names(.lens_pref_spec()), value = TRUE)))
+    fx <- lens_fixture()
+    v <- suppressMessages(launch_lens(fx$gpoints, fx$gpolygons, open = FALSE))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() v$connected(), 30))
+    browser_wait(br, "!!document.querySelector('[data-panel=tools] [data-act=assistant]')")
+    br$js("document.querySelector('[data-panel=tools] [data-act=assistant]').click()")
+    expect_true(asu_is(br, "[data-pref=cli]"))
+    asu_pick(br, "assistant_provider", "ollama")
+    expect_true(asu_is(br, "[data-pref=assistant_model] select"))
+    expect_identical(br$js(sprintf("[...%s.options].map(o => o.value)", asu("[data-pref=assistant_model] select"))),
+        list("here:4b", "big:35b"))
+    expect_identical(br$js(sprintf("%s.innerText", asu("[data-pref=data] .pref-ctl"))), "Stays on the computer running R")
+    for (gone in c("account", "assistant_accepted", "cli", "package")) expect_true(asu_no(br, sprintf("[data-pref=%s]", gone)))
+    expect_identical(br$js(sprintf("[...%s.options].find(o => o.value === 'ollama').text",
+        asu("[data-pref=assistant_provider] select"))), "Ollama (local)")
+    # A model downloaded from here: how far it is, given up, one that is not
+    # there, and one that is, then chosen
+    get <- function(m) br$js(sprintf("(() => { const i = %s; i.value = '%s'; i.dispatchEvent(new Event('input')); %s.click(); })()",
+        asu("[data-pref=pull] input"), m, asu(".asu-pull")))
+    get("slow:1b")
+    expect_true(asu_is(br, ".asu-progress"))
+    expect_match(br$js(sprintf("%s.innerText", asu("[data-pref=pull]"))), "slow:1b: starting")
+    br$js(sprintf("%s.click()", asu(".asu-pull-cancel")))
+    expect_true(asu_is(br, ".asu-pull"))
+    get("none:1b")
+    expect_true(browser_wait(br, sprintf("/file does not exist/.test(%s?.innerText ?? '')", asu("[data-pref=pull]"))))
+    expect_true(browser_wait(br, sprintf("%s?.disabled === false", asu(".asu-pull"))))
+    get("new:2b")
+    expect_true(browser_wait(br, sprintf("%s?.value === 'new:2b'", asu("[data-pref=assistant_model] select"))))
+    expect_true(asu_no(br, ".asu-problem"))
+    asu_pick(br, "assistant_model", "big:35b")
+    expect_true(pump_until(function() identical(lens_preferences()$assistant_model_ollama, "big:35b"), 10))
+    # The panel can be used at once
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=assistant] .as-suggest')"))
+    utils::capture.output(v$chat("hello", timeout = 30))
+    expect_true(browser_wait(br, "document.querySelector('[data-panel=assistant]').innerText.includes('you said: hello')"))
+    expect_true(browser_wait(br, "document.querySelector('[data-panel=assistant]').innerText.includes('big:35b')"))
+    # Opened again with the server stopped
+    p$kill()
+    br$js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    br$js("document.querySelector('[data-panel=assistant] .as-setup').click()")
+    expect_true(browser_wait(br, sprintf("/Not running|Not installed/.test(%s?.innerText ?? '')", asu("[data-pref=cli]"))))
     expect_no_browser_errors(br)
 })

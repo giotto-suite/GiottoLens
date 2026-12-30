@@ -97,8 +97,9 @@ open, the import asks for a folder).
 \item \code{perf_monitor}: \code{"on"} shows the performance monitor over the spatial
 view (see \link{LensViewer} \verb{$perf()} and \verb{$benchmark()}); \code{"off"} hides it.
 \item \code{assistant_provider}: who answers in the viewer's assistant, \code{"claude"},
-\code{"chatgpt"} or \code{"gemini"} (see \code{\link[=lens_assistant_setup]{lens_assistant_setup()}}).
+\code{"chatgpt"}, \code{"gemini"} or \code{"ollama"} (see \code{\link[=lens_assistant_setup]{lens_assistant_setup()}}).
 \item \code{assistant_model}: Claude's model, \code{"opus"}, \code{"sonnet"} or \code{"haiku"}.
+\item \code{assistant_model_ollama}: Ollama's, by name; \code{""} for the newest installed.
 \item \code{assistant_model_chatgpt}, \code{assistant_model_gemini}: theirs, as their apps
 name it; \code{""} leaves it to the app.
 \item \code{assistant_accepted}, \code{assistant_accepted_chatgpt},

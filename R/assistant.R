@@ -1,9 +1,11 @@
 # ── The assistant: a model in the viewer (adr/0051, adr/0053) ───────────────
 #
-# The page's Assistant panel (and viewer$chat() in R) talk to Claude, ChatGPT or
-# Gemini. The model runs in its company's own command-line app, signed in by the
-# user, one process per viewer kept for the conversation (R/assistant-providers.R).
-# It drives the viewer through tools: the LensViewer methods, served to the app
+# The page's Assistant panel (and viewer$chat() in R) talk to Claude, ChatGPT,
+# Gemini, or a model of Ollama's on this computer. The first three run in their
+# company's own command-line app, signed in by the user, one process per viewer
+# kept for the conversation (R/assistant-providers.R); for Ollama, R sends the
+# conversation and runs the tools itself (R/assistant-ollama.R).
+# It drives the viewer through tools: the LensViewer methods, served to an app
 # as an MCP endpoint by the viewer's own server, under a secret that only the
 # app is given (.lens_app(), `routes$mcp`). It gets no other tools: no shell, no
 # files, no other MCP servers, and none of the user's or a project's settings.
@@ -1018,7 +1020,8 @@ LensAssistant <- R6::R6Class("LensAssistant",
             host <- private$host
             private$backend <- p$backend(p, list(dir = host$dir, model = function() .assistant_model(p),
                 open_mcp = function() host$mcp_url(host$open_mcp(function(name, args) private$call_tool(name, args))),
-                close_mcp = host$close_mcp), private$events())
+                close_mcp = host$close_mcp, tools = function() private$tools,
+                call_tool = function(name, args) private$call_tool(name, args)), private$events())
         },
         # The app stopped, and forgotten: the next message starts the one chosen then
         stop_app = function() {

@@ -1,5 +1,11 @@
 # GiottoLens (development version)
 
+* The assistant can be a model on your own computer, through Ollama (adr/0054): no account, and
+  nothing is sent anywhere. Pick Ollama (local) as the provider in the assistant's options and
+  download a model there, or `lens_assistant_setup(provider = "ollama", pull = "qwen3.5:4b")`; it
+  needs Ollama running. New preference `assistant_model_ollama`; options `GiottoLens.ollama_url` and
+  `GiottoLens.ollama_context`.
+
 * The assistant can be ChatGPT or Gemini as well as Claude (adr/0053). The Assistant
   section of the preferences, which the panel's "options" button opens, has the provider, the
   account signed in, the model and the data notice, and says what is missing. ChatGPT and Gemini

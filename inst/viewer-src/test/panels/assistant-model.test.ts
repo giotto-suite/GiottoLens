@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   emptyConversation, fromState, withTurn, pending, toolLabel, parseMarkdown, parseInline,
-  fromChatList, fromSavedChat, chatWhen, fromSetup, fromPrompt, showModels, emptySetup,
+  fromChatList, fromSavedChat, chatWhen, fromSetup, fromPrompt, pullText, showModels, emptySetup,
 } from '../../panels/assistant-model.ts';
 
 describe('conversation from R', () => {
@@ -104,7 +104,7 @@ describe('the setup (lens_assistant_setup())', () => {
     provider: 'claude', provider_fixed: false, providers: [{ id: 'claude', label: 'Claude' }, { id: 'gemini', label: 'Gemini' }, { id: 3 }],
     label: 'Claude', company: 'Anthropic', cli_name: 'Claude Code CLI', command: 'claude', url: 'https://claude.com/claude-code',
     option: 'GiottoLens.claude_bin', min_version: {}, new_enough: true, sign_in: 'claude auth login', signs_in: false,
-    processx: true, cli: '/opt/homebrew/bin/claude', version: '2.1.341', signed_in: true,
+    package: 'processx', package_ok: true, cli: '/opt/homebrew/bin/claude', version: '2.1.341', signed_in: true,
     auth_method: 'claude.ai', model: 'sonnet', model_fixed: false,
     models: [{ id: 'opus', label: 'Opus', about: 'most capable' }, { id: 'sonnet', label: 'Sonnet', about: 'faster' }],
     accepted: false, notice: ['It sends your data to Anthropic.', 'More.'], ready: false,
@@ -126,6 +126,10 @@ describe('the setup (lens_assistant_setup())', () => {
     expect(fromPrompt({ provider: 'gemini', url: 'javascript:alert(1)', paste: true })).toBeNull();
     expect(s.min_version).toBeNull();
     expect(s.account).toBeNull();
+    expect(s.pull).toBeNull();
+    const pull = fromSetup({ ...r, pull: { model: 'm', completed: 1.2e9, total: 3.3e9 } }).pull!;
+    expect(pullText(pull)).toBe('1.2 of 3.3 GB');
+    expect(pullText({ ...pull, total: 0 })).toBe('starting…');
     expect(fromSetup({ ...r, account: 'someone@example.org' }).account).toBe('someone@example.org');
     // Only a web address becomes a link
     expect(fromSetup({ ...r, url: 'javascript:alert(1)' }).url).toBe('');

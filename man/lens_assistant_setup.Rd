@@ -9,23 +9,26 @@ lens_assistant_setup(
   accept = NULL,
   install = FALSE,
   provider = NULL,
-  sign_in = NULL
+  sign_in = NULL,
+  pull = NULL
 )
 }
 \arguments{
 \item{model}{The model, saved as a preference of the provider (see
 \code{\link[=lens_preferences]{lens_preferences()}}): for Claude \code{"opus"}, \code{"sonnet"} or \code{"haiku"}; for
-ChatGPT and Gemini one its app lists, or \code{""} for the app's own choice.
+ChatGPT and Gemini one its app lists, or \code{""} for the app's own choice; for
+Ollama one you installed, or \code{""} for the newest.
 Option \code{GiottoLens.assistant_model} takes precedence. A chat under way
 keeps its model; the next new chat takes this one.}
 
 \item{accept}{\code{TRUE} to accept the provider's data notice, \code{FALSE} to
 withdraw it.}
 
-\item{install}{\code{TRUE} to install processx when it is missing, with
+\item{install}{\code{TRUE} to install the R package the provider needs (processx,
+or curl for Ollama) when it is missing, with
 \code{\link[utils:install.packages]{utils::install.packages()}}.}
 
-\item{provider}{\code{"claude"}, \code{"chatgpt"} or \code{"gemini"}: saved as preference
+\item{provider}{\code{"claude"}, \code{"chatgpt"}, \code{"gemini"} or \code{"ollama"}: saved as preference
 \code{assistant_provider}, and what the other arguments are about. Option
 \code{GiottoLens.assistant_provider} takes precedence. \code{NULL} keeps the one
 chosen. A chat with another provider ends (it stays saved): a
@@ -36,9 +39,14 @@ sign-in page in the browser of the machine running R, and waits for it.
 \code{"link"}, for R reached over SSH: gives the page's link, to open on any
 computer, and a code (ChatGPT must have device code login turned on, in
 its security settings). \code{FALSE} signs out.}
+
+\item{pull}{The name of a model for Ollama to download, as on
+\href{https://ollama.com/search?c=tools}{ollama.com}, e.g. \code{"qwen3.5:4b"} (3.3 GB): it is
+then the model chosen. A download stopped goes on where it was.}
 }
 \value{
-A list: \code{provider}, \code{processx}, \code{cli} (its path, or \code{NULL}),
+A list: \code{provider}, \code{package} (the R package it needs) and
+\code{package_ok}, \code{cli} (its app's path, or \code{NULL}; Ollama's address),
 \code{version}, \code{signed_in} (\code{NA} when the app cannot tell), \code{auth_method},
 \code{account},
 \code{model}, \code{accepted} and \code{ready}, invisibly (what it prints says the
@@ -46,14 +54,15 @@ same).
 }
 \description{
 Checks what the assistant (the Assistant panel and \link{LensViewer}
-\verb{$chat()}) needs and sets it up: who answers (Claude, ChatGPT or Gemini),
-the processx package, the provider's own command-line app signed in, the
+\verb{$chat()}) needs and sets it up: who answers (Claude, ChatGPT,
+Gemini or Ollama), the R package and app it needs, the sign-in, the
 model, and your acceptance of the data notice. The Assistant section of
 the viewer's preferences does the same. Called with no arguments, it prints what is set up
 and what is missing, and the notice.
 }
 \details{
-Each provider is reached through its company's app, with your own account:
+Ollama runs a model on this computer (below). Each other provider is reached
+through its company's app, with your own account:
 \itemize{
 \item \code{"claude"}: Claude Code (\code{claude}), signed in with \verb{claude auth login}
 or an API key in \code{ANTHROPIC_API_KEY}.
@@ -69,7 +78,17 @@ The app is found on the PATH or where its installers put it; otherwise set
 option \code{GiottoLens.claude_bin}, \code{GiottoLens.codex_bin} or
 \code{GiottoLens.agy_bin}. It gets the viewer's tools and no others.
 
-The assistant sends what you type, and what the viewer's tools return
+\code{"ollama"} uses a model you installed with \href{https://ollama.com}{Ollama}, on the
+computer running R, with no account. Nothing is sent anywhere, so there is no
+notice to accept. Ollama must be running and have a model that can use tools
+(\code{pull} downloads one); models Ollama runs on its own servers are not
+offered. Small models make more mistakes than the other providers' do: check
+what one tells you. Option \code{GiottoLens.ollama_url} is the server's address, when not
+\code{"http://127.0.0.1:11434"} (this computer only), and
+\code{GiottoLens.ollama_context} how much of a chat the model sees, in tokens
+(32768; more takes more memory).
+
+With the others, the assistant sends what you type, and what the viewer's tools return
 (column and gene names, categories, counts, expression summaries,
 screenshots), to the provider's company, under your own account. It does
 not start until you accept this for that provider, here or in the preferences.
@@ -82,5 +101,6 @@ lens_assistant_setup()                  # what is set up, and the notice
 lens_assistant_setup(install = TRUE)    # install processx
 lens_assistant_setup(model = "sonnet", accept = TRUE)
 lens_assistant_setup(provider = "chatgpt", sign_in = TRUE, accept = TRUE)
+lens_assistant_setup(provider = "ollama", pull = "qwen3.5:4b")
 }
 }
