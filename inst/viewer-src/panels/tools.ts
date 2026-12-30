@@ -34,7 +34,7 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
     <button class="tool-btn" data-act="info" title="about the object shown: its snapshot and what it holds (viewer$object_info())"><i data-lucide="info"></i></button>
     <button class="tool-btn" data-act="save" title="save the work in the viewer (viewer$save())"><i data-lucide="save"></i></button>
     <button class="tool-btn" data-act="data" title="data: pull what the object holds into the metadata (viewer$pull())"><i data-lucide="database"></i></button>
-    <button class="tool-btn" data-act="analysis" title="analysis: run Giotto's steps on the object, in the left tray (viewer$analysis())"><i data-lucide="monitor-play"></i></button>
+    <button class="tool-btn" data-act="analysis" title="workflow: run Giotto's steps on the object, in the left tray (viewer$workflow())"><i data-lucide="monitor-play"></i></button>
     <button class="tool-btn" data-act="modules" title="modules: a mode for one task (registration)"><i data-lucide="blocks"></i></button>
     <button class="tool-btn jobs-btn" data-act="jobs" title="jobs"><i data-lucide="activity"></i></button>
     <button class="tool-btn" data-act="preferences" title="preferences: defaults for every viewer"><i data-lucide="settings"></i></button>`;
@@ -46,26 +46,26 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
   const dataBtn = bar.querySelector('[data-act=data]') as HTMLElement;
   if (state.cells && state.manifest?.catalog) dataFly = railFlyout(dataBtn, 'data', 'data', createDataPanel);
   else dataBtn.style.display = 'none';
-  // The Analysis panel opens in the left tray; the button is lit while it is
+  // The workflow panel opens in the left tray; the button is lit while it is
   // shown, not while the panels toggle hides it (a click then shows it again)
-  const anBtn = bar.querySelector('[data-act=analysis]') as HTMLElement;
-  if (!drawerAvailable('analysis')) anBtn.style.display = 'none';
+  const wfBtn = bar.querySelector('[data-act=analysis]') as HTMLElement;
+  if (!drawerAvailable('analysis')) wfBtn.style.display = 'none';
   // With a rail popup open over the drawer shown, a click on the button only
   // closes the popup, uncovering the drawer: the press that closes the popup
   // is not one that closes the drawer too. Noted on the window, ahead of the
   // popups' own outside-press listeners on the document
   let uncover = false;
   window.addEventListener('pointerdown', e => {
-    uncover = anBtn.contains(e.target as Node) && !!railHolder()
+    uncover = wfBtn.contains(e.target as Node) && !!railHolder()
       && openDrawer() === 'analysis' && !drawerHidden();
   }, { capture: true, signal: off.signal });
-  anBtn.addEventListener('click', () => {
+  wfBtn.addEventListener('click', () => {
     if (uncover) { uncover = false; closeRailPopup(); return; }
     toggleDrawer('analysis');
   });
-  const lightAnalysis = () => anBtn.classList.toggle('active', openDrawer() === 'analysis' && !drawerHidden());
-  const offDrawer = store.subscribe(s => s.drawer, lightAnalysis, { fireImmediately: true });
-  const offHidden = onDrawerHidden(lightAnalysis);
+  const lightWorkflow = () => wfBtn.classList.toggle('active', openDrawer() === 'analysis' && !drawerHidden());
+  const offDrawer = store.subscribe(s => s.drawer, lightWorkflow, { fireImmediately: true });
+  const offHidden = onDrawerHidden(lightWorkflow);
   const mods = bar.querySelector('[data-act=modules]') as HTMLElement;
   // Lit while its menu is open or a module of the menu is on
   const lightModules = () => mods.classList.toggle('active',

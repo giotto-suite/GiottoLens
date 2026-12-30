@@ -59,9 +59,11 @@ R/
   selections.R saved selections' names, the comparison job (.selection_de()), its
                expression source (.de_source()) and volcano spec (.de_volcano()),
                adr/0029, adr/0020
-  analysis.R   LensAnalysis (step keys rooted at the snapshot, the poll loop over jobs through
-               .AnalysisWorker, results to the viewer), the daemon side (.aw_*), adr/0021
-  analysis-*.R the analysis steps and catalog: parameters, menu choices, run/result (adr/0022)
+  workflow.R   .LensWorkflow (steps, their keys, value nodes, views, running them through a
+               runner), the daemon side (.cw_*), adr/0021, adr/0050
+  workflow-library.R  the steps, operations and templates (.steplib_*, .oplib_*, .template_*)
+  analysis-steps.R  step parameters: builders, values as keys, .analysis_table()
+  analysis-rd-help.R  parameters' help from the installed help files
   preferences.R lens_preferences(): built-in defaults, the preferences file, broadcast to viewers
   images.R     .image_source() (the file an image is read from), .pick_images(), manifest entries,
                .tiff_info() (a TIFF's size, layout and pyramid from its header, base R)
@@ -117,7 +119,9 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               data.ts (the Data panel, a flyout from the tools rail: what to pull from the object, through askR()),
               saved.ts (saved selections, the selection panel's lower section;
               saved-model.ts its helpers),
-              analysis.js + analysis-model.ts (the Analysis panel, in the left tray: drawer.ts),
+              analysis.js + analysis-model.ts (the workflow panel, in the left tray: drawer.ts;
+              parameter rows and result tables), workflow.ts (its view and library),
+              workflow-editor.ts (the editor module),
               picker.ts (the popover a field picks a column or an item with),
               register.ts, annotations.ts (the annotations' list)
   test/       vitest (+ fixtures/)
@@ -226,7 +230,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 - Untiled geometry stores are one tile (`.store_tiles()`); `.check_tile_store()` caps them
   (`.lens_untiled_max`, measured; update the comment when re-measuring).
 - `set_object()` refuses to drop work not saved (`unsaved_work()`: `lens_work()` — rules,
-  annotations, saved selections, pushed panels, added images, registration, an analysis, a workflow; settings alone
+  annotations, saved selections, pushed panels, added images, registration, a workflow; settings alone
   are not counted — when `work_sig()` differs from the last save or opening) without
   `discard = TRUE`, and checks before changing anything. A switch from the page goes through
   the same argument after the page's own confirmation (`open`, `open_save` asks, code
@@ -409,8 +413,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   (`.import_snapshot_default()`). The page opens the result with `open`; with `analyze`,
   `private$analyze_next` makes `open_snapshot()` of that snapshot start Preprocessing.
 - An import records its platform on the snapshot it saves (`extra$platform`, `.jw_import()`).
-  `.snapshot_platform()` reads it from a snapshot or the nearest snapshot it was made from;
-  nothing else sets or guesses a platform.
+  Nothing else sets or guesses a platform.
 
 ### Jobs (adr/0025)
 
@@ -435,47 +438,24 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   a job given a worker of its own (`own`, an import) is left to it, has its own log
   (`jobs/<id>.log`), and ends alone when that worker exits.
 
-### Analysis (adr/0021, adr/0022)
+### Workflows (adr/0021, adr/0050)
 
-- `viewer$analysis()` makes the `LensAnalysis` of the object shown (`private$lens_analysis`),
-  or the page does with `analysis_open` when the Analysis panel opens. Nothing runs until a
-  step is run, a parameter set or a region button pressed (`started`, sent in
-  `analysis_status`; the Preprocessing tab shows a Run button until then). `announce(open =
-  TRUE)` opens the panel on pages showing the current load (`host$current_tabs()`); with none
-  (a page still reloading after a load), on the next `ready` (`open_on_ready`). `clear_object()` closes it; `lens_work()` counts
-  it once a step has run.
-- Steps run as jobs: `.AnalysisWorker` gives the poll loop (`tick()`) `call()`/`read()` over
-  `start_job()`. Daemon-side functions (`.aw_*`) take the held object first and keep the
-  analysis in the daemon's `.lens_a`: the base object (the snapshot with the analysis's unit
-  and type active), the step cache by key (capped by `GiottoLens.analysis_cache_mb`) and
-  spatial networks. `.aw_init()` sets it up before the first job, and again when a step finds
-  it gone (`lens_missing_input`).
-- Step keys are a step's parameters and its input's key, rooted at `snapshot:<tag>`
-  (`step_keys()`). A gene from a result table is an item key whose `method` is
-  `analysis:<hash of the step key>`; `need_item()` asks the analysis for its job
-  (`item_job()`, `.aw_item()`), so its values never change under its key.
-- The analysis's metadata columns go through `own_columns("analysis", df)`: they replace its
+- `viewer$workflow()` makes the `.LensWorkflow` of the object shown (`private$lens_workflow`),
+  or the page does with `workflow_open` when its panel opens. Nothing runs until `$run()`,
+  `$start()` or the panel's Run. It opens the panel on pages showing the current load; with
+  none (a page still reloading after a load), on the next `ready` (`workflow_open`).
+  `clear_object()` closes it; `lens_work()` counts it once it has steps.
+- `import_dataset(analyze = TRUE)` adds the `preprocess` template and starts it when the
+  snapshot is shown (`start_template()`), once the workflow is set up in the worker.
+- Steps run as jobs (`.job_runner(analysis_host())`): daemon-side functions (`.cw_*`) take the
+  held object first, and run step code with globalenv as its environment, so it calls
+  packages with `::`, never package internals.
+- A step's gene is an item key whose `method` is `workflow:<hash>`; `need_item()` asks the
+  workflow for its job (`item_job()`), so its values never change under its key.
+- Metadata columns the steps report go through `own_columns("workflow", df)`: they replace its
   previous columns beside pushed and pulled ones, and rules on dropped columns go.
-- Step `run()`/`result()` run in the daemon with globalenv as their environment: they call
-  packages with `::` and the `.lens_*` helpers `.aw_init()` assigns (`.aw_helpers()`), never
-  package internals. `view()` and `pick()` run on the main thread. Progress is the job's
-  (`.lens_progress()`, and a progressr handler for Giotto's `with_pbar()`).
-- Spatial networks: `.lens_network()` keys a network by an md5 of the sorted cell IDs, their
-  coordinates and the network settings, keeps it in the daemon and writes it to
-  `network_dir`. A step using another step's network includes that step's key and waits for
-  it (`network_dep()`).
-- The analysis's spatial unit and feature type are active on its base object; steps call
-  Giotto without `spat_unit`/`feat_type`.
-- Parameter types `values` and `spatial_network` are menus `LensAnalysis` fills
-  (`values_schema()`, `network_schema()`; sent as `type = "choice"`). Steps read them with
-  `.lens_values(p)` (`.values_of()`) and `.lens_net(p)` (`.network_of()`), which also take
-  the value from the nearest step above. Result names of the Preprocessing steps come from
-  `.lens_names()` (`.pre_names()`); the viewer gets the cluster and cell type column names
-  in `analysis_markers` (`columns`).
-- Defaults that depend on the data come from `.data_defaults(platform, n_feats)`, applied
-  by `default_values()` over the catalog's fixed defaults: the QC filter's min counts per
-  cell by platform (host's `platform`, from `.snapshot_platform()`), and PCA features and
-  HVF method by the number of features. The schema's `default` of a parameter is the same.
+- A template gives its own `description`, `inputs` and `outputs` (a test checks).
+- The panel's id is `analysis` in the page, `panels()` and saved layouts.
 
 ### Preferences
 
@@ -514,7 +494,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 18)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 19)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -655,8 +635,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `placeFixed()` adds the view to a layout without it. Keep `.lens_builtin_panels` in R in step with `TYPES`, `CONTROLS` and `DRAWERS`. A
   pushed panel without `ref` goes next to the charts, never beside a single panel.
 - The left tray (`panels/drawer.ts`, `#drawer`, adr/0032) holds one workbench panel at a time
-  (`DRAWERS`: the Analysis panel), between the tools rail and the dock. The rail's analysis
-  button, R's `analysis()` (`showDrawer()`) and `remove_panel()` (`closeDrawer()`) open and
+  (`DRAWERS`: the workflow panel, id `analysis`), between the tools rail and the dock. The rail's workflow
+  button, R's `workflow()` (`showDrawer()`) and `remove_panel()` (`closeDrawer()`) open and
   close it; its right edge drags (`sash()` from `tray.ts`). Store `drawer`, `drawerWidth`;
   `panels()` lists it with group `"drawer"`. The panels toggle hides it with the right tray
   (`setDrawerHidden()`): its rail button goes dark (`onDrawerHidden()`) and what floats beside it
@@ -743,7 +723,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `delete_save()`, `detect_dataset()`, `import_dataset()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,
-`analysis()`, `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
+`workflow()`, `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
 `lens_bbox()`, `lens_range()`, `lens_categories()`, `lens_compare()`, `lens_cells()`,
 `lens_union()`, `lens_intersect()`. New user-facing capability gets an R method; agent-facing helpers count as
 having a consumer.

@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-19 (first version 2026-11-04)
 - **Supersedes:** —
-- **Superseded by:** —
+- **Superseded by:** 0050 in part
 
 ## Context
 

@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-11
 - **Supersedes:** —
-- **Superseded by:** —
+- **Superseded by:** 0050
 
 ## Context
 

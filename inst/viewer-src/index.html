@@ -260,20 +260,13 @@
     .data-panel .ctl-actions button:disabled { opacity: 0.4; cursor: default; }
     .data-status { margin-top: 6px; font-size: 11px; color: var(--fg-3); overflow-wrap: anywhere; }
     .data-status:empty { display: none; }
-    /* Analysis panel (panels/analysis.js) */
+    /* Workflow panel (panels/analysis.js) */
     .an-root { height: 100%; overflow-y: auto; padding: 6px 8px 16px; color: var(--fg-1); font-size: 11px; }
-    .an-hd { display: flex; align-items: center; gap: 8px; padding: 2px 0 6px; border-bottom: 1px solid var(--bg-2); margin-bottom: 6px; }
-    .an-title { font-size: 12px; color: var(--fg-2); text-transform: uppercase; letter-spacing: 0.05em; }
-    .an-overall { flex: 1; color: var(--fg-3); }
-    .an-cancel:disabled { opacity: 0.3; cursor: default; }
     .an-note { color: var(--fg-3); font-size: 10px; margin-bottom: 6px; }
     .an-settings { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
     .an-settings .an-plabel { width: auto; }
-    .an-setname { flex: 0 1 90px; min-width: 50px; }
     .an-region { flex: 1; color: var(--fg-2); }
-    .an-share { margin-bottom: 4px; }
     .an-offline { margin: 0 0 6px; padding: 4px 6px; border: 1px solid var(--err-deep); border-radius: 3px; }
-    .an-setpick { flex: 1; min-width: 60px; }
     .an-btn { flex-shrink: 0; padding: 2px 6px; background: var(--bg-2); border: 1px solid var(--bg-3);
       border-radius: 3px; color: var(--fg-1); font-size: 10px; cursor: pointer; }
     .an-btn:hover:not(:disabled) { background: var(--bg-3); color: var(--fg-0); }
@@ -284,7 +277,7 @@
     .an-step.an-error   { border-left-color: var(--err); }
     .an-step.an-queued  { border-left-color: var(--accent); }
     .an-queued .an-badge { background: var(--accent-bg); color: var(--accent-fg); }
-    /* The Analysis panel's workflow (panels/workflow.ts): object steps on a spine,
+    /* Its workflow (panels/workflow.ts): object steps on a spine,
        result steps branching off it, gaps that take dragged steps */
     .wf-list { position: relative; padding-left: 16px; }
     .wf-list::before { content: ''; position: absolute; left: 6px; top: 6px; bottom: 10px; width: 2px; background: var(--bg-3); }
@@ -684,18 +677,8 @@
     .wf-space-tools { display: inline-flex; gap: 1px; margin-left: 4px; }
     .wf-marquee { position: absolute; z-index: 2; pointer-events: none; border: 1px dashed var(--accent);
       background: var(--accent-bg); opacity: 0.6; }
-    .an-tabs { display: flex; gap: 2px; margin-bottom: 6px; border-bottom: 1px solid var(--bg-2); }
-    .an-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 8px 4px;
-      background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-2); font-size: 11px; cursor: pointer; }
-    .an-tab:hover { color: var(--fg-0); }
-    .an-tab.an-active { color: var(--fg-0); border-bottom-color: var(--accent); }
-    .an-tabstate { font-size: 9px; color: var(--fg-3); }
     .an-run { display: inline-flex; align-items: center; gap: 3px; }
     .an-run svg { width: 10px; height: 10px; }
-    .an-add, .an-remove { display: inline-flex; align-items: center; gap: 3px; }
-    .an-add svg, .an-remove svg { width: 11px; height: 11px; }
-    .an-anpick { font-weight: 600; }
-    .an-history { flex: 1; min-width: 0; }
     .an-table { margin-top: 6px; border: 1px solid var(--bg-2); border-radius: 3px; padding: 4px; }
     .an-thd { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
     .an-ttitle { flex: 1; color: var(--fg-1); font-weight: 600; }
@@ -707,31 +690,7 @@
     .an-tbl td { padding: 1px 4px; color: var(--fg-1); white-space: nowrap; border-bottom: 1px solid var(--bg-2); }
     .an-trow { cursor: pointer; }
     .an-trow:hover td { background: var(--bg-2); color: var(--fg-0); }
-    .an-modal-bg { position: fixed; inset: 0; background: var(--scrim); z-index: 1000;
-      display: flex; align-items: center; justify-content: center; }
-    .an-modal { width: min(920px, 92vw); height: min(640px, 86vh); display: flex; flex-direction: column;
-      background: var(--bg-0); border: 1px solid var(--bg-3); border-radius: 6px; color: var(--fg-1); font-size: 11px; }
-    .an-modal-hd { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px;
-      border-bottom: 1px solid var(--bg-2); }
-    .an-modal-main { flex: 1; display: flex; min-height: 0; }
-    .an-cat-list { width: 260px; flex-shrink: 0; overflow-y: auto; border-right: 1px solid var(--bg-2); padding: 6px; }
-    .an-cat-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%;
-      text-align: left; padding: 6px; margin-bottom: 3px; background: none; border: 1px solid transparent;
-      border-radius: 4px; color: var(--fg-1); cursor: pointer; font-size: 11px; }
-    .an-cat-item:hover { background: var(--bg-1); }
-    .an-cat-item.an-active { background: var(--bg-1); border-color: var(--accent); }
-    .an-cat-label { font-weight: 600; }
-    .an-cat-brief { color: var(--fg-2); font-size: 10px; }
-    .an-cat-detail { flex: 1; overflow-y: auto; padding: 10px 14px; }
-    .an-cat-title { font-size: 14px; font-weight: 600; color: var(--fg-0); }
-    .an-cat-lead { margin: 4px 0; color: var(--fg-0); }
-    .an-cat-desc { color: var(--fg-2); line-height: 1.45; margin: 6px 0 10px; }
-    .an-cat-sec { margin-bottom: 10px; }
-    .an-cat-sec ul { margin: 2px 0 0 16px; padding: 0; color: var(--fg-1); }
     .an-cat-h { color: var(--fg-2); text-transform: uppercase; letter-spacing: 0.05em; font-size: 10px; margin-bottom: 3px; }
-    .an-cat-step { margin-bottom: 4px; }
-    .an-modal-ft { display: flex; justify-content: flex-end; gap: 6px; padding-top: 6px; }
-    .an-primary { background: var(--primary); border-color: var(--primary-line); color: var(--on-primary); }
     .an-qmark { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px;
       margin-left: 4px; padding: 0; border: 1px solid var(--fg-4); border-radius: 50%; background: none;
       color: var(--fg-2); font-size: 8px; line-height: 1; cursor: pointer; vertical-align: 1px; }
@@ -774,17 +733,7 @@
     .an-pfill { height: 100%; width: 0; background: var(--run); transition: width 0.3s; }
     .an-indet .an-pfill { position: absolute; width: 30%; animation: an-slide 1.4s ease-in-out infinite; }
     @keyframes an-slide { 0% { left: -30%; } 100% { left: 100%; } }
-    .an-prow { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
-    .an-ptext { flex: 1; color: var(--run-text); font-size: 10px; font-variant-numeric: tabular-nums; }
-    .an-stop { display: inline-flex; align-items: center; gap: 3px; }
-    .an-stop svg { width: 10px; height: 10px; }
     .an-error { color: var(--err-text); margin-top: 3px; font-family: monospace; font-size: 10px; white-space: pre-wrap; }
-    .an-labels { margin-top: 4px; }
-    .an-lrow { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
-    .an-swatch { width: 10px; height: 10px; border-radius: 2px; background: var(--bg-3); flex-shrink: 0; }
-    .an-cl { width: 22px; text-align: right; color: var(--fg-2); font-family: monospace; flex-shrink: 0; }
-    .an-linput { width: 120px; flex-shrink: 0; padding: 2px 4px; background: var(--bg-2); border: 1px solid var(--bg-3); border-radius: 3px; color: var(--fg-0); font-size: 11px; outline: none; }
-    .an-linput:focus { border-color: var(--fg-3); }
     .an-numwrap { flex: 1; min-width: 0; display: flex; gap: 2px; }
     .an-num { font-family: monospace; }
     .an-num.an-invalid { border-color: var(--err); color: var(--err-text); }
@@ -802,14 +751,6 @@
     .an-dual .an-slider::-moz-range-thumb { pointer-events: auto; }
     .an-pc { flex: 0 0 34px; text-align: center; }
     .an-dash { color: var(--fg-3); }
-    .an-linput.an-inherited { font-style: italic; color: var(--fg-2); border-style: dashed; }
-    .an-linput.an-suggested { font-style: italic; color: var(--accent-fg); border-style: dotted; border-color: var(--accent-deep); }
-    .an-linput.an-weak { color: var(--warn-text); }
-    .an-hint { flex-shrink: 0; padding: 1px 5px; border: 1px dotted var(--accent-deep); border-radius: 3px;
-      background: transparent; color: var(--accent-fg); font-size: 10px; cursor: pointer; white-space: nowrap; }
-    .an-hint:hover { background: var(--accent-bg); color: var(--fg-0); }
-    .an-hint.an-weak { color: var(--warn-text); border-color: var(--warn-deep); }
-    .an-feats { flex: 1; min-width: 0; color: var(--fg-3); font-family: monospace; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* Preferences (ui/preferences.ts): a dialog like the project dialog's */
     .start.pref-dialog { width: min(720px, calc(100% - 32px)); gap: 6px; }
     .pref-dialog-body { margin: 0 -18px -16px; border-top: 1px solid var(--bg-2); }
@@ -1534,7 +1475,7 @@
     }
     .start.busy { opacity: 0.6; pointer-events: none; }
     /* The project and preferences dialogs: above every popup and flyout (the highest, the
-       Analysis help, is 1100) so none is left over a dialog and clickable through its scrim;
+       parameter help, is 1100) so none is left over a dialog and clickable through its scrim;
        below the window gate (2900, 3000). Opening one closes the rail's popup. */
     .start-overlay { position: fixed; inset: 0; z-index: 1200; background: var(--scrim); }
     .start-overlay .start {
@@ -1731,7 +1672,7 @@
     <div id="workarea">
       <!-- The page's own actions (panels/tools.ts) -->
       <div id="tools-rail" data-panel="tools"></div>
-      <!-- The left tray: the Analysis panel (panels/drawer.ts) -->
+      <!-- The left tray: the workflow panel (panels/drawer.ts) -->
       <div id="drawer"></div>
       <!-- The panels, the spatial view among them (panels/dock.ts) -->
       <div id="dock"></div>

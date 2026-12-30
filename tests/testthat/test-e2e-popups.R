@@ -164,7 +164,7 @@ test_that("Escape closes the top popup only, and the tool stays until nothing is
     expect_length(br$errors(), 0L)
 })
 
-test_that("the panels toggle hides the Analysis drawer with its button's light and its library", {
+test_that("the panels toggle hides the workflow drawer with its button's light and its library", {
     skip_on_cran()
     fx <- lens_analysis_fixture()
     v <- suppressMessages(launch_lens(fx$g, feat_type = NULL, open = FALSE))
@@ -177,8 +177,7 @@ test_that("the panels toggle hides the Analysis drawer with its button's light a
     lib_shown <- function() isTRUE(br$js("(() => { const l = document.querySelector('.wf-lib');
         return !!l && getComputedStyle(l).display !== 'none' && l.getBoundingClientRect().width > 0; })()"))
     br$js(sprintf("%s.click()", an))
-    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=workflow]')", 30))
-    br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open [data-panel=analysis]')", 30))
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .wf-libbtn')", 60))
     br$js("document.querySelector('[data-panel=analysis] .wf-libbtn').click()")
     expect_true(browser_wait(br, "!!document.querySelector('.wf-lib')", 10))
@@ -345,14 +344,14 @@ test_that("the Data panel closes on a press outside it, and not on one inside", 
     expect_false(data_open())
     expect_false(lit("data"))
 
-    # Analysis with Data open: Data goes, the drawer opens
+    # Workflow with Data open: Data goes, the drawer opens
     press(".tools-bar [data-act=data]")
     expect_true(browser_wait(br, "!!document.querySelector('.flyout-body[data-panel=data]')?.offsetParent", 10))
     press(".tools-bar [data-act=analysis]")
     expect_false(data_open())
     expect_true(browser_wait(br, "!!document.querySelector('#drawer.open')", 10))
     expect_true(lit("analysis"))
-    # Data over the drawer shown: Analysis uncovers it, and only a second click closes it
+    # Data over the drawer shown: the workflow's button uncovers it, and only a second click closes it
     press(".tools-bar [data-act=data]")
     expect_true(browser_wait(br, "!!document.querySelector('.flyout-body[data-panel=data]')?.offsetParent", 10))
     press(".tools-bar [data-act=analysis]")
@@ -386,8 +385,7 @@ test_that("the workflow library closes on a press outside it, and not on one ins
     }
     lib_open <- function() isTRUE(br$js("!!document.querySelector('.wf-lib')"))
     br$js("document.querySelector('.tools-bar [data-act=analysis]').click()")
-    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=workflow]')", 30))
-    br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
+    expect_true(browser_wait(br, "!!document.querySelector('#drawer.open [data-panel=analysis]')", 30))
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .wf-libbtn')", 60))
 
     press("[data-panel=analysis] .wf-libbtn")
@@ -395,8 +393,8 @@ test_that("the workflow library closes on a press outside it, and not on one ins
     # Inside: its search box keeps it
     press(".wf-lib .wf-lib-search")
     expect_true(lib_open())
-    # The Analysis drawer, whose workflow it feeds, keeps it too
-    press("#drawer [data-panel=analysis] [data-mode=workflow]")
+    # The drawer, whose workflow it feeds, keeps it too
+    press("#drawer [data-panel=analysis] .wf-bar .an-region")
     expect_true(lib_open())
     # The panels hidden and shown: it hides and comes back with the drawer
     press("#btn-panels")
@@ -404,7 +402,7 @@ test_that("the workflow library closes on a press outside it, and not on one ins
     press("#btn-panels")
     expect_true(browser_wait(br, "(() => { const l = document.querySelector('.wf-lib');
         return !!l && getComputedStyle(l).display !== 'none'; })()", 10))
-    # Hidden again, the rail's Analysis button brings it back open with the drawer
+    # Hidden again, the rail's workflow button brings it back open with the drawer
     press("#btn-panels")
     press(".tools-bar [data-act=analysis]")
     expect_true(browser_wait(br, "(() => { const l = document.querySelector('.wf-lib');

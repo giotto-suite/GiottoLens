@@ -2,8 +2,7 @@
 #
 # A step is one chunk of R code over the giotto object `g`, with parameters.
 # A workflow is an ordered list of steps: each step reads the object the object
-# steps above it made, rooted at the snapshot shown. Unlike the steps of
-# LensAnalysis (adr/0021), a step names what it reads by item, chosen from
+# steps above it made, rooted at the snapshot shown. A step names what it reads by item, chosen from
 # what the object has at its place in the workflow, never by the parameters of
 # another step; so a step can go anywhere what it reads is made above it.
 #
@@ -23,7 +22,7 @@
 #                   `.(method_call)` in the chunk.
 #   fun           : the Giotto function it calls, for help texts
 #   brief         : one sentence
-#   params        : as LensAnalysis steps' (analysis-steps.R), plus selection
+#   params        : see analysis-steps.R, plus selection
 #                   parameters (`.selection_param()`) and item parameters
 #                   (`.item_param()`), whose R value is the item chosen:
 #                   list(kind, name, ...) (`type` for an nn_network)
@@ -77,7 +76,7 @@
 # operations, each a Giotto param family (`.operation()`: Normalize, Scale,
 # ...) with its own method menu, filled in as `list(<constructor calls>)`.
 #
-# Keys (adr/0021 for LensAnalysis steps'). A declared step's key is its code, its
+# Keys (adr/0021). A declared step's key is its code, its
 # parameter values, the keys of the steps that wrote the items it reads and
 # the key of the last step above it that changes cells (the snapshot when
 # none). An undeclared step's key is its code, its parameter values and the
@@ -504,20 +503,13 @@
     sets
 }
 
-# What a template does, at length: its `description`, `inputs` and `outputs`,
-# else those of the analysis of the same id it was ported from (the Analysis
-# panel's catalog, `.analysis_entry_<id>()`), until the catalog retires
-.about_template <- function(ps) {
-    f <- get0(paste0(".analysis_entry_", ps$id), envir = environment(.about_template),
-        mode = "function")
-    ent <- if (!is.null(f)) f() else list()
-    list(description = ps$description %||% ent$description %||% "",
-        inputs = as.list(ps$inputs %||% ent$inputs), outputs = as.list(ps$outputs %||% ent$outputs))
-}
+# What a template does, at length: its `description`, `inputs` and `outputs`
+.about_template <- function(ps) list(description = ps$description %||% "",
+    inputs = as.list(ps$inputs), outputs = as.list(ps$outputs))
 
 
 # A step with help texts from the help files of the functions its parameters
-# are passed to (analysis-rd-help.R): its chunk read as a LensAnalysis step's run(), with
+# are passed to (analysis-rd-help.R): its chunk read as a function(g, p), with
 # each `.(x)` as `p$x`
 .step_help <- function(step) {
     ids <- vapply(step$params, `[[`, "", "id")
@@ -596,7 +588,7 @@
     as.list(unique(vapply(w, `[[`, "", "kind")))
 }
 
-# A parameter for the page, as the steps' are (LensAnalysis step_schema());
+# A parameter for the page, as the workflow shows it;
 # an item parameter is a menu of the items of its kind in `avail`, after
 # "auto", which names the one it takes
 .step_param_schema <- function(par, value, avail, disk, ops = list(), offered = NULL,

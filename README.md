@@ -107,11 +107,12 @@ viewer$remove_panel("panel-1")
 viewer$push_polygons(regions)                     # SpatVector, sf or WKT
 viewer$screenshot("view.png")
 
-# An analysis of the object shown: Giotto's first steps with a panel per parameter, and more
-a <- viewer$analysis(analyses = c("interactions", "niches"))   # opens the Analysis panel
-a$set("leiden", resolution = 0.5)                 # reruns Leiden and the steps below it
-a$run("niches")                                   # runs an added analysis
-a$code()                                          # the Giotto calls, as R code
+# A workflow over the object shown: Giotto's steps, with their parameters
+w <- viewer$workflow()                            # opens the workflow panel
+w$add_template("preprocess")                      # or "interactions", "niches", ...
+w$set("cluster", resolution = 0.5)
+w$run()                                           # start() runs it without waiting
+w$code()                                          # the Giotto calls, as R code
 
 # Preferences: defaults for every viewer (also the gear in the tools bar)
 lens_preferences()                                # every preference; attr "set": those set

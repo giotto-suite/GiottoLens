@@ -1,4 +1,4 @@
-// The Analysis panel's workflow view (experimental): the workflow R holds
+// The workflow panel's view: the workflow R holds
 // (viewer$workflow(), R/workflow.R), drawn as a spine of object steps (each
 // makes the object the steps below read) with result steps branching off it
 // (they read the object and pass it on unchanged). The library is a flyout
@@ -41,7 +41,7 @@
 // (panels/drawer.ts), coloured by status, which a click opens as a line; and
 // `full`, the workflow editor (panels/workflow-editor.ts), a module: its view
 // alone in the data area and the library in the tray, one page whose headers
-// the tray's rail lists (createLibPage()); the Analysis tray then shows the
+// the tray's rail lists (createLibPage()); the workflow tray then shows the
 // glyphs, as its outline, and a glyph brings its step into view. Order,
 // status and what a step takes read the same in all of them, and all take
 // dragged steps. The tab mode comes back in the layout it had.
@@ -181,7 +181,6 @@ const KIND_LABEL: Record<string, string> = {
 
 let wf: WorkflowState | null = null;
 let opened = false;              // workflow_open sent
-let showWanted = false;          // R asked to show the workflow view
 let dragging: Drag | null = null;
 let deferred = false;            // a refresh skipped during a drag
 let hover: string | null = null; // the step under the pointer
@@ -191,10 +190,10 @@ let lib: HTMLElement | null = null;
 let libOpen = false;
 let libFilter = '';
 let reveal: string | null = null;        // the step to scroll to once drawn
-let helpers: WorkflowHelpers | null = null; // the Analysis panel's, for the space
+let helpers: WorkflowHelpers | null = null; // the panel's (analysis.js), for the space
 let refresh = () => {};
 let refreshPanel = () => {};
-// The Analysis panel drawn again (its outline follows the workflow editor)
+// The workflow panel drawn again (its outline follows the workflow editor)
 export const refreshTray = (): void => refreshPanel();
 
 const el = (tag: string, className = '', text = '') =>
@@ -205,11 +204,11 @@ const kindIcon = (kind: string) => { const i = icon(KIND_ICON[kind] ?? 'square')
 export function initWorkflow(opts: { refresh: () => void; place: () => void; helpers: WorkflowHelpers }): void {
   helpers = opts.helpers;
   refreshPanel = opts.refresh;
-  // The Analysis panel's view and the workflow editor follow the workflow alike
+  // The panel's view and the workflow editor follow the workflow alike
   refresh = () => { opts.refresh(); if (spaceOpen()) renderWorkflow(); };
   onMessage('workflow_state', ({ open, ...s }: WorkflowState & { open?: boolean }) => {
     wf = s;
-    if (open) { showWanted = true; opts.place(); }
+    if (open) opts.place();
     if (dragging) { deferred = true; return; }
     refresh();
     renderLibrary();
@@ -225,12 +224,6 @@ export function initWorkflow(opts: { refresh: () => void; place: () => void; hel
   window.addEventListener('resize', placeLibrary);
 }
 
-// Whether R asked to show the workflow view since the last call
-export function takeShowWanted(): boolean {
-  const w = showWanted;
-  showWanted = false;
-  return w;
-}
 export const workflowDragging = (): boolean => !!dragging;
 export const workflowHelpers = (): WorkflowHelpers | null => helpers;
 export const workflowModel = (): WorkflowState | null => wf;
@@ -1095,7 +1088,7 @@ function enterEditor(): void {
 
 export const openWorkflow = (): void => { if (!opened && isConnected()) { opened = true; sendToR('workflow_open', {}); } };
 
-// The workflow view, for the Analysis panel: in symbols, all the panel shows
+// The workflow view, for its panel: in symbols, all the panel shows
 export function workflowView(h: WorkflowHelpers): HTMLElement {
   helpers = h;
   const layout = store.getState().workflowLayout;
@@ -1195,7 +1188,7 @@ function renderLibrary(): void {
 // Ready-made runs of steps, apart from the library: a control of their own in
 // the workflow editor's tray (createTemplatePage()), a tab of the library
 // flyout. Hovering one shows at once what it does at length: the description,
-// inputs and outputs of the analysis it was ported from, and its steps.
+// inputs and outputs, and its steps.
 
 function templateItems(): HTMLElement[] {
   if (!wf) return [];
@@ -1505,7 +1498,7 @@ function placeLibrary(): void {
 }
 
 // A press outside the library closes it, as the Data panel does. Not one in
-// the Analysis drawer, whose workflow it feeds (a drag there, a step set), nor
+// the workflow drawer, whose workflow it feeds (a drag there, a step set), nor
 // its about box, its button, or the panels toggle, which hides and shows it
 // with the drawer. Hidden with the drawer, nothing is outside it. A drag from
 // it into the workflow starts inside it

@@ -517,7 +517,7 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   As in [launch_lens()]
         #' @param discard Whether to drop the current object's work not saved
         #'   (rules, annotations, saved selections, pushed panels, added images, an image
-        #'   registration, an analysis). With any and `discard = FALSE`
+        #'   registration, a workflow). With any and `discard = FALSE`
         #'   (default), nothing changes and an error names them; save them
         #'   first with `save()`.
         set_object = function(x, gpolygons = NULL, feat_type = "rna", spat_unit = "cell",
@@ -629,8 +629,8 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   `import*()` and `create_gobject()`); the others take its defaults
         #' @param description Description of the snapshot, or `NULL`
         #' @param open Whether to show the snapshot when the import ends
-        #' @param analyze Whether to start Preprocessing (`analysis()$run()`)
-        #'   when the snapshot is shown; needs `open`
+        #' @param analyze Whether to add the Preprocessing template to the
+        #'   workflow and run it when the snapshot is shown; needs `open`
         #' @param discard As in `set_object()`, for `open`
         #' @param wait Whether to wait for the import. `FALSE` returns the job
         #'   id at once (`jobs()`, `cancel_job()`).
@@ -671,8 +671,7 @@ LensViewer <- R6::R6Class("LensViewer",
         #'   types, added images, an image registration, comparisons and the
         #'   viewer's settings, with the snapshot shown, which is kept
         #'   (`keep = TRUE`). Written to `lens/<name>.<id>/` in the project
-        #'   (adr/0026). An analysis is not saved yet. Open it again with
-        #'   `open_save()`.
+        #'   (adr/0026). Open it again with `open_save()`.
         #' @param name Save name: letters, digits, `_` and `-`
         #' @param description,labels Optional text and labels to find it by
         #' @param overwrite Whether to replace a save of the same name
@@ -1843,73 +1842,28 @@ LensViewer <- R6::R6Class("LensViewer",
                 row.names = NULL)
         },
 
-        #' @description The analysis of the object shown (adr/0021): a
-        #'   [LensAnalysis], made by the first call and kept until another
-        #'   object is shown. The viewer's Analysis panel, in the left tray,
-        #'   shows it, and opens when it is made here; opening the panel from
-        #'   the tools rail's analysis button makes it too. Nothing runs until a step is run or a parameter set.
-        #'   Arguments given to a later call apply to the analysis there is.
-        #' @param params Parameter values: a list by step of lists by
-        #'   parameter, e.g. `list(filter = list(min_det_feats_per_cell = 20))`.
-        #'   Menu parameters take one of their choices; number parameters
-        #'   (thresholds, PCs, resolution, ...) any number in their range, typed
-        #'   in the viewer the same way. Parameters left out take Giotto's
-        #'   defaults; on GiottoDisk expression, z-score scaling and the
-        #'   normalization methods other than `"standard"` are not offered.
-        #' @param cell_markers Marker genes for the Automatic types step: a
-        #'   named list (cell type -> genes), a data.frame with the cell type in
-        #'   its first column and a gene in its second, or the path of such a
-        #'   CSV file. Left out, the step is blocked until one is given.
-        #' @param analyses Ids of the analyses to include besides
-        #'   Preprocessing; see [LensAnalysis] `$catalog()`.
-        #' @param settings A JSON file written by [LensAnalysis]
-        #'   `$write_settings()`; its saved settings are listed in the viewer,
-        #'   ready to restore.
-        #' @param threads Threads for UMAP and data.table in the jobs' process,
-        #'   for a new analysis. Default: preference `threads` (see
-        #'   [lens_preferences()]), else 4.
-        #' @param network_dir Folder where spatial networks are saved, for a
-        #'   new analysis. A network is read from it when an analysis asks for
-        #'   one with the same cells, cell coordinates and network settings, in
-        #'   this or a later session. `NULL` keeps networks for the session
-        #'   only. Default: option `GiottoLens.network_dir`, else preference
-        #'   `network_dir` (see [lens_preferences()]), else `networks` in
-        #'   [tools::R_user_dir()]'s cache folder for GiottoLens.
-        #' @returns The [LensAnalysis]
-        analysis = function(params = NULL, cell_markers = NULL, analyses = NULL, settings = NULL,
-                            threads = .lens_pref("threads"), network_dir = .default_network_dir()) {
-            a <- private$lens_analysis
-            if (is.null(a)) {
-                a <- private$start_analysis("LensViewer$analysis", params = params,
-                    cell_markers = cell_markers, analyses = analyses %||% character(),
-                    threads = threads, network_dir = network_dir)
-                a$announce(open = TRUE)
-            } else {
-                for (s in names(params)) do.call(a$set, c(list(s), params[[s]]))
-                if (!is.null(cell_markers)) a$cell_markers(cell_markers)
-                for (id in setdiff(analyses, names(a$analyses()))) a$add(id)
-            }
-            if (!is.null(settings)) a$read_settings(settings)
-            a
-        },
-
-        #' @description Experimental: the workflow over the object shown, made
+        #' @description The workflow over the object shown, made
         #'   by the first call and kept until another object is shown. Each
         #'   step is a chunk of Giotto code with parameters, and value nodes
         #'   wired into their parameters give several steps one value; the
-        #'   Analysis panel's workflow view and the workflow editor
+        #'   workflow panel in the left tray and the workflow editor
         #'   (`set_module("workflow")`) show it, and steps are dragged into it
         #'   from the library. Nothing runs until the workflow is run. The
         #'   cell metadata the steps report (QC, clusters, UMAP) is shown as
         #'   columns of the viewer.
-        #' @param open Whether the page shows the workflow view
+        #' @param open Whether the page shows the workflow panel
         #' @returns The workflow (an internal R6 object: `add()`,
         #'   `add_template()`, `set()`, `move()`, `remove()`, `add_node()`,
         #'   `connect()`, `run()`, `start()`, `code()`, `gobject()`)
         workflow = function(open = TRUE) {
             if (is.null(private$lens_workflow)) private$start_workflow("LensViewer$workflow")
-            if (isTRUE(open) && self$connected())
-                self$send("workflow_state", c(private$lens_workflow$state(), list(open = TRUE)))
+            if (isTRUE(open)) {
+                # Pages still on an earlier load reload first; with none on
+                # this one, the next to be ready opens the panel
+                tabs <- Filter(function(ws) private$conn_current(ws), as.list(private$conns))
+                if (!length(tabs)) private$workflow_open <- TRUE
+                for (ws in tabs) ws$send(private$workflow_json(open = TRUE))
+            }
             private$lens_workflow
         },
 
@@ -1978,7 +1932,7 @@ LensViewer <- R6::R6Class("LensViewer",
         #' @description Close a docked panel, one pushed with `push_panel()`
         #'   or a built-in one (`"scatter"`, `"histogram"`, ...), or hide a
         #'   control in the tray (`"layers"`, `"selection"`, ...), or close the
-        #'   left tray (`"analysis"`). The viewer's `+` menu adds built-in panels
+        #'   left tray (`"analysis"`, the workflow panel). The viewer's `+` menu adds built-in panels
         #'   back, the tray's rail a control, the tools rail the left tray; a
         #'   hidden control stays hidden after a page reload.
         #' @param id Panel id (see `panels()`)
@@ -1992,7 +1946,7 @@ LensViewer <- R6::R6Class("LensViewer",
 
         #' @description The panels: id, kind (a chart: `"scatter"`,
         #'   `"histogram"`, `"density"`, `"table"`, or `"spec"` for a pushed
-        #'   one; `"spatial"`; `"analysis"` in the left tray, group `"drawer"`;
+        #'   one; `"spatial"`; `"analysis"`, the workflow panel, in the left tray, group `"drawer"`;
         #'   a control shown in the tray: `"layers"`, `"selection"`, `"register"`,
         #'   `"annotations"`), title,
         #'   the group of tabs it is in (`"tray"` for a control), and whether
@@ -2108,12 +2062,11 @@ LensViewer <- R6::R6Class("LensViewer",
         close = function(discard = FALSE) {
             if (!isTRUE(discard) && !isFALSE(discard))
                 stop("[LensViewer$close] `discard` must be TRUE or FALSE", call. = FALSE)
-            # An analysis alone is not in the working bundle: nothing to keep
             unsaved <- if (!is.null(private$server) && !is.null(private$project) &&
                     private$loaded && private$work_changed()) private$lens_work()
             if (!is.null(unsaved) && !discard) private$write_state(force = TRUE)
             private$stop_jobs()
-            private$close_analysis()
+            private$close_workflow()
             if (!is.null(private$server)) {
                 # Tabs stop trying to reconnect and say the viewer is stopped
                 others <- c(as.list(private$knocks),
@@ -2208,44 +2161,19 @@ LensViewer <- R6::R6Class("LensViewer",
         meta_values = list(),   # numbers behind numeric columns shown as categories
         col_types   = list(),
         catalog_data = NULL,    # what the object shown can pull (.lens_catalog())
-        # ── Its analysis (R/analysis.R) ──
-        lens_analysis = NULL,
-        owned = list(),         # metadata columns by owner (the analysis), own_columns()
+        owned = list(),         # metadata columns by owner (the workflow), own_columns()
 
-        start_analysis = function(site, ...) {
-            cat <- private$need_catalog(site)
-            if (!requireNamespace("Giotto", quietly = TRUE))
-                stop("[", site, "] an analysis needs the Giotto package", call. = FALSE)
-            expr <- Filter(function(s) s$slot == "expression", cat$sources)
-            ft <- private$feat_type %||% if (length(expr)) expr[[1L]]$feat_type else "rna"
-            private$lens_analysis <- LensAnalysis$new(self, self$gobject(),
-                host = private$analysis_host(), spat_unit = cat$spat_unit, feat_type = ft, ...)
-            private$lens_analysis
-        },
-        # What the analysis is given of the viewer
+        # ── Its workflow of analysis steps (R/workflow.R) ──
+        # What the workflow is given of the viewer
         analysis_host = function() list(
-            root = paste0("snapshot:", private$snapshot),
-            platform = if (!is.null(private$project) && !is.null(private$snapshot))
-                tryCatch(.snapshot_platform(private$project, private$snapshot),
-                    error = function(e) NULL),
             start_job = function(label, fun, args, progress = FALSE, on_end = NULL)
                 private$start_job(label, fun, args, progress = progress, on_end = on_end),
-            cancel = function(id, why) private$cancel(id, why),
-            progress_file = function(id) private$running_jobs[[as.character(id)]]$file %||% NA_character_,
-            columns = function(df) private$own_columns("analysis", df),
-            color_item = function(key, done) private$color_item(key, done),
-            # The connections of pages that show the current load
-            current_tabs = function() Filter(function(ws) private$conn_current(ws),
-                as.list(private$conns))),
-        close_analysis = function() {
-            a <- private$lens_analysis
-            private$lens_analysis <- NULL
-            if (!is.null(a)) a$close()
-            private$close_workflow()
-        },
-        # ── Its workflow of analysis steps (R/workflow.R), experimental ──
+            cancel = function(id, why) private$cancel(id, why)),
         lens_workflow = NULL,
         workflow_meta = NULL,
+        workflow_open = FALSE,  # the next page ready opens its panel
+        workflow_json = function(open = FALSE) .encode_ws_message("workflow_state",
+            c(private$lens_workflow$state(), if (open) list(open = TRUE))),
         start_workflow = function(site) {
             cat <- private$need_catalog(site)
             if (!requireNamespace("Giotto", quietly = TRUE))
@@ -2274,21 +2202,40 @@ LensViewer <- R6::R6Class("LensViewer",
             ch <- private$lens_workflow
             private$lens_workflow <- NULL
             private$workflow_meta <- NULL
+            private$workflow_open <- FALSE
             if (!is.null(ch)) ch$cancel()
             private$owned$workflow <- NULL
+        },
+        # Add template `id` to the workflow and run it without waiting: once
+        # the workflow is set up, unless another object is shown by then
+        start_template = function(id) {
+            ch <- NULL
+            go <- function() tryCatch({
+                if (is.null(ch)) {
+                    ch <<- self$workflow()
+                    ch$open()
+                }
+                if (!identical(private$lens_workflow, ch)) return(invisible())
+                if (ch$ready()) {
+                    ch$add_template(id)
+                    ch$start()
+                } else if (ch$busy()) later::later(go, 0.1)
+            }, error = function(e) message("[LensViewer] the ", id, " workflow did not start: ",
+                conditionMessage(e)))
+            go()
         },
         # Tells the page, and shows the steps' cell metadata as columns
         workflow_changed = function() {
             ch <- private$lens_workflow
             if (is.null(ch)) return(invisible())
-            if (self$connected()) private$broadcast(.encode_ws_message("workflow_state", ch$state()))
+            if (self$connected()) private$broadcast(private$workflow_json())
             m <- ch$meta()
             if (!identical(m, private$workflow_meta)) {
                 private$workflow_meta <- m
                 private$own_columns("workflow", m %||% data.frame(cell_ID = character()))
             }
             # A cluster step that ran: the cells coloured by its column, once the
-            # page has it (as the Analysis panel's steps do)
+            # page has it
             col <- ch$take_color()
             if (!is.null(col) && self$connected())
                 private$broadcast(.encode_ws_message("analysis_color", list(column = col)))
@@ -2373,13 +2320,6 @@ LensViewer <- R6::R6Class("LensViewer",
             # The page shows what R has, not the change it asked for
             private$workflow_changed()
         }),
-        # A message for the analysis from a tab: `analysis_open` makes one
-        analysis_message = function(ws, type, dat) {
-            if (identical(type, "analysis_open")) {
-                if (is.null(private$lens_analysis)) private$start_analysis("LensViewer")
-                private$lens_analysis$announce()
-            } else if (!is.null(private$lens_analysis)) private$lens_analysis$handle(type, dat)
-        },
         # The metadata columns `owner` keeps in the metadata shown, beside
         # those pushed and pulled: `df` (cell_ID and its columns now) replaces
         # its previous set, and rules on columns it no longer has are dropped
@@ -2580,14 +2520,9 @@ LensViewer <- R6::R6Class("LensViewer",
             }
             cat <- private$need_catalog(site)
             ref <- .parse_item_key(key, site)
-            # An analysis's or workflow's item names the object it is read
-            # from (adr/0021); others, a catalog source of the snapshot shown
-            if (startsWith(ref$method %||% "", "analysis:")) {
-                job <- if (!is.null(private$lens_analysis)) private$lens_analysis$item_job(key)
-                if (is.null(job))
-                    stop("[", site, "] '", key, "' is not an item of the analysis", call. = FALSE)
-                res <- "item"
-            } else if (startsWith(ref$method %||% "", "workflow:")) {
+            # A workflow's item names the object it is read from (adr/0021);
+            # others, a catalog source of the snapshot shown
+            if (startsWith(ref$method %||% "", "workflow:")) {
                 job <- if (!is.null(private$lens_workflow)) private$lens_workflow$item_job(key)
                 if (is.null(job))
                     stop("[", site, "] '", key, "' is not an item of the workflow", call. = FALSE)
@@ -2922,8 +2857,7 @@ LensViewer <- R6::R6Class("LensViewer",
             nxt <- private$analyze_next
             private$analyze_next <- NULL
             if (!is.null(nxt) && identical(nxt$path, src@path) && identical(nxt$name, name))
-                later::later(function() tryCatch(self$analysis()$run(), error = function(e)
-                    message("[LensViewer] Preprocessing did not start: ", conditionMessage(e))))
+                later::later(function() private$start_template("preprocess"))
         },
 
         # Stops when the object shown has Lens work and `discard` is FALSE:
@@ -3321,14 +3255,8 @@ LensViewer <- R6::R6Class("LensViewer",
         },
 
         # The work not saved, as text, or NULL: lens_work() when it changed
-        # since the last save or opening, and an analysis, which is not saved
-        unsaved_work = function() {
-            work <- private$lens_work()
-            if (is.null(work)) return(NULL)
-            if (private$work_changed()) return(work)
-            if (!is.null(private$lens_analysis) && private$lens_analysis$has_work())
-                "an analysis (analyses are not saved yet)"
-        },
+        # since the last save or opening
+        unsaved_work = function() if (private$work_changed()) private$lens_work(),
         # Whether there is work a save would keep that changed since the last
         # save or opening
         work_changed = function() !is.null(private$lens_work()) &&
@@ -3912,7 +3840,7 @@ LensViewer <- R6::R6Class("LensViewer",
         # is shown again (adr/0017). Keeping Lens work is a save's job;
         # set_object() refuses to drop work unless told to.
         clear_object = function() {
-            private$close_analysis()
+            private$close_workflow()
             private$added_images <- list()
             private$added_args   <- list()
             unlink(file.path(private$session, "images_added.json"))
@@ -3955,8 +3883,6 @@ LensViewer <- R6::R6Class("LensViewer",
                 `added image` = length(private$added_images))
             parts <- sprintf("%d %s%s", n, names(n), ifelse(n == 1L, "", "s"))[n > 0L]
             if (!is.null(self$registration)) parts <- c(parts, "image registration")
-            if (!is.null(private$lens_analysis) && private$lens_analysis$has_work())
-                parts <- c(parts, "an analysis")
             if (!is.null(private$lens_workflow) && private$lens_workflow$has_work())
                 parts <- c(parts, "a workflow")
             if (length(parts)) paste(parts, collapse = ", ")
@@ -4296,26 +4222,19 @@ LensViewer <- R6::R6Class("LensViewer",
                             if (priv$worker_lost >= 2L) ws$send(priv$worker_json())
                             ws$send(.encode_ws_message("selections", priv$saved_msg()))
                             ws$send(.encode_ws_message("log_entries", list(entries = priv$log_entries)))
-                            if (!is.null(priv$lens_analysis)) priv$lens_analysis$on_ready(ws)
-                            if (!is.null(priv$lens_workflow))
-                                ws$send(.encode_ws_message("workflow_state", priv$lens_workflow$state()))
+                            if (!is.null(priv$lens_workflow)) {
+                                ws$send(priv$workflow_json(open = priv$workflow_open))
+                                priv$workflow_open <- FALSE
+                            }
                             if (length(priv$waiting))
                                 ws$send(.encode_ws_message("claim_request",
                                     list(waiting = length(priv$waiting))))
                         },
-                        # A click on a point of a pushed chart's `pick` param:
-                        # on a volcano plot, colour the cells by that gene; on
-                        # an analysis panel, the analysis acts on it
-                        panel_pick = if (is.character(dat$id) && length(dat$id) == 1L) {
-                            if (!is.null(priv$de[[dat$id]]))
-                                priv$pick_gene(ws, dat$id, unlist(dat$value$gene)[1L])
-                            else if (!is.null(priv$lens_analysis))
-                                priv$analysis_message(ws, "panel_pick", dat)
-                        },
-                        analysis_param = , analysis_labels = , analysis_cancel = , analysis_settings = ,
-                        analysis_region = , analysis_run = , analysis_add = , analysis_remove = ,
-                        analysis_history = , analysis_feature = , analysis_open =
-                            priv$analysis_message(ws, parsed$type, dat),
+                        # A click on a point of a comparison's volcano plot (its
+                        # `pick` param): colour the cells by that gene
+                        panel_pick = if (is.character(dat$id) && length(dat$id) == 1L &&
+                                !is.null(priv$de[[dat$id]]))
+                            priv$pick_gene(ws, dat$id, unlist(dat$value$gene)[1L]),
                         workflow_open = , workflow_add = , workflow_move = , workflow_remove = , workflow_set = ,
                         workflow_op_add = , workflow_op_move = , workflow_op_remove = ,
                         workflow_op_set = , workflow_node_add = , workflow_node_set = ,

@@ -85,13 +85,9 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
     { id: 'color_by', label: 'Color by at launch', kind: 'text', placeholder: 'e.g. cell_type, leiden_clus',
       title: 'Comma-separated metadata columns; the first one present colors the cells when a viewer starts.' },
   ] }] },
-  { title: 'Analysis', groups: [{ title: null, items: [
+  { title: 'Jobs', groups: [{ title: null, items: [
     { id: 'threads', label: 'Background threads', kind: 'number', min: 1, max: 256, step: 1,
-      title: 'Threads analyses run with by default.' },
-    { id: 'history', label: 'Runs kept in History', kind: 'number', min: 1, max: 1000, step: 1,
-      title: 'How many analysis runs the History list keeps.' },
-    { id: 'network_dir', label: 'Saved networks folder', kind: 'text', placeholder: 'GiottoLens user cache',
-      title: 'Folder spatial networks are saved in; empty, the GiottoLens user cache.' },
+      title: 'Threads imports run with by default.' },
   ] }] },
   { title: 'Projects', groups: [{ title: null, items: [
     { id: 'import_dir', label: 'New projects folder', kind: 'text', placeholder: 'folder of the project open',

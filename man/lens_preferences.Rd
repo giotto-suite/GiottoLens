@@ -88,10 +88,8 @@ object has them.
 the object has them.
 \item \code{color_by}: comma-separated metadata columns; cells are colored by the
 first one present when a viewer starts without saved settings.
-\item \code{threads}, \code{history}, \code{network_dir}: defaults of
-\link{LensViewer} \verb{$analysis()} \code{threads}, of option
-\code{GiottoLens.analysis_history} and of \code{network_dir} (empty: the user
-cache).
+\item \code{threads}: threads an import (\link{LensViewer} \verb{$import_dataset()}) runs
+with.
 \item \code{import_dir}: the folder the start page's new-project dialog starts in,
 and the one a project from \link{LensViewer} \verb{$import_dataset()} goes in when
 it is given none (empty: the folder of the project open; with no project

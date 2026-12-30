@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-23
 - **Supersedes:** 0021 and 0023 in part (the Analysis panel as a single dock panel)
-- **Superseded by:** —
+- **Superseded by:** 0050 in part
 
 ## Context
 
