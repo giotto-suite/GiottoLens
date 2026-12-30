@@ -109,7 +109,7 @@ test_that("each analysis entry has its label, order and a chain of steps", {
     }
     sg <- cat$spatial_genes
     keys <- vapply(sg$steps$sg_genes$params[[1L]]$choices, `[[`, "", "value")
-    expect_identical(keys, c("binspect_kmeans", "binspect_rank", "silhouette", "moran", "geary"))
+    expect_identical(keys, c("binspect_kmeans", "binspect_rank", "moran", "geary"))
     expect_match(sg$description, "one score per gene for the whole tissue", fixed = TRUE)
 })
 

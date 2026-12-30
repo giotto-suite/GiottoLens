@@ -6,7 +6,7 @@
     description = paste(
         "Links each cell to its neighbors in a spatial network and tests every gene",
         "for spatial clustering of its expression with binSpect (kmeans or rank",
-        "binarization), silhouetteRank, Moran's I or Geary's C; Moran's I and Geary's C",
+        "binarization), Moran's I or Geary's C; Moran's I and Geary's C",
         "give one score per gene for the whole tissue.",
         "Genes are ranked by score (z-score for binSpect, Moran and Geary); a small",
         "adjusted p-value means the pattern is unlikely under random placement of the cells.",
@@ -25,7 +25,6 @@
                 .param("method", "method", list(
                     .ch("binspect_kmeans", "binSpect kmeans", value = "binspect_kmeans"),
                     .ch("binspect_rank", "binSpect rank", value = "binspect_rank"),
-                    .ch("silhouette", "silhouetteRank", value = "silhouette"),
                     .ch("moran", "Moran's I", value = "moran"),
                     .ch("geary", "Geary's C", value = "geary")), "binspect_kmeans"),
                 .param("feats", "genes", list(
@@ -82,13 +81,7 @@
                 .advanced(.num("n_groups", "covariate groups", 10, c(2, 50), min = 2,
                     integer = TRUE)),
                 .advanced(.param("weighted", "use link weights", list(
-                    .ch(FALSE, "no"), .ch(TRUE, "yes")), "FALSE")),
-                .advanced(.text_param("metric", "distance metric (silhouetteRank)",
-                    default = "euclidean")),
-                .advanced(.num("rbp_p", "binarization threshold (silhouetteRank)", 0.95,
-                    c(0.5, 1), min = 0, max = 1, step = 0.01)),
-                .advanced(.num("examine_top", "top fraction (silhouetteRank)", 0.3, c(0.05, 1),
-                    min = 0, max = 1, step = 0.05))
+                    .ch(FALSE, "no"), .ch(TRUE, "yes")), "FALSE"))
             ),
             run = function(g, p) g,
             result = function(g, p, before) {
@@ -133,7 +126,7 @@
                     do.call(Giotto::binSpect, c(list(g, expression_values = vals,
                         subset_feats = feats, spatial_network_name = .lens_net(p),
                         verbose = FALSE), a))
-                } else if (m %in% c("moran", "geary")) {
+                } else {
                     a <- list(adjust_method = p$adjust_method, weighted = p$weighted)
                     if (m == "moran") {
                         a$null <- p$null
@@ -146,11 +139,6 @@
                     do.call(Giotto::spatialAutoCor, c(list(g, method = m,
                         expression_values = vals, spatial_network_name = .lens_net(p),
                         feats = feats, return_gobject = FALSE), a))
-                } else {
-                    mt <- trimws(p$metric %||% "")
-                    Giotto::silhouetteRank(g, expression_values = vals, subset_genes = feats,
-                        metric = if (nzchar(mt)) mt else "euclidean", rbp_p = p$rbp_p,
-                        examine_top = p$examine_top)
                 }
                 if (is.list(r) && !is.data.frame(r) && !is.null(r$simple)) {
                     pv <- r$simple$p.val
@@ -172,8 +160,7 @@
                 tab <- cbind(rank = seq_len(nrow(tab)), tab)
                 rownames(tab) <- NULL
                 label <- c(binspect_kmeans = "binSpect kmeans", binspect_rank = "binSpect rank",
-                    silhouette = "silhouetteRank", moran = "Moran's I",
-                    geary = "Geary's C")[[m]]
+                    moran = "Moran's I", geary = "Geary's C")[[m]]
                 list(genes = tab, method = label,
                     summary = if ("adj_p_value" %in% names(tab))
                         sprintf("%d of %d genes with adj. p < 0.05 (%s)%s",
@@ -203,17 +190,13 @@
                         if (m == "binspect_rank")
                             paste0(", percentage_rank = ", arg(p$percentage_rank)),
                         .sg_changed_args(.sg_binspect_args(p), .sg_binspect_defaults()), ")")
-                } else if (m %in% c("moran", "geary")) {
+                } else {
                     paste0("sg <- spatialAutoCor(g, method = ", arg(m),
                         ", expression_values = ", arg(vals),
                         ", spatial_network_name = ", .code_value(.network_of(p, up)), "",
                         if (hvf) ", feats = feats",
                         .sg_changed_args(.sg_autocor_args(p, moran = m == "moran"),
                             .sg_autocor_defaults()), ", return_gobject = FALSE)")
-                } else {
-                    paste0("sg <- silhouetteRank(g, expression_values = ", arg(vals),
-                        if (hvf) ", subset_genes = feats",
-                        .sg_changed_args(.sg_sil_args(p), .sg_sil_defaults()), ")")
                 }
                 paste0(pre, call)
             }
@@ -294,14 +277,6 @@
     c(a, list(weighted = w, adjust_method = p$adjust_method))
 }
 
-# The silhouetteRank arguments of a Spatial genes step
-.sg_sil_args <- function(p) {
-    p <- .sg_fill(p, .sg_sil_defaults())
-    list(metric = .sg_text(p$metric, "euclidean"), rbp_p = p$rbp_p, examine_top = p$examine_top)
-}
-
-.sg_sil_defaults <- function() list(metric = "euclidean", rbp_p = 0.95, examine_top = 0.3)
-
 .sg_autocor_defaults <- function() list(bin_method = "kmeans", percentage_rank = 30,
     null = "permutation", covariate = "libsize", n_groups = 10, weighted = FALSE,
     adjust_method = "fdr")
@@ -333,8 +308,8 @@
             "How each gene is tested for a spatial pattern. binSpect kmeans or rank: cells are ",
             "split into high and low expression of the gene (by k-means or by rank), and the test ",
             "checks whether high cells are neighbors more often than by chance. Moran's I and ",
-            "Geary's C: one score per gene for how similar the expression of neighboring cells ",
-            "is. silhouetteRank needs a Giotto Python environment."),
+            "Geary's C: one score per gene for how similar the expression of neighboring ",
+            "cells is."),
         feats = paste0(
             "Genes tested: all genes, or only the highly variable genes (faster)."),
         percentage_rank = paste0(
@@ -424,17 +399,7 @@
             "of library size. More groups follow the covariate more closely."),
         weighted = paste0(
             "Whether the links of the spatial network are weighted by their weight column, ",
-            "1 / (1 + distance), so closer cells count more. no: every link counts the same."),
-        metric = paste0(
-            "Distance between cell locations used by silhouetteRank, for example euclidean."),
-        rbp_p = paste0(
-            "silhouetteRank. Fractional threshold, between 0 and 1, that splits each gene into ",
-            "expressing and non-expressing cells. For example, 0.95. Another value changes which ",
-            "cells count as expressing and so the score of each gene."),
-        examine_top = paste0(
-            "silhouetteRank. Top fraction of cells evaluated with the silhouette score. For ",
-            "example, 0.3 evaluates the top 30% of cells. Lower values look only at the ",
-            "strongest expression."))
+            "1 / (1 + distance), so closer cells count more. no: every link counts the same."))
 )
 
 .analysis_show_spatial_genes <- function() {
@@ -460,8 +425,5 @@
         null = list(method = "moran"),
         covariate = list(method = "moran", null = "covariate"),
         n_groups = list(method = "moran", null = "covariate"),
-        weighted = list(method = c("moran", "geary")),
-        metric = list(method = "silhouette"),
-        rbp_p = list(method = "silhouette"),
-        examine_top = list(method = "silhouette")))
+        weighted = list(method = c("moran", "geary"))))
 }

@@ -676,9 +676,17 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
             for (id in intersect(as.character(unlist(set$analyses)), names(private$catalog_)))
                 private$include(id)
             for (s in intersect(names(set$values), names(private$steps)))
-                for (k in names(set$values[[s]]))
-                    tryCatch(private$check_set(s, k, set$values[[s]][[k]]),
+                for (k in setdiff(names(set$values[[s]]), .retired_settings[[s]]$params)) {
+                    v <- set$values[[s]][[k]]
+                    gone <- .retired_settings[[s]]$values[[k]]
+                    if (is.character(v) && length(v) == 1L && v %in% names(gone)) {
+                        warning("[LensAnalysis] ", gone[[v]], " is no longer available; ", s, "$",
+                            k, " stays ", private$values[[s]][[k]], call. = FALSE)
+                        next
+                    }
+                    tryCatch(private$check_set(s, k, v),
                         error = function(e) warning(conditionMessage(e), call. = FALSE))
+                }
             private$markers_in <- set$cell_markers %||% list()
             private$region_ids <- as.character(unlist(set$region))
             private$update_keys()
@@ -2089,6 +2097,15 @@ LensAnalysis <- R6::R6Class("LensAnalysis",
 
 # Parameter types whose menus LensAnalysis fills
 .dynamic_types <- c("values", "spatial_network")
+
+# What saved settings may hold of methods that are gone, by step: `params` are
+# skipped when settings are restored; `values`, by parameter (key = label), are
+# reported and leave the parameter as it is
+.retired_settings <- list(
+    # Giotto 4.3.10 retired silhouetteRank()
+    sg_genes = list(params = c("metric", "rbp_p", "examine_top"),
+        values = list(method = c(silhouette = "silhouetteRank")))
+)
 
 .offered <- function(choices, disk) Filter(function(c) !disk || isTRUE(c$disk), choices)
 

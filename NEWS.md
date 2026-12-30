@@ -1,5 +1,9 @@
 # GiottoLens (development version)
 
+* Spatial genes no longer offers silhouetteRank, with its settings `metric`, `rbp_p` and
+  `examine_top`: Giotto 4.3.10 retired `silhouetteRank()`, so choosing it only gave an error.
+  Use binSpect. Settings saved before still restore; when they had silhouetteRank chosen, a
+  warning says so and the method in use stays.
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.
