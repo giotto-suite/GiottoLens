@@ -2887,7 +2887,9 @@ LensViewer <- R6::R6Class("LensViewer",
                     tag <- .snapshot_pointer(x)
                 }
             }
-            object$layers <- .resolve_layers(x, NULL, object$feat_type, object$spat_unit)
+            # Its messages were given when the object was checked (.resolve_object())
+            object$layers <- suppressMessages(
+                .resolve_layers(x, NULL, object$feat_type, object$spat_unit))
             object$images <- .pick_images(x, object$pick_images, object$layers$samples)
             private$project  <- src
             private$snapshot <- tag

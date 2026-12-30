@@ -22,7 +22,8 @@
 # Each sample's layers (.resolve_layers() of its child, at the child's own
 # spatial unit and feature type for the multi's `spat_unit` / `feat_type`)
 # and the 3 x 3 affine placing it. Samples without the spatial unit are left
-# out; a sample without the feature type is shown without points.
+# out; a sample without the feature type, or without its transcripts, is shown
+# without points.
 .resolve_multi_layers <- function(x, feat_type, spat_unit, stores = TRUE) {
     su_map <- x@mapping$spat_unit[[spat_unit]]
     if (is.null(su_map))
@@ -30,15 +31,24 @@
             paste(names(x@mapping$spat_unit), collapse = ", ")), call. = FALSE)
     ft_map <- if (!is.null(feat_type)) x@mapping$feat_type[[feat_type]]
     samples <- list()
+    no_tx <- character()
     for (s in names(x@objects)) {
         su <- su_map[[s]]
         if (is.null(su) || is.na(su)) next
         ft <- if (!is.null(ft_map) && !is.na(ft_map[[s]])) ft_map[[s]]
+        # The mapping also lists feature types a sample has only as expression
+        if (!is.null(ft) && !ft %in% names(x[[s]]@feat_info)) {
+            no_tx <- c(no_tx, s)
+            ft <- NULL
+        }
         layers <- .resolve_layers(x[[s]], NULL, ft, su, stores = stores)
         samples[[s]] <- c(list(name = s), layers)
     }
     if (!length(samples))
         stop(sprintf("[launch_lens] no sample has spat_unit '%s'", spat_unit), call. = FALSE)
+    if (length(no_tx))
+        message("[launch_lens] no transcripts of '", feat_type, "' in: ", toString(no_tx),
+            "; shown without points")
     # One cell layer: polygons when every sample has them, else locations
     poly <- vapply(samples, function(l) !is.null(l$gpolygons), NA)
     if (any(poly) && !all(poly)) {
