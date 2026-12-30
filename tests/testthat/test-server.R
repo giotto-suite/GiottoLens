@@ -71,12 +71,15 @@ test_that("the data is served under the data secret, and follows it when it chan
     routes <- lens_routes(list(m = root))
     app <- .lens_app(.viewer_dir(), tempdir(), routes, "tok", list())
     static <- function(p) !isTRUE(app$staticPaths[[p]]$options$exclude)
-    expect_setequal(names(app$staticPaths), c("/lens/tok", "/lens/tok/d/sec",
+    expect_setequal(names(app$staticPaths), c("/lens/tok", "/lens/tok/mcp", "/lens/tok/d/sec",
         "/lens/tok/d/sec/session", "/lens/tok/d/sec/files/m"))
-    # Only the bundle, session/ and a store's files/ come from the static thread
+    # Only the bundle, session/ and a store's files/ come from the static thread;
+    # the data and the assistant's MCP endpoint (adr/0051) reach R
     expect_identical(vapply(names(app$staticPaths), static, NA, USE.NAMES = FALSE),
-        names(app$staticPaths) != "/lens/tok/d/sec")
+        !names(app$staticPaths) %in% c("/lens/tok/d/sec", "/lens/tok/mcp"))
     req <- function(path) list(PATH_INFO = path, REQUEST_METHOD = "GET")
+    # No assistant running: no endpoint
+    expect_identical(app$call(req("/lens/tok/mcp/anything"))$status, 404L)
     expect_identical(app$call(req("/lens/tok/d/sec/data/m/f.bin"))$status, 200L)
     for (p in c("/lens/tok/data/m/f.bin", "/lens/tok/d/data/m/f.bin", "/lens/tok/d/other/data/m/f.bin",
                 "/lens/tok/d/sec/../sec/data/m/f.bin", "/lens/tok/d/se/data/m/f.bin"))

@@ -162,6 +162,52 @@ viewer$rules(code = TRUE)   # the lens_*() calls that recreate the selection
 In the viewer, chips in the selection bar along the bottom show the same rules with their
 counts; × drops one, and the bar's rules button hides them.
 
+### Claude in the viewer
+
+The Assistant panel (the tools rail's sparkles button) is a chat with Claude that acts on the
+viewer through these same methods; each step shows the R code it ran. It can look up columns,
+genes and their values, pull a gene's expression and summarise it by group, so "select the
+cluster where KRT17 is highest" works without naming the cluster. It also runs the viewer's
+workflow (`viewer$workflow()`, above): "remove low-quality cells, re-cluster at a lower
+resolution and label the cell types" adds and sets those steps, waits for them, reads the
+markers and labels the clusters. The steps stay in the Workflow panel and the results are new
+columns in the viewer. From R:
+
+```r
+viewer$chat("colour by leiden_clus, select cluster 3 and zoom to it")
+viewer$chat_history()$code   # the R code of each step, to rerun or adapt
+viewer$chat_reset()          # a new conversation; the last one stays saved
+viewer$chats()               # saved chats, kept in the project's lens/chats/
+viewer$chat_history(id)      # one saved chat, with its R code
+viewer$chat_delete(id)       # delete one
+viewer$columns()             # the metadata columns, as the assistant sees them
+viewer$workflow()$steps()         # the workflow steps it ran
+g2 <- viewer$workflow()$gobject() # the object with the new clusters and labels
+```
+
+It runs headless [Claude Code](https://claude.com/claude-code) (`claude -p`) signed in with
+your own account, given the viewer's tools and nothing else: no shell, no files, no other
+servers. **What you type and what its tools return (column and gene names, counts, expression
+summaries, screenshots) is sent to Anthropic**; see [SECURITY.md](SECURITY.md).
+
+To set it up, open the Assistant panel: its setup dialog shows what is missing, installs
+processx, lets you pick the model (Opus, Sonnet or Haiku) and asks you to accept the data
+notice before the first chat. The same from R:
+
+1. Install Claude Code ([claude.com/claude-code](https://claude.com/claude-code)) and sign in
+   once in a terminal: `claude auth login`. An API key works too: set `ANTHROPIC_API_KEY`
+   in R (`Sys.setenv()`, or in `~/.Renviron`).
+2. In R:
+
+```r
+lens_assistant_setup()                                   # what is set up, and the notice
+lens_assistant_setup(install = TRUE)                     # install processx
+lens_assistant_setup(model = "sonnet", accept = TRUE)    # pick the model, accept the notice
+```
+
+GiottoLens finds `claude` on the PATH or where its installers put it (`~/.local/bin`,
+Homebrew); otherwise set `options(GiottoLens.claude_bin = "/path/to/claude")`.
+
 ## Viewer
 
 - **Navigation:** drag or the wheel to pan and zoom; the − and + buttons in the bottom right corner

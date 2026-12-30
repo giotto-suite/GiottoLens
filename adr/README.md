@@ -96,3 +96,5 @@ Not bug fixes, behaviour-preserving refactors or naming conventions (AGENTS.md
 | [0045](0045-a-gmulti-is-one-object-its-samples-placed-per-tile.md) | A giottoMulti is shown as one object, its samples placed per tile | Proposed | 2026-12-18 |
 | [0046](0046-several-spatial-views-each-may-show-one-sample.md) | Several spatial views share the cells; each has its own camera, rule and sample | Proposed | 2026-12-18 |
 | [0050](0050-workflows-replace-the-analysis-panel.md) | Workflows replace the Analysis panel | Proposed | 2026-12-30 |
+| [0051](0051-assistant-is-headless-claude-code-driving-the-r-api.md) | The assistant is headless Claude Code driving the R API through an MCP endpoint | Proposed | 2026-12-08 |
+| [0052](0052-assistant-chats-saved-as-json-in-the-project.md) | Assistant chats are saved as JSON in the project, shown read-only | Proposed | 2026-12-10 |

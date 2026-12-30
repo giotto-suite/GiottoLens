@@ -99,6 +99,11 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-compare_selections}{\code{LensViewer$compare_selections()}}
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
     \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
+    \item \href{#method-LensViewer-chat}{\code{LensViewer$chat()}}
+    \item \href{#method-LensViewer-chat_history}{\code{LensViewer$chat_history()}}
+    \item \href{#method-LensViewer-chat_reset}{\code{LensViewer$chat_reset()}}
+    \item \href{#method-LensViewer-chats}{\code{LensViewer$chats()}}
+    \item \href{#method-LensViewer-chat_delete}{\code{LensViewer$chat_delete()}}
     \item \href{#method-LensViewer-push_panel}{\code{LensViewer$push_panel()}}
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
     \item \href{#method-LensViewer-panels}{\code{LensViewer$panels()}}
@@ -1822,6 +1827,122 @@ columns of the viewer.
     The workflow (an internal R6 object: \code{add()},
 \code{add_template()}, \code{set()}, \code{move()}, \code{remove()}, \code{add_node()},
 \code{connect()}, \code{run()}, \code{start()}, \code{code()}, \code{gobject()})
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-chat"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-chat}{}}}
+\subsection{\code{LensViewer$chat()}}{
+  Ask the viewer's assistant (Claude, adr/0051): the same
+conversation as the page's Assistant panel, which shows it. Claude
+acts on the viewer through its tools (the methods of this class);
+\code{chat_history()} gives the R code of each call. Runs headless
+Claude Code (\code{claude -p}) with your own sign-in, started on first
+use; it has the viewer's tools only. Needs the processx package
+and the \code{claude} CLI (or \code{options(GiottoLens.claude_bin =)}), and
+your acceptance of its data notice: what you type and what its
+tools return are sent to Anthropic. See \code{\link[=lens_assistant_setup]{lens_assistant_setup()}},
+which also picks the model (default \code{"opus"}).
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$chat(text, wait = TRUE, timeout = 600)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{text}}{What to ask}
+      \item{\code{wait}}{Wait for the answer and print it; \code{FALSE} returns at once
+(the page shows the answer)}
+      \item{\code{timeout}}{Seconds to wait}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The answer's text, invisibly (\code{wait = FALSE}: the viewer).
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-chat_history"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-chat_history}{}}}
+\subsection{\code{LensViewer$chat_history()}}{
+  The conversation with the assistant so far, or a
+saved one
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$chat_history(id = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{A saved chat's id, from \code{chats()}; \code{NULL} for the
+conversation under way}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A data.frame, one row per turn: \code{role} (\code{"user"} or
+\code{"assistant"}), \code{text}, \code{tools} (the tools called) and \code{code} (the
+R code they ran, one call per line).
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-chat_reset"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-chat_reset}{}}}
+\subsection{\code{LensViewer$chat_reset()}}{
+  Start a new conversation with the assistant (the
+page's panel is cleared too); the next \code{chat()} starts it. The
+one ended stays saved: see \code{chats()}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$chat_reset()}
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-chats"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-chats}{}}}
+\subsection{\code{LensViewer$chats()}}{
+  The saved conversations with the assistant (adr/0052).
+Each chat is saved as it goes, as JSON in \verb{lens/chats/} of the
+project shown, or, for an object not in a project, in
+\code{tools::R_user_dir("GiottoLens", "data")}'s \verb{chats/} folder (option
+\code{GiottoLens.chat_dir}). They stay on this machine unless that
+folder is synced. The page's Assistant panel lists the same chats.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$chats()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A data.frame, the latest first: \code{id}, \code{title} (the first
+message), \code{created}, \code{updated}, \code{messages} (the number typed) and
+\code{model}. Read one with \code{chat_history(id)}.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-chat_delete"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-chat_delete}{}}}
+\subsection{\code{LensViewer$chat_delete()}}{
+  Delete a saved conversation with the assistant. Deleting
+the conversation under way also starts a new one.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$chat_delete(id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{The chat's id, from \code{chats()}}
+    }
+    \if{html}{\out{</div>}}
   }
 }
 

@@ -93,6 +93,10 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
     { id: 'import_dir', label: 'New projects folder', kind: 'text', placeholder: 'folder of the project open',
       title: 'Folder the new-project dialog starts in; empty, the folder of the project open.' },
   ] }] },
+  { title: 'Assistant', groups: [{ title: null, items: [
+    { id: 'assistant_model', label: 'model', kind: 'select', options: ['opus', 'sonnet', 'haiku'],
+      title: 'the model of the Assistant panel and viewer$chat(); a chat under way keeps its model (lens_assistant_setup(model =))' },
+  ] }] },
   { title: 'Developer', groups: [{ title: null, items: [
     { id: 'perf_monitor', label: 'Performance monitor', kind: 'select', options: ['off', 'on'],
       title: 'Frame rate, drawing and loading figures over the spatial view, with the benchmark (viewer$perf(), viewer$benchmark()).' },
