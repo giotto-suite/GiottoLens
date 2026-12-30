@@ -14,9 +14,6 @@ test_that("Spatial genes code follows the method and gene set", {
     code <- st$code(list(method = "geary", feats = "all", percentage_rank = 30), list())
     expect_identical(code, paste0('sg <- spatialAutoCor(g, method = "geary", expression_values = ',
         '"normalized", spatial_network_name = "spatial_network", return_gobject = FALSE)'))
-    code <- st$code(list(method = "silhouette", feats = "hvf", percentage_rank = 30), list())
-    expect_match(code, 'silhouetteRank(g, expression_values = "normalized", subset_genes = feats)',
-        fixed = TRUE)
     p <- .analysis_entry_spatial_genes()$steps$sg_genes$params
     basic <- Filter(function(q) !isTRUE(q$advanced), p)
     expect_identical(vapply(basic, `[[`, "", "default"), c("binspect_kmeans", "all", "30"))
@@ -28,8 +25,7 @@ test_that("Spatial genes advanced settings have Giotto's defaults", {
     expect_identical(ids, c("adjust_method", "implementation", "do_fisher_test", "kmeans_algo",
         "nstart", "iter_max", "extreme_nr", "sample_nr", "seed", "reduce_network", "calc_hub",
         "hub_min_int", "get_av_expr", "get_high_expr", "group_size", "spatial_network_k",
-        "summarize", "null", "covariate", "n_groups", "weighted", "metric", "rbp_p",
-        "examine_top"))
+        "summarize", "null", "covariate", "n_groups", "weighted"))
     p <- .default_p(st)
     expect_identical(p$adjust_method, "fdr")
     expect_identical(p$implementation, "fast")
@@ -43,12 +39,9 @@ test_that("Spatial genes advanced settings have Giotto's defaults", {
     expect_identical(p$null, "permutation")
     expect_identical(p$covariate, "libsize")
     expect_identical(p$n_groups, 10L)
-    expect_identical(p$metric, "euclidean")
-    expect_identical(p$rbp_p, 0.95)
-    expect_identical(p$examine_top, 0.3)
-    for (m in c("binspect_kmeans", "binspect_rank", "moran", "geary", "silhouette")) {
+    for (m in c("binspect_kmeans", "binspect_rank", "moran", "geary")) {
         p$method <- m
-        expect_false(grepl("adjust_method|implementation|seed|null|weighted|metric|rbp_p",
+        expect_false(grepl("adjust_method|implementation|seed|null|weighted",
             st$code(p, list())), info = m)
     }
     imp <- .par(st, "implementation")
@@ -114,13 +107,6 @@ test_that("Spatial genes code includes advanced values that differ from the defa
     expect_identical(st$code(p, list()), paste0('sg <- spatialAutoCor(g, method = "geary", ',
         'expression_values = "normalized", spatial_network_name = "spatial_network", ',
         'weighted = TRUE, return_gobject = FALSE)'))
-    p <- .default_p(st)
-    p$method <- "silhouette"
-    p$metric <- "cityblock"
-    p$rbp_p <- 0.9
-    p$examine_top <- 0.2
-    expect_identical(st$code(p, list()), paste0('sg <- silhouetteRank(g, expression_values = ',
-        '"normalized", metric = "cityblock", rbp_p = 0.9, examine_top = 0.2)'))
 })
 
 test_that("advanced values reach the Giotto calls", {
@@ -132,7 +118,7 @@ test_that("advanced values reach the Giotto calls", {
             adj.p.value = c(0.02, 0.2))
     }
     local_mocked_bindings(binSpect = capture, spatialAutoCor = capture,
-        silhouetteRank = capture, .package = "Giotto")
+        .package = "Giotto")
     local_mocked_bindings(fDataDT = function(g) data.frame(feat_ID = c("A", "B")),
         .package = "GiottoClass")
     st <- .analysis_catalog()$spatial_genes$steps$sg_genes
@@ -188,15 +174,6 @@ test_that("advanced values reach the Giotto calls", {
     expect_false(any(c("null", "covariate", "n_groups") %in% names(got)))
     expect_true(got$weighted)
 
-    p <- .default_p(st)
-    p$method <- "silhouette"
-    p$metric <- "cityblock"
-    p$rbp_p <- 0.9
-    p$examine_top <- 0.2
-    res(NULL, p, NULL)
-    expect_identical(got[c("metric", "rbp_p", "examine_top")],
-        list(metric = "cityblock", rbp_p = 0.9, examine_top = 0.2))
-
     cm <- .analysis_catalog()$coexpression$steps
     run <- cm$cm_genes$run
     environment(run) <- environment(res)
@@ -242,6 +219,53 @@ test_that("Spatial genes views build tables and panels", {
 
     expect_identical(out$panels[[1L]]$spec$params[[1L]]$name, "pick")
     expect_identical(st$pick(list(gene = list("B")), list(), list()), list(feature = "B"))
+})
+
+# ── Saved settings ──────────────────────────────────────────────────────────
+
+test_that("settings saved with silhouetteRank restore without it", {
+    r <- lens_analysis_rig(analyses = "spatial_genes", start = FALSE)
+    on.exit(r$done(), add = TRUE)
+    a <- r$a
+    a$save_settings("old")
+    f <- tempfile(fileext = ".json")
+    a$write_settings(f)
+    j <- jsonlite::read_json(f, simplifyVector = FALSE)
+    write <- function(method) {
+        j$sets$old$values$sg_genes <- utils::modifyList(j$sets$old$values$sg_genes,
+            list(method = method, feats = "hvf", metric = "euclidean", rbp_p = "0.95",
+                examine_top = "0.3"))
+        jsonlite::write_json(j, f, auto_unbox = TRUE, null = "null", digits = NA)
+        a$read_settings(f)
+    }
+    now <- function() a$params()$sg_genes
+
+    # Another method: the settings of silhouetteRank go without a word
+    write("geary")
+    expect_no_warning(a$restore_settings("old"))
+    expect_identical(now()$method, "geary")
+    expect_identical(now()$feats, "hvf")
+    expect_false(any(c("metric", "rbp_p", "examine_top") %in% names(now())))
+
+    # silhouetteRank itself: one warning, the method stays, the rest is restored
+    a$set("sg_genes", method = "moran", feats = "all")
+    write("silhouette")
+    w <- capture_warnings(a$restore_settings("old"))
+    expect_identical(w, paste("[LensAnalysis] silhouetteRank is no longer available;",
+        "sg_genes$method stays moran"))
+    expect_identical(now()$method, "moran")
+    expect_identical(now()$feats, "hvf")
+    expect_error(a$set("sg_genes", method = "silhouette"), "must be one of")
+
+    # Restored from the page: the warning is its log's one entry
+    n <- length(r$priv$log_entries)
+    expect_no_warning(r$priv$for_page("analysis_settings",
+        a$handle("analysis_settings", list(action = "restore", name = "old"))))
+    new <- r$priv$log_entries[-seq_len(n)]
+    expect_length(new, 1L)
+    expect_identical(new[[1L]]$action, "warning")
+    expect_match(new[[1L]]$detail$message, "^silhouetteRank is no longer available")
+    expect_length(new[[1L]]$detail$items, 1L)
 })
 
 # ── Runs ────────────────────────────────────────────────────────────────────
