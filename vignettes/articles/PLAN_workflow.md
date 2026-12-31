@@ -281,7 +281,8 @@ Slices:
      (phase 4) can be value nodes with an input the same way. Not yet: suggestions from a
      marker list (an Automatic types step, PAGE or hypergeometric, whose result the labels
      node reads as a second input), and carrying labels over when clusters change.
-5. **Rename the old tab "analyses"**, then retire it once the templates cover it.
+5. **Rename the old tab "analyses"**, then retire it once the templates cover it. Done
+   (2026-12-30, adr/0050): removed with `viewer$analysis()`; Automatic types was not ported.
 
 Status (2026-11-25; committed in 6d6d101 and d231eeb):
 - Slice 1 done: `.selection_param()` (value = a saved selection's name, `<id>_name` derived; key =

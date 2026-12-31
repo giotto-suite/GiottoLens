@@ -491,7 +491,7 @@ export function closeView(id: string): void {
   focusView(null);
   const p = dock.getPanel(id);
   if (p) dock.removePanel(p);
-  // The Analysis tray may have widened again as the view went (its outline):
+  // The workflow tray may have widened again as the view went (its outline):
   // the dock's size now, not at its resize observer, or the sizes given back
   // would be scaled to the old one
   if (dockHost) dock.layout(dockHost.clientWidth, dockHost.clientHeight);

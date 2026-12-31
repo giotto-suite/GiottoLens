@@ -615,8 +615,7 @@ test_that("the Steps view takes steps dragged in from the library and runs them"
     expect_true(browser_wait(br, "!!document.querySelector('.r-status.connected')"))
     br$js("document.querySelector('[data-panel=tools] [data-act=analysis]').click()")
     expect_true(browser_wait(br,
-        "!!document.querySelector('#drawer.open [data-panel=analysis] [data-mode=workflow]')", 30))
-    br$js("document.querySelector('[data-panel=analysis] [data-mode=workflow]').click()")
+        "!!document.querySelector('#drawer.open [data-panel=analysis]')", 30))
     expect_true(pump_until(function() !is.null(priv$lens_workflow) && priv$lens_workflow$ready(), 60))
     expect_true(browser_wait(br, "window.__giottolens.workflow()?.ready === true", 30))
     br$js("document.querySelector('[data-panel=analysis] .wf-libbtn').click()")
@@ -1219,7 +1218,7 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
 
     # The workflow module: its view alone in the data area (a pane of its own,
     # no tab bar), the step library in the tray, a control per section; the
-    # Analysis tray shows the glyphs
+    # workflow tray shows the glyphs
     sizes <- "JSON.stringify([...document.querySelectorAll('#dock .dv-groupview')].map(g => [Math.round(g.getBoundingClientRect().width), Math.round(g.getBoundingClientRect().height)]))"
     before <- br$js(sizes)
     br$js("document.querySelector('.drawer-head [data-wfmode=full]').click()")
@@ -1229,7 +1228,7 @@ test_that("the workflow editor is a module: pans and zooms, the library in the t
         return !!g && g.querySelectorAll('.dv-tab').length === 1 &&
           getComputedStyle(g.querySelector('.dv-tabs-and-actions-container')).display === 'none'; })()"))
     expect_identical(br$js("window.__giottolens.store.getState().module"), "workflow")
-    # Entered from the Analysis tray: not in the modules menu, nor lighting its button
+    # Entered from the workflow tray: not in the modules menu, nor lighting its button
     expect_false(br$js("document.querySelector('[data-panel=tools] [data-act=modules]').classList.contains('active')"))
     expect_false(module_available(br, "workflow"))
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=library] .wf-lib-item[data-step=cluster]')"))

@@ -41,8 +41,6 @@
     de_values = list(type = "text", default = "normalized"),
     color_by = list(type = "text", default = ""),
     threads = list(type = "number", default = 4L, min = 1, max = 256, integer = TRUE),
-    history = list(type = "number", default = 10L, min = 1, max = 1000, integer = TRUE),
-    network_dir = list(type = "text", default = ""),
     import_dir = list(type = "text", default = ""),
     perf_monitor = list(type = "choice", default = "off", choices = c("off", "on")),
     overview = list(type = "choice", default = "on", choices = c("on", "off"))
@@ -202,10 +200,8 @@
 #'   the object has them.
 #' * `color_by`: comma-separated metadata columns; cells are colored by the
 #'   first one present when a viewer starts without saved settings.
-#' * `threads`, `history`, `network_dir`: defaults of
-#'   [LensViewer] `$analysis()` `threads`, of option
-#'   `GiottoLens.analysis_history` and of `network_dir` (empty: the user
-#'   cache).
+#' * `threads`: threads an import ([LensViewer] `$import_dataset()`) runs
+#'   with.
 #' * `import_dir`: the folder the start page's new-project dialog starts in,
 #'   and the one a project from [LensViewer] `$import_dataset()` goes in when
 #'   it is given none (empty: the folder of the project open; with no project

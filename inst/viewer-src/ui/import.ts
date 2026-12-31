@@ -290,7 +290,7 @@ export function drawImportForm(root: HTMLElement, formHost: HTMLElement, form: I
   const analyzeCell = el('div', 'imp-cell');
   analyzeCell.append(analyze);
   const analyzeLab = el('label', 'imp-label', 'Run Preprocessing');
-  analyzeLab.title = 'start the Analysis panel\'s Preprocessing when the imported snapshot opens';
+  analyzeLab.title = 'add the Preprocessing template to the workflow and run it when the imported snapshot opens';
   let snap = target.snapshot;
   if (!snap) {
     parts.push(el('div', 'start-label', 'Snapshot'));

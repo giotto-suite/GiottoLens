@@ -561,8 +561,7 @@ test_that("import_dataset() imports a Xenium folder and opens it", {
     info <- GiottoDisk::snapshotInfo(priv$project)
     expect_identical(info$creator[info$name == "imported"], "GiottoLens")
     # analyze = TRUE: Preprocessing starts once the snapshot is shown
-    expect_true(pump_until(function() !is.null(priv$lens_analysis), 120))
-    expect_true(get("private", priv$lens_analysis$.__enclos_env__)$started)
+    expect_true(pump_until(function() "filter" %in% priv$lens_workflow$steps()$id, 120))
     expect_null(priv$analyze_next)
 })
 

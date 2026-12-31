@@ -1,5 +1,17 @@
 # GiottoLens (development version)
 
+* The Analysis panel is removed, with `viewer$analysis()` and `LensAnalysis`: analyses are run
+  as workflows, which are no longer experimental. The tools rail's button opens the workflow
+  panel, `viewer$workflow()` does from R, and the old analyses are templates of its library.
+  "Run Preprocessing" on an import (`import_dataset(analyze = TRUE)`) adds the Preprocessing
+  template to the workflow and runs it. Not in workflows: Automatic types (PAGE or
+  hypergeometric labels from a marker list), the number of niches or co-expression modules
+  chosen by silhouette width, History, settings files, running on a region without a saved
+  selection, coloring clusters as their cell type, QC and feature defaults by platform and
+  number of features, and spatial networks kept between sessions. The preferences `history`
+  and `network_dir` go too; `threads` is for imports.
+* A workflow asked for from R before a page is connected, or while it reloads, opens its panel
+  once the page is ready.
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.

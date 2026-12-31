@@ -1,9 +1,7 @@
 # ── Step library (experimental, see workflow.R) ─────────────────────────────
 #
-# Ported from the Preprocessing and Spatial interactions analyses (LensAnalysis
-# steps): the same Giotto calls and parameters, with what one read from those above it
-# (.pre_names(), .values_of()) turned into item parameters. Each declares what
-# it reads (`reads`), so a change above that it does not read leaves it done.
+# Each step declares what it reads (`reads`), so a change above that it does not
+# read leaves it done.
 # A step whose verb works by several methods offers them from a menu
 # (`.methods()`); the methods are Giotto's param classes and their ids.
 
@@ -711,6 +709,13 @@
 # standard method makes them.
 .template_preprocess <- function() list(id = "preprocess", label = "Preprocessing",
     brief = "QC, normalization, PCA, clusters, their markers and UMAP.",
+    description = paste(
+        "Filters cells and features, normalizes expression, finds highly variable",
+        "features, runs PCA, clusters the cells on a nearest network, finds the marker",
+        "genes of each cluster, runs UMAP and groups the clusters into cell types."),
+    inputs = "raw expression",
+    outputs = c("QC values, clusters, UMAP coordinates and cell types (cell metadata)",
+        "marker genes of each cluster"),
     steps = c(list(list(step = "filter"), list(step = "process", operations = list(
             list(op = "normalize", params = list(method = "library")),
             list(op = "normalize", params = list(method = "log"))))),
@@ -722,21 +727,49 @@
 
 .template_interactions <- function() list(id = "interactions", label = "Spatial interactions",
     brief = "Which groups of cells are neighbors more or less often than by chance.",
+    description = paste(
+        "Links each cell to its neighbors in a spatial network and counts the links",
+        "between each pair of cell groups. The counts are compared with random",
+        "relabelings of the cells: a log2 enrichment above 0 means two groups are",
+        "neighbors more often than chance, below 0 less often."),
+    inputs = c("a grouping of the cells, such as clusters or cell types", "spatial locations"),
+    outputs = "log2 enrichment and p-values for each pair of groups",
     steps = lapply(c("spatial_network", "proximity"), function(k) list(step = k)))
 
-# The catalog's other analyses, as templates added below Preprocessing (or on
+# Analyses added below Preprocessing (or on
 # an object that has clusters or cell types already)
 .template_spatial_genes <- function() list(id = "spatial_genes", label = "Spatial genes",
     brief = "Which genes are expressed in spatial patterns across the tissue.",
+    description = paste(
+        "Links each cell to its neighbors in a spatial network and tests every gene",
+        "for spatial clustering of its expression with Moran's I, Geary's C or binSpect.",
+        "A small adjusted p-value means the pattern is unlikely under random placement",
+        "of the cells."),
+    inputs = c("normalized expression", "spatial locations",
+        "optional: highly variable features (hvf column)"),
+    outputs = "genes with scores and adjusted p-values",
     steps = lapply(c("spatial_network", "spatial_genes"), function(k) list(step = k)))
 
 .template_coexpression <- function() list(id = "coexpression",
     label = "Spatial co-expression modules",
     brief = "Modules of spatial genes expressed together, and where each module is high.",
+    description = paste(
+        "Finds spatial genes with binSpect, averages each cell's expression with its",
+        "neighbors' in a spatial network, correlates the genes on the smoothed values and",
+        "clusters them into modules. Each module gets a score per cell."),
+    inputs = c("normalized expression", "spatial locations"),
+    outputs = c("the module of each gene", "module scores (cell metadata)"),
     steps = list(list(step = "spatial_network"),
         list(step = "spatial_genes", params = list(method = "binspect")),
         list(step = "coexpression")))
 
 .template_niches <- function() list(id = "niches", label = "Niches",
     brief = "Groups the cells by the mix of cell types around them.",
+    description = paste(
+        "Links each cell to its neighbors in a spatial network and computes the proportion",
+        "of each cell group around it. k-means clustering of these proportions gives the",
+        "niches."),
+    inputs = c("a grouping of the cells, such as clusters or cell types", "spatial locations"),
+    outputs = c("the niche of each cell (cell metadata)",
+        "mean proportion of each group per niche"),
     steps = lapply(c("spatial_network", "composition", "niches"), function(k) list(step = k)))

@@ -31,7 +31,7 @@ import { initToolsRail } from './panels/tools.ts';
 import { initDrawer, showDrawer, closeDrawer } from './panels/drawer.ts';
 import { initModules, applyModule } from './panels/modules.ts';
 import { initSaved, savedList } from './panels/saved.ts';
-import { initAnalysis, analysisModel } from './panels/analysis.js';
+import { initAnalysis } from './panels/analysis.js';
 import { workflowModel } from './panels/workflow.ts';
 import { spatialView, spatialViews } from './spatial/current.ts';
 import { initInput } from './ui/input.js';
@@ -225,7 +225,7 @@ async function main() {
     prefetchColumns();
   });
 
-  // Analysis: the panel opens when R starts one (viewer$analysis())
+  // Workflow: the panel opens when R asks for it (viewer$workflow())
   initAnalysis({ place: () => showDrawer('analysis') });
   onMessage('add_image', ({ entry }) => addImage(entry));
 
@@ -313,7 +313,7 @@ function showEmpty(project) {
 
 // Handles for tests and debugging from the browser console
 window.__giottolens = { state, store, actions, dataUrl, panel: panelHandle, saved: savedList,
-  analysis: analysisModel, workflow: workflowModel, get spatial() { return spatialView(); }, get views() { return spatialViews(); },
+  workflow: workflowModel, get spatial() { return spatialView(); }, get views() { return spatialViews(); },
   get log() { return logEntries(); } };
 
 main().catch(err => {

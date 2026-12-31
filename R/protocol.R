@@ -1,7 +1,7 @@
 # ── Viewer → R messages ──────────────────────────────────────────────────────
 
 # Bump with PROTOCOL in inst/viewer-src/core/comms.js
-.lens_protocol <- 18L
+.lens_protocol <- 19L
 
 # Message types the viewer sends; anything else arriving on the socket is
 # dropped. `on()` callbacks can be registered for the first two. `hello` is
@@ -9,9 +9,6 @@
 .lens_inbound_types <- c("cell_selection", "annotations_update", "hello",
     "ready", "reply", "client_error", "log", "config", "panel_closed",
     "registration_update", "set_column_type", "ask", "close", "panel_pick",
-    "analysis_param", "analysis_labels",
-    "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
-    "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
     "workflow_open", "workflow_add", "workflow_move", "workflow_remove", "workflow_set", "workflow_run",
     "workflow_cancel", "workflow_op_add", "workflow_op_move", "workflow_op_remove", "workflow_op_set",
     "workflow_node_add", "workflow_node_set", "workflow_node_rename", "workflow_node_remove", "workflow_connect",
@@ -26,9 +23,6 @@
 # reloaded since the last set_object() (adr/0017)
 .lens_object_types <- c("cell_selection", "annotations_update", "config",
     "panel_closed", "registration_update", "set_column_type", "panel_pick",
-    "analysis_param", "analysis_labels",
-    "analysis_cancel", "analysis_settings", "analysis_region", "analysis_run",
-    "analysis_add", "analysis_remove", "analysis_history", "analysis_feature", "analysis_open",
     "workflow_open", "workflow_add", "workflow_move", "workflow_remove", "workflow_set", "workflow_run",
     "workflow_cancel", "workflow_op_add", "workflow_op_move", "workflow_op_remove", "workflow_op_set",
     "workflow_node_add", "workflow_node_set", "workflow_node_rename", "workflow_node_remove", "workflow_connect",

@@ -1,9 +1,9 @@
-// The workflow editor (experimental): the workflow of steps at full size, to
+// The workflow editor: the workflow of steps at full size, to
 // pan and zoom, with its value nodes and wires. A dock view (dock.ts TYPES,
 // `workflow`) shown by the workflow module (modules.ts, adr/0031): the data
 // area shows it alone and the tray offers the library, one page whose headers
 // the tray's rail lists (workflow.ts createLibPage()), so the tray's rail,
-// width and fold work as for any module. The Analysis tray shows the glyphs as its outline;
+// width and fold work as for any module. The workflow tray shows the glyphs as its outline;
 // a glyph brings its step into view here. The spine is one node, moved by its
 // head. Steps dragged in drop in its gaps, or beside them into the nearest gap
 // within SNAP. The camera and the spine's place are saved with the config

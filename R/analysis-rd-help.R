@@ -3,8 +3,7 @@
 # A parameter whose value a step passes straight to an argument of a function
 # (`fun(arg = p$param)`, also through a local variable, an argument list for
 # do.call() or `...`) takes that argument's text from the function's help
-# file, read from the installed package. The text of `.analysis_help_<id>()`
-# is kept for the others. When the parameter's default differs from the
+# file, read from the installed package. When the parameter's default differs from the
 # argument's default, the help names the GiottoLens default. A parameter with
 # `own_help = TRUE` keeps its own text.
 

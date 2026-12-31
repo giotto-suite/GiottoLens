@@ -1,21 +1,21 @@
 // The left tray (adr/0032): a workbench panel beside the tools rail, outside
 // the dock, as the controls' tray is at the right edge. One panel at a time,
-// opened and closed by its rail button (panels/tools.ts) or by R; the Analysis
-// panel today. Its right edge drags its width. Which panel is open and the
+// opened and closed by its rail button (panels/tools.ts) or by R; the workflow
+// panel today, whose id is `analysis`: saved layouts name it so. Its right edge drags its width. Which panel is open and the
 // width are saved with the config (store `drawer`, `drawerWidth`). The panels
 // toggle hides it with the right tray; a module leaves it as it is.
 //
 // The panel is built the first time it opens and keeps its DOM while closed,
 // catching up in show() when opened again.
 //
-// A panel can have a narrow form (the Analysis panel's workflow as glyphs): it
+// A panel can have a narrow form (the workflow as glyphs): it
 // says when it shows it (`ctx.setNarrow()`), and the tray is then a strip
 // without its head. Dragging the edge left past MIN_WIDTH - SNAP asks the
 // panel for it (`handle.narrow(true)`); dragging a strip right by SNAP asks it
 // back. The width dragged stays the wide form's.
 //
 // A panel may put buttons of its own in the head (`ctx.setTools()`, the
-// Analysis panel's layout and expand buttons) in place of its close button:
+// workflow panel's layout and expand buttons) in place of its close button:
 // it is then closed by its rail button.
 import { state } from '../core/state.js';
 import { store, actions } from '../core/store.ts';
@@ -40,9 +40,9 @@ interface DrawerPanel {
   title: string;
   available(): boolean;
 }
-// A giotto object shown: R has a catalog, and an analysis can run on it
+// A giotto object shown: R has a catalog, and a workflow can run on it
 const DRAWERS = {
-  analysis: { create: createAnalysisPanel, title: 'analysis',
+  analysis: { create: createAnalysisPanel, title: 'workflow',
               available: () => !!state.cells && !!state.manifest?.catalog },
 } satisfies Record<string, DrawerPanel>;
 export type DrawerId = keyof typeof DRAWERS;

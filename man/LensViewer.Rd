@@ -97,7 +97,6 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-restore_selection}{\code{LensViewer$restore_selection()}}
     \item \href{#method-LensViewer-compare_selections}{\code{LensViewer$compare_selections()}}
     \item \href{#method-LensViewer-de_results}{\code{LensViewer$de_results()}}
-    \item \href{#method-LensViewer-analysis}{\code{LensViewer$analysis()}}
     \item \href{#method-LensViewer-workflow}{\code{LensViewer$workflow()}}
     \item \href{#method-LensViewer-push_panel}{\code{LensViewer$push_panel()}}
     \item \href{#method-LensViewer-remove_panel}{\code{LensViewer$remove_panel()}}
@@ -183,7 +182,7 @@ with \code{keep = TRUE}.
       \item{\code{x, gpolygons, feat_type, spat_unit, images, image_files, mark, project}}{As in \code{\link[=launch_lens]{launch_lens()}}}
       \item{\code{discard}}{Whether to drop the current object's work not saved
 (rules, annotations, saved selections, pushed panels, added images, an image
-registration, an analysis). With any and \code{discard = FALSE}
+registration, a workflow). With any and \code{discard = FALSE}
 (default), nothing changes and an error names them; save them
 first with \code{save()}.}
     }
@@ -347,8 +346,8 @@ as \code{qv_threshold} or \code{load_images} (Visium, Visium HD and Stereo-seq: 
 \verb{import*()} and \code{create_gobject()}); the others take its defaults}
       \item{\code{description}}{Description of the snapshot, or \code{NULL}}
       \item{\code{open}}{Whether to show the snapshot when the import ends}
-      \item{\code{analyze}}{Whether to start Preprocessing (\code{analysis()$run()})
-when the snapshot is shown; needs \code{open}}
+      \item{\code{analyze}}{Whether to add the Preprocessing template to the
+workflow and run it when the snapshot is shown; needs \code{open}}
       \item{\code{discard}}{As in \code{set_object()}, for \code{open}}
       \item{\code{wait}}{Whether to wait for the import. \code{FALSE} returns the job
 id at once (\code{jobs()}, \code{cancel_job()}).}
@@ -370,8 +369,7 @@ rules, annotations, saved selections, pushed panels and metadata, column
 types, added images, an image registration, comparisons and the
 viewer's settings, with the snapshot shown, which is kept
 (\code{keep = TRUE}). Written to \verb{lens/<name>.<id>/} in the project
-(adr/0026). An analysis is not saved yet. Open it again with
-\code{open_save()}.
+(adr/0026). Open it again with \code{open_save()}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{LensViewer$save(name, description = NULL, labels = NULL, overwrite = FALSE)}
@@ -1767,73 +1765,14 @@ the table of comparison \code{id}
 }
 
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-LensViewer-analysis"></a>}}
-\if{latex}{\out{\hypertarget{method-LensViewer-analysis}{}}}
-\subsection{\code{LensViewer$analysis()}}{
-  The analysis of the object shown (adr/0021): a
-\link{LensAnalysis}, made by the first call and kept until another
-object is shown. The viewer's Analysis panel, in the left tray,
-shows it, and opens when it is made here; opening the panel from
-the tools rail's analysis button makes it too. Nothing runs until a step is run or a parameter set.
-Arguments given to a later call apply to the analysis there is.
-  \subsection{Usage}{
-    \if{html}{\out{<div class="r">}}
-    \preformatted{LensViewer$analysis(
-  params = NULL,
-  cell_markers = NULL,
-  analyses = NULL,
-  settings = NULL,
-  threads = .lens_pref("threads"),
-  network_dir = .default_network_dir()
-)}
-    \if{html}{\out{</div>}}
-  }
-  \subsection{Arguments}{
-    \if{html}{\out{<div class="arguments">}}
-    \describe{
-      \item{\code{params}}{Parameter values: a list by step of lists by
-parameter, e.g. \code{list(filter = list(min_det_feats_per_cell = 20))}.
-Menu parameters take one of their choices; number parameters
-(thresholds, PCs, resolution, ...) any number in their range, typed
-in the viewer the same way. Parameters left out take Giotto's
-defaults; on GiottoDisk expression, z-score scaling and the
-normalization methods other than \code{"standard"} are not offered.}
-      \item{\code{cell_markers}}{Marker genes for the Automatic types step: a
-named list (cell type -> genes), a data.frame with the cell type in
-its first column and a gene in its second, or the path of such a
-CSV file. Left out, the step is blocked until one is given.}
-      \item{\code{analyses}}{Ids of the analyses to include besides
-Preprocessing; see \link{LensAnalysis} \verb{$catalog()}.}
-      \item{\code{settings}}{A JSON file written by \link{LensAnalysis}
-\verb{$write_settings()}; its saved settings are listed in the viewer,
-ready to restore.}
-      \item{\code{threads}}{Threads for UMAP and data.table in the jobs' process,
-for a new analysis. Default: preference \code{threads} (see
-\code{\link[=lens_preferences]{lens_preferences()}}), else 4.}
-      \item{\code{network_dir}}{Folder where spatial networks are saved, for a
-new analysis. A network is read from it when an analysis asks for
-one with the same cells, cell coordinates and network settings, in
-this or a later session. \code{NULL} keeps networks for the session
-only. Default: option \code{GiottoLens.network_dir}, else preference
-\code{network_dir} (see \code{\link[=lens_preferences]{lens_preferences()}}), else \code{networks} in
-\code{\link[tools:R_user_dir]{tools::R_user_dir()}}'s cache folder for GiottoLens.}
-    }
-    \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    The \link{LensAnalysis}
-  }
-}
-
-\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-LensViewer-workflow"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-workflow}{}}}
 \subsection{\code{LensViewer$workflow()}}{
-  Experimental: the workflow over the object shown, made
+  The workflow over the object shown, made
 by the first call and kept until another object is shown. Each
 step is a chunk of Giotto code with parameters, and value nodes
 wired into their parameters give several steps one value; the
-Analysis panel's workflow view and the workflow editor
+workflow panel in the left tray and the workflow editor
 (\code{set_module("workflow")}) show it, and steps are dragged into it
 from the library. Nothing runs until the workflow is run. The
 cell metadata the steps report (QC, clusters, UMAP) is shown as
@@ -1846,7 +1785,7 @@ columns of the viewer.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{open}}{Whether the page shows the workflow view}
+      \item{\code{open}}{Whether the page shows the workflow panel}
     }
     \if{html}{\out{</div>}}
   }
@@ -1909,7 +1848,7 @@ chart}
   Close a docked panel, one pushed with \code{push_panel()}
 or a built-in one (\code{"scatter"}, \code{"histogram"}, ...), or hide a
 control in the tray (\code{"layers"}, \code{"selection"}, ...), or close the
-left tray (\code{"analysis"}). The viewer's \code{+} menu adds built-in panels
+left tray (\code{"analysis"}, the workflow panel). The viewer's \code{+} menu adds built-in panels
 back, the tray's rail a control, the tools rail the left tray; a
 hidden control stays hidden after a page reload.
   \subsection{Usage}{
@@ -1932,7 +1871,7 @@ hidden control stays hidden after a page reload.
 \subsection{\code{LensViewer$panels()}}{
   The panels: id, kind (a chart: \code{"scatter"},
 \code{"histogram"}, \code{"density"}, \code{"table"}, or \code{"spec"} for a pushed
-one; \code{"spatial"}; \code{"analysis"} in the left tray, group \code{"drawer"};
+one; \code{"spatial"}; \code{"analysis"}, the workflow panel, in the left tray, group \code{"drawer"};
 a control shown in the tray: \code{"layers"}, \code{"selection"}, \code{"register"},
 \code{"annotations"}), title,
 the group of tabs it is in (\code{"tray"} for a control), and whether

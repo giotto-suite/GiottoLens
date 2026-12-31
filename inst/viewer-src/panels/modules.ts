@@ -24,7 +24,7 @@ interface Module {
   enter?(): void;
   exit?(): void;
   // false: a module entered from its own place (the workflow editor, from the
-  // Analysis tray's modes), not listed in the modules menu nor lighting its
+  // workflow tray's modes), not listed in the modules menu nor lighting its
   // button
   listed?: boolean;
 }

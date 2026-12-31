@@ -90,7 +90,7 @@ export interface Config {
   trayCollapsed: boolean;       // the tray folded to its rail (its arrow)
   drawer: string | null;        // the panel open in the left tray (panels/drawer.ts, adr/0032); null: closed
   drawerWidth: number | null;   // px, the left tray as dragged; null: DRAWER_WIDTH
-  workflowLayout: WorkflowLayout;   // the Analysis panel's workflow (panels/workflow.ts): steps in full, a line each, or glyphs in a narrow tray
+  workflowLayout: WorkflowLayout;   // the workflow panel (panels/workflow.ts): steps in full, a line each, or glyphs in a narrow tray
   workflowSpace: WorkflowSpace | null;   // the workflow editor as panned and zoomed; null: fitted when opened
   libraryClosed: string[];      // the library flyout's sections closed by hand (panels/workflow.ts)
   layerSections: Record<string, boolean>;   // the layers panel's sections opened or closed by hand (panels/layers.ts)

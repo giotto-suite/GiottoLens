@@ -141,9 +141,8 @@ test_that("a new project imports a Xenium folder and opens it", {
     expect_true(browser_wait(br, "window.__giottolens?.state?.cells?.n > 0", timeout = 1800))
     priv <- get("private", v$.__enclos_env__)
     expect_identical(priv$project@path, file.path(base, .import_sample("xenium", pick)$name))
-    # "Run Preprocessing" is on by default: the Analysis panel opens and runs
-    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .an-step')", 120))
-    expect_true(pump_until(function() !is.null(priv$lens_analysis) &&
-        get("private", priv$lens_analysis$.__enclos_env__)$started, 60))
+    # "Run Preprocessing" is on by default: the workflow panel opens and runs it
+    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=analysis] .wf-step')", 120))
+    expect_true(pump_until(function() "filter" %in% priv$lens_workflow$steps()$id, 60))
     expect_identical(br$errors(), character())
 })
