@@ -77,11 +77,12 @@ test_that("the CLI's stream-json becomes turns: streamed text, tool calls with t
     host <- list(send = function(type, data) sent[[length(sent) + 1L]] <<- list(type = type, data = data))
     a <- LensAssistant$new(NULL, host)
     p <- get("private", a$.__enclos_env__)
+    p$use_backend(.assistant_provider("claude"))
     p$turns <- list(list(role = "user", text = "go", from = "page"),
         list(role = "assistant", parts = list(), done = FALSE))
     p$working <- TRUE
     p$codes[[p$code_key("colour_by", list(column = "leiden"))]] <- 'viewer$color_by("leiden")'
-    line <- function(x) p$on_line(as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null")))
+    line <- function(x) p$backend$line(as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null")))
     line(list(type = "system", subtype = "init", model = "claude-opus-5-5"))
     line(list(type = "stream_event", event = list(type = "content_block_start", content_block = list(type = "text"))))
     line(list(type = "stream_event", event = list(type = "content_block_delta", delta = list(type = "text_delta", text = "Col"))))
@@ -109,7 +110,7 @@ test_that("the CLI's stream-json becomes turns: streamed text, tool calls with t
     expect_identical(h$code[2L], 'viewer$color_by("leiden")')
     expect_identical(t$error, "Claude ended without a reply.")
     # Garbage and other events are ignored
-    expect_silent(p$on_line("not json"))
+    expect_silent(p$backend$line("not json"))
     expect_silent(line(list(type = "rate_limit_event")))
 
     # An error result ends the turn with its message
@@ -214,9 +215,10 @@ test_that("viewer$chat() runs the CLI, its tools reach the viewer through MCP, a
     expect_identical(ans, "you said: again")
 
     # close() stops the CLI and the endpoint
-    proc <- get("private", priv$lens_assistant$.__enclos_env__)$proc
+    backend <- get("private", priv$lens_assistant$.__enclos_env__)$backend
+    expect_true(backend$alive())
     suppressMessages(v$close(discard = TRUE))
-    expect_false(proc$is_alive())
+    expect_false(backend$alive())
 })
 
 test_that("without the CLI the assistant says why, to R and to the page", {
@@ -232,24 +234,24 @@ test_that("without the CLI the assistant says why, to R and to the page", {
     expect_match(st$why, "Claude Code CLI")
 })
 
-test_that("the CLI is found on the PATH, else where its installers put it, else by the option", {
+test_that("an app is found on the PATH, else where its installers put it, else by the option", {
     home <- withr::local_tempdir()
     withr::local_envvar(HOME = home, PATH = "/nonexistent")
     withr::local_options(GiottoLens.claude_bin = NULL)
     exe <- if (.Platform$OS.type == "windows") "claude.exe" else "claude"
     local <- file.path(home, ".local", "bin", exe)
     # The native installer's place is looked in, though not on the PATH
-    expect_true(local %in% .claude_places())
+    expect_true(local %in% .cli_places(.assistant_provider("claude")))
     # (Only the places under this test's HOME: this machine may have the others)
-    places <- grep(home, .claude_places(), fixed = TRUE, value = TRUE)
-    expect_identical(.claude_bin(places), "")
+    places <- grep(home, .cli_places(.assistant_provider("claude")), fixed = TRUE, value = TRUE)
+    expect_identical(.cli_bin(places = places), "")
     dir.create(dirname(local), recursive = TRUE)
     writeLines("", local)
     Sys.chmod(local, "0755")
-    expect_identical(.claude_bin(places), local)
+    expect_identical(.cli_bin(places = places), local)
     # The option wins; a path that is not there is none
     withr::local_options(GiottoLens.claude_bin = file.path(home, "elsewhere"))
-    expect_identical(.claude_bin(), "")
+    expect_identical(.cli_bin(), "")
 })
 
 test_that("the setup's state: the CLI's version and sign-in, the model, the notice", {
@@ -278,7 +280,7 @@ test_that("the setup's state: the CLI's version and sign-in, the model, the noti
     out <- utils::capture.output(r <- lens_assistant_setup(model = "sonnet", accept = TRUE))
     expect_true(r$ready)
     expect_identical(r$model, "sonnet")
-    expect_identical(lens_preferences()$assistant_accepted, .assistant_notice_version)
+    expect_identical(lens_preferences()$assistant_accepted, 2L)
     expect_false(any(grepl("sends your data", out)))
     # The option names the model over the preference
     withr::with_options(list(GiottoLens.assistant_model = "haiku"), {

@@ -35,7 +35,7 @@ export function initToolsRail(body: HTMLElement): PanelHandle {
     <button class="tool-btn" data-act="save" title="save the work in the viewer (viewer$save())"><i data-lucide="save"></i></button>
     <button class="tool-btn" data-act="data" title="data: pull what the object holds into the metadata (viewer$pull())"><i data-lucide="database"></i></button>
     <button class="tool-btn" data-act="analysis" title="workflow: run Giotto's steps on the object, in the left tray (viewer$workflow())"><i data-lucide="monitor-play"></i></button>
-    <button class="tool-btn" data-act="assistant" title="assistant: ask Claude to show or find things, in the left tray (viewer$chat())"><i data-lucide="sparkles"></i></button>
+    <button class="tool-btn" data-act="assistant" title="assistant: ask it to show or find things, in the left tray (viewer$chat())"><i data-lucide="sparkles"></i></button>
     <button class="tool-btn" data-act="modules" title="modules: a mode for one task (registration)"><i data-lucide="blocks"></i></button>
     <button class="tool-btn jobs-btn" data-act="jobs" title="jobs"><i data-lucide="activity"></i></button>
     <button class="tool-btn" data-act="preferences" title="preferences: defaults for every viewer"><i data-lucide="settings"></i></button>`;

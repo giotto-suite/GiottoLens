@@ -101,6 +101,9 @@ describe('saved chats (adr/0052)', () => {
 
 describe('the setup (lens_assistant_setup())', () => {
   const r = {
+    provider: 'claude', provider_fixed: false, providers: [{ id: 'claude', label: 'Claude' }, { id: 'gemini', label: 'Gemini' }, { id: 3 }],
+    label: 'Claude', company: 'Anthropic', cli_name: 'Claude Code CLI', command: 'claude', url: 'https://claude.com/claude-code',
+    option: 'GiottoLens.claude_bin', min_version: {}, new_enough: true, sign_in: 'claude auth login', signs_in: false,
     processx: true, cli: '/opt/homebrew/bin/claude', version: '2.1.341', signed_in: true,
     auth_method: 'claude.ai', model: 'sonnet', model_fixed: false,
     models: [{ id: 'opus', label: 'Opus', about: 'most capable' }, { id: 'sonnet', label: 'Sonnet', about: 'faster' }],
@@ -112,6 +115,10 @@ describe('the setup (lens_assistant_setup())', () => {
     expect(s.cli).toBe('/opt/homebrew/bin/claude');
     expect(s.models.map(m => m.id)).toEqual(['opus', 'sonnet']);
     expect(s.notice).toHaveLength(2);
+    expect(s.providers.map(p => p.id)).toEqual(['claude', 'gemini']);
+    expect(s.min_version).toBeNull();
+    // Only a web address becomes a link
+    expect(fromSetup({ ...r, url: 'javascript:alert(1)' }).url).toBe('');
     // jsonlite sends NULL as {} and NA as null
     const t = fromSetup({ ...r, cli: {}, version: {}, signed_in: null, auth_method: null, notice: 'one' });
     expect(t.cli).toBeNull();
@@ -129,5 +136,7 @@ describe('the setup (lens_assistant_setup())', () => {
     expect(setupMissing({ ...s, signed_in: false }, true)).toEqual([]);
     expect(setupMissing({ ...s, processx: false, cli: null }, true))
       .toEqual(['the processx package', 'the Claude Code CLI']);
+    expect(setupMissing({ ...s, cli_name: 'Codex CLI', new_enough: false, min_version: '0.180.0' }, true))
+      .toEqual(['Codex CLI 0.180.0 or later']);
   });
 });

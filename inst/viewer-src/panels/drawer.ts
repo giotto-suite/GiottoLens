@@ -46,7 +46,7 @@ interface DrawerPanel {
 const DRAWERS = {
   analysis: { create: createAnalysisPanel, title: 'workflow',
               available: () => !!state.cells && !!state.manifest?.catalog },
-  // Claude, acting on the viewer through R (adr/0051); it says itself when
+  // The assistant, acting on the viewer through R (adr/0051); it says itself when
   // R cannot run it
   assistant: { create: createAssistantPanel, title: 'assistant', available: () => !!state.cells },
 } satisfies Record<string, DrawerPanel>;

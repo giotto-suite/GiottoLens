@@ -162,10 +162,11 @@ viewer$rules(code = TRUE)   # the lens_*() calls that recreate the selection
 In the viewer, chips in the selection bar along the bottom show the same rules with their
 counts; × drops one, and the bar's rules button hides them.
 
-### Claude in the viewer
+### An assistant in the viewer
 
-The Assistant panel (the tools rail's sparkles button) is a chat with Claude that acts on the
-viewer through these same methods; each step shows the R code it ran. It can look up columns,
+The Assistant panel (the tools rail's sparkles button) is a chat with Claude, ChatGPT or
+Gemini that acts on the viewer through these same methods; each step shows the R code it
+ran. It can look up columns,
 genes and their values, pull a gene's expression and summarise it by group, so "select the
 cluster where KRT17 is highest" works without naming the cluster. It also runs the viewer's
 workflow (`viewer$workflow()`, above): "remove low-quality cells, re-cluster at a lower
@@ -185,28 +186,31 @@ viewer$workflow()$steps()         # the workflow steps it ran
 g2 <- viewer$workflow()$gobject() # the object with the new clusters and labels
 ```
 
-It runs headless [Claude Code](https://claude.com/claude-code) (`claude -p`) signed in with
-your own account, given the viewer's tools and nothing else: no shell, no files, no other
-servers. **What you type and what its tools return (column and gene names, counts, expression
-summaries, screenshots) is sent to Anthropic**; see [SECURITY.md](SECURITY.md).
+The model runs in its company's own command-line app, signed in with your own account and given
+the viewer's tools only: no shell, no access to your files, no other servers. **What you type and
+what its tools return (column and gene names, counts, expression summaries, screenshots) is sent
+to that company**; see [SECURITY.md](SECURITY.md).
 
-To set it up, open the Assistant panel: its setup dialog shows what is missing, installs
-processx, lets you pick the model (Opus, Sonnet or Haiku) and asks you to accept the data
+| Provider | App to install | Sent to | Sign in |
+|---|---|---|---|
+| Claude (default) | [Claude Code](https://claude.com/claude-code) | Anthropic | in a terminal, `claude auth login`; or set `ANTHROPIC_API_KEY` in R |
+| ChatGPT | [Codex CLI](https://developers.openai.com/codex/cli) 0.180.0 or later | OpenAI | the dialog's Sign in button |
+| Gemini | [Antigravity CLI](https://antigravity.google/product/antigravity-cli) 1.6.6 or later | Google | the dialog's Sign in button |
+
+To set it up, open the Assistant panel: its setup dialog lets you pick the provider and the
+model, shows what is missing, installs processx, and asks you to accept the provider's data
 notice before the first chat. The same from R:
-
-1. Install Claude Code ([claude.com/claude-code](https://claude.com/claude-code)) and sign in
-   once in a terminal: `claude auth login`. An API key works too: set `ANTHROPIC_API_KEY`
-   in R (`Sys.setenv()`, or in `~/.Renviron`).
-2. In R:
 
 ```r
 lens_assistant_setup()                                   # what is set up, and the notice
 lens_assistant_setup(install = TRUE)                     # install processx
 lens_assistant_setup(model = "sonnet", accept = TRUE)    # pick the model, accept the notice
+lens_assistant_setup(provider = "chatgpt", sign_in = TRUE)  # ChatGPT instead, signed in
 ```
 
-GiottoLens finds `claude` on the PATH or where its installers put it (`~/.local/bin`,
-Homebrew); otherwise set `options(GiottoLens.claude_bin = "/path/to/claude")`.
+GiottoLens finds each app on the PATH or where its installers put it (`~/.local/bin`,
+Homebrew); otherwise set `options(GiottoLens.claude_bin = "/path/to/claude")`,
+`GiottoLens.codex_bin` or `GiottoLens.agy_bin`.
 
 ## Viewer
 

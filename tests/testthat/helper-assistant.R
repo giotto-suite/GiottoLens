@@ -79,6 +79,167 @@ fake_claude <- local({
     }
 })
 
+# Stand-ins for the Codex CLI and the Antigravity CLI (R/assistant-providers.R),
+# as fake_claude(): "tool:<name> <json args>" calls that tool, "own tool" uses
+# one of the app's own, "slow" is an answer that waits to be stopped, "fail"
+# ends in an error, anything else is echoed. Signed in once `login` ran, until
+# `logout`: a file in CODEX_HOME, or beside the stand-in.
+fake_app <- local({
+    bins <- list()
+    common <- c(
+        'args <- commandArgs(TRUE)',
+        'out <- function(x) { cat(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"), "\\n", sep = ""); flush(stdout()) }',
+        'none <- structure(list(), names = character())',
+        'rpc <- function(url, method, params = none) {',
+        '    h <- curl::new_handle(postfields = as.character(jsonlite::toJSON(list(jsonrpc = "2.0",',
+        '        id = 1L, method = method, params = params), auto_unbox = TRUE)))',
+        '    curl::handle_setheaders(h, "Content-Type" = "application/json")',
+        '    jsonlite::fromJSON(rawToChar(curl::curl_fetch_memory(url, h)$content), simplifyVector = FALSE)$result',
+        '}',
+        'tool_of <- function(text) {',
+        '    m <- regmatches(text, regexec("^tool:(\\\\S+)\\\\s*(.*)$", text))[[1L]]',
+        '    list(name = m[2L], args = if (nzchar(m[3L])) jsonlite::fromJSON(m[3L], simplifyVector = FALSE) else none)',
+        '}')
+    codex <- c(
+        'mark <- file.path(Sys.getenv("CODEX_HOME"), "signed-in")',
+        'if (identical(args, "--version")) { cat("codex-cli", Sys.getenv("FAKE_VERSION", "9.9.9"), "\\n"); quit(save = "no") }',
+        'if (identical(args, c("login", "status"))) {',
+        '    message(if (file.exists(mark)) "Logged in using ChatGPT" else "Not logged in"); quit(save = "no") }',
+        'if (identical(args, "login")) { cat("https://auth.example.org/secret\\n"); file.create(mark); quit(save = "no") }',
+        'if (identical(args, "logout")) { unlink(mark); quit(save = "no") }',
+        'if (identical(args, c("debug", "models"))) {',
+        '    m <- function(id, name, about, p, vis = "list") list(slug = id, display_name = name, description = about,',
+        '        priority = p, visibility = vis, apply_patch_tool_type = "freeform", tags = list(), extra = none)',
+        '    out(list(models = list(m("gpt-b", "GPT-B", "Fast.", 2), m("gpt-a", "GPT-A", "Most capable.", 1),',
+        '        m("gpt-old", "GPT-Old", "Legacy model.", 3), m("gpt-x", "X", "Internal.", 0, "hide"))))',
+        '    quit(save = "no") }',
+        # The app-server
+        'cfg <- sub("^model_catalog_json=", "", grep("^model_catalog_json=", args, value = TRUE))',
+        'cat_ok <- !grepl("freeform", paste(readLines(jsonlite::fromJSON(cfg)), collapse = ""))',
+        'con <- file("stdin", "r"); url <- NULL; n <- 0L; waiting <- FALSE',
+        'item <- function(when, it) out(list(method = paste0("item/", when), params = list(item = it)))',
+        'over <- function(status, err = NULL) { waiting <<- FALSE; out(list(method = "turn/completed", params = list(',
+        '    turn = list(id = paste0("turn", n), status = status, durationMs = 5, error = if (!is.null(err)) list(message = err))))) }',
+        'while (length(line <- readLines(con, n = 1L)) > 0L) {',
+        '    m <- jsonlite::fromJSON(line, simplifyVector = FALSE); p <- m$params',
+        '    ok <- function(r) out(list(id = m$id, result = r))',
+        '    switch(m$method %||% "answer",',
+        '        initialize = ok(list(userAgent = "fake")),',
+        '        "account/read" = ok(list(account = if (file.exists(mark)) list(type = "chatgpt", email = "someone@example.org"),',
+        '            requiresOpenaiAuth = TRUE)),',
+        '        "thread/start" = {',
+        '            url <- p$config$mcp_servers$giottolens$url',
+        '            stopifnot(cat_ok, isTRUE(p$ephemeral), identical(p$sandbox, "read-only"), nzchar(p$baseInstructions))',
+        '            invisible(rpc(url, "initialize", list(protocolVersion = "2025-06-18")))',
+        '            ok(list(thread = list(id = "th1"), model = p$model %||% "gpt-a"))',
+        '        },',
+        '        "turn/interrupt" = { ok(none); if (waiting) over("interrupted") },',
+        '        "turn/start" = {',
+        '            n <- n + 1L; text <- p$input[[1L]]$text',
+        '            ok(list(turn = list(id = paste0("turn", n))))',
+        '            out(list(method = "turn/started", params = list(turn = list(id = paste0("turn", n)))))',
+        '            if (identical(text, "slow")) { waiting <- TRUE; next }',
+        '            if (identical(text, "fail")) { out(list(method = "error", params = list(willRetry = TRUE,',
+        '                error = list(message = "again")))); over("failed", "usage limit reached"); next }',
+        '            if (identical(text, "own tool")) { item("started", list(type = "commandExecution", id = "c", command = "ls")); Sys.sleep(5); next }',
+        # Asks for something: the viewer must answer, with an error
+        '            if (identical(text, "ask")) {',
+        '                out(list(id = 77L, method = "item/tool/requestUserInput", params = none))',
+        '                a <- jsonlite::fromJSON(readLines(con, n = 1L), simplifyVector = FALSE)',
+        '                text <- paste("refused", a$id, !is.null(a$error)) }',
+        '            reply <- paste("you said:", text)',
+        '            if (startsWith(text, "tool:")) {',
+        '                t <- tool_of(text); id <- paste0("call", n)',
+        '                it <- list(type = "mcpToolCall", id = id, server = "giottolens", tool = t$name, arguments = t$args, status = "inProgress")',
+        '                item("started", it)',
+        '                r <- rpc(url, "tools/call", list(name = t$name, arguments = t$args))',
+        '                it$status <- "completed"; it$result <- r',
+        '                item("completed", it)',
+        '                reply <- paste("tool said:", r$content[[1L]]$text)',
+        '            }',
+        '            id <- paste0("msg", n)',
+        '            item("started", list(type = "agentMessage", id = id, text = ""))',
+        '            for (piece in c(substr(reply, 1L, 5L), substring(reply, 6L)))',
+        '                out(list(method = "item/agentMessage/delta", params = list(itemId = id, delta = piece)))',
+        '            item("completed", list(type = "agentMessage", id = id, text = reply))',
+        '            over("completed")',
+        '        })',
+        '}')
+    agy <- c(
+        'mark <- file.path(HERE, "agy-signed-in")',
+        'if (identical(args, "--version")) { cat(Sys.getenv("FAKE_VERSION", "9.9.9"), "\\n"); quit(save = "no") }',
+        'if (identical(args, c("login", "--status"))) quit(save = "no", status = if (file.exists(mark)) 0L else 1L)',
+        'if (identical(args, "login")) { file.create(mark); quit(save = "no") }',
+        'if (identical(args, "logout")) { unlink(mark); quit(save = "no") }',
+        'if (identical(args, "models")) { if (!file.exists(mark)) quit(save = "no", status = 1L)',
+        '    cat("Fetching available models...\\nGemini 4 Neon (High)\\nGemini 4 Flash\\n"); quit(save = "no") }',
+        'dir <- sub("^--gemini_dir=", "", grep("^--gemini_dir=", args, value = TRUE))',
+        'url <- jsonlite::read_json(file.path(dir, "config", "mcp_config.json"))$mcpServers$giottolens$serverUrl',
+        'conv <- if ("--conversation" %in% args) args[which(args == "--conversation") + 1L] else "conv1"',
+        'resumed <- "--conversation" %in% args',
+        'end <- function(status, err = "") out(list(event = "result", result = list(conversation_id = conv, status = status,',
+        '    error = err, duration_seconds = 0.01)))',
+        'if (!file.exists(mark)) { end("ERROR", "authentication failed or timed out"); quit(save = "no", status = 1L) }',
+        'out(list(event = "init", conversation_id = conv, init = list(model = "Gemini 4 Neon")))',
+        'invisible(rpc(url, "initialize", list(protocolVersion = "2025-06-18")))',
+        'con <- file("stdin", "r"); k <- 0L',
+        'step <- function(...) out(list(event = "step_update", step_update = list(step_index = k, ...)))',
+        'while (length(line <- readLines(con, n = 1L)) > 0L) {',
+        '    m <- jsonlite::fromJSON(line, simplifyVector = FALSE); stopifnot(identical(m$event, "user"))',
+        '    text <- m$message$content; k <- k + 1L',
+        '    if (identical(text, "slow")) { Sys.sleep(30); next }',
+        '    if (identical(text, "fail")) { end("ERROR", "quota reached"); next }',
+        '    if (identical(text, "own tool")) { step(step_type = "tool", state = "ACTIVE", tool_name = "run_command"); Sys.sleep(5); next }',
+        '    if (identical(text, "resumed?")) text <- resumed',
+        '    reply <- paste("you said:", text)',
+        '    if (is.character(text) && startsWith(text, "tool:")) {',
+        '        t <- tool_of(text); nm <- paste0("mcp_giottolens_", t$name)',
+        '        step(step_type = "tool", state = "ACTIVE", tool_name = nm, tool_info = list(name = nm, parameters = t$args))',
+        '        r <- rpc(url, "tools/call", list(name = t$name, arguments = t$args))',
+        '        step(step_type = "tool", state = if (isTRUE(r$isError)) "ERROR" else "DONE", tool_name = nm, tool_info = c(list(name = nm, parameters = t$args),',
+        '            if (isTRUE(r$isError)) list(error = list(message = r$content[[1L]]$text)) else list(output = r$content[[1L]]$text)))',
+        '        k <- k + 1L; reply <- paste("tool said:", r$content[[1L]]$text)',
+        '    }',
+        '    step(step_type = "agent_response", state = "ACTIVE", text_delta = substr(reply, 1L, 5L))',
+        '    step(step_type = "agent_response", state = "DONE", text_delta = substring(reply, 6L))',
+        '    end("SUCCESS")',
+        '}')
+    function(which) {
+        testthat::skip_if_not_installed("processx")
+        testthat::skip_if_not_installed("curl")
+        if (!is.null(bins[[which]]) && file.exists(bins[[which]])) return(bins[[which]])
+        dir <- tempfile(paste0("fake_", which))
+        dir.create(dir)
+        script <- file.path(dir, "fake.R")
+        writeLines(c(sprintf(".libPaths(c(%s))", paste(encodeString(.libPaths(), quote = '"'), collapse = ", ")),
+            sprintf("HERE <- %s", encodeString(dir, quote = '"')), '`%||%` <- function(a, b) if (is.null(a)) b else a',
+            common, switch(which, codex = codex, agy = agy)), script)
+        bin <- file.path(dir, which)
+        writeLines(c("#!/bin/sh", sprintf('exec "%s" --vanilla "%s" "$@"',
+            file.path(R.home("bin"), "Rscript"), script)), bin)
+        Sys.chmod(bin, "0755")
+        bins[[which]] <<- bin
+        bin
+    }
+})
+
+# Options for a test that talks to a stand-in: `provider` chosen, with its app
+# and sign-in in folders of the test
+use_fake_app <- function(provider, env = parent.frame(), signed_in = TRUE) {
+    bin <- fake_app(if (provider == "chatgpt") "codex" else "agy")
+    home <- withr::local_tempdir(.local_envir = env)
+    withr::local_options(c(list(GiottoLens.assistant_provider = provider,
+        GiottoLens.chat_dir = withr::local_tempdir(.local_envir = env)),
+        if (provider == "chatgpt") list(GiottoLens.codex_bin = bin, GiottoLens.codex_home = home)
+        else list(GiottoLens.agy_bin = bin)), .local_envir = env)
+    mark <- if (provider == "chatgpt") file.path(home, "signed-in") else file.path(dirname(bin), "agy-signed-in")
+    unlink(mark)
+    if (signed_in) file.create(mark)
+    withr::defer({ unlink(mark); .cli_cache[[paste0("version:", bin)]] <- NULL; .forget_models(bin) }, envir = env)
+    .forget_models(bin)
+    bin
+}
+
 # A fake MCP request to .mcp_handle()
 mcp_req <- function(body, method = "POST", origin = NULL) {
     raw <- if (is.character(body)) charToRaw(body)

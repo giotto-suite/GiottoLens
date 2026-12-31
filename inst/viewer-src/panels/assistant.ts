@@ -1,6 +1,6 @@
-// The Assistant panel (adr/0051): a conversation with Claude about the object
-// shown, in the left tray (panels/drawer.ts). Claude acts on the viewer through
-// R: what is typed here goes to R (`assistant_send`), which runs Claude and its
+// The Assistant panel (adr/0051): a conversation with Claude, ChatGPT or Gemini about the object
+// shown, in the left tray (panels/drawer.ts). The model acts on the viewer through
+// R: what is typed here goes to R (`assistant_send`), which runs the model and its
 // tool calls, and the viewer changes as it would from viewer$color_by() and
 // the like. The conversation is R's (viewer$chat() adds to the same one); the
 // page shows what R sends (panels/assistant-model.ts). Each tool call shows
@@ -16,6 +16,7 @@ import {
   emptyConversation, fromState, withTurn, pending, toolLabel, parseMarkdown,
   fromChatList, fromSavedChat, chatWhen,
   type Conversation, type Turn, type Part, type Inline, type Block, type ChatList, type SavedChat,
+  modelName,
 } from './assistant-model.ts';
 import { openAssistantSetup } from '../ui/assistant-setup.ts';
 
@@ -121,7 +122,6 @@ export function createAssistantPanel(body: HTMLElement, ctx: DrawerCtx): DrawerH
   const form = el('form', 'as-form');
   const input = el('textarea', 'as-input') as HTMLTextAreaElement;
   input.rows = 2;
-  input.placeholder = 'Ask Claude';
   const go = el('button', 'as-go') as HTMLButtonElement;
   go.type = 'submit';
   const foot = el('div', 'as-foot');
@@ -135,7 +135,7 @@ export function createAssistantPanel(body: HTMLElement, ctx: DrawerCtx): DrawerH
   const unsaved = el('span', 'as-unsaved', 'not saved');
   const setupBtn = el('button', 'as-setup', 'setup') as HTMLButtonElement;
   setupBtn.type = 'button';
-  setupBtn.title = 'the model, the data notice and what the assistant needs (lens_assistant_setup())';
+  setupBtn.title = 'who answers, the model, the data notice and what the assistant needs (lens_assistant_setup())';
   const openSetup = () => openAssistantSetup(conv.setup, () => { if (view === 'live') input.focus(); });
   setupBtn.addEventListener('click', openSetup);
   const actions = el('span', 'as-actions');
@@ -166,6 +166,7 @@ export function createAssistantPanel(body: HTMLElement, ctx: DrawerCtx): DrawerH
     createIcons({ icons, root: go });
     go.disabled = !conv.available;
     input.disabled = !conv.available;
+    input.placeholder = `Ask ${conv.setup.label}`;
   }
   function renderEmpty(): void {
     empty.replaceChildren();
@@ -199,7 +200,7 @@ export function createAssistantPanel(body: HTMLElement, ctx: DrawerCtx): DrawerH
     if (conv.error && !pending(conv)) log.append(el('div', 'as-error', conv.error));
     renderEmpty();
     setButton();
-    model.textContent = conv.model ? conv.model.replace(/^claude-/, '') : '';
+    model.textContent = modelName(conv.model);
     if (stick) toBottom();
   }
   function renderTurn(i: number): void {
@@ -213,7 +214,7 @@ export function createAssistantPanel(body: HTMLElement, ctx: DrawerCtx): DrawerH
     if (nodes[i]) nodes[i].replaceWith(n); else log.append(n);
     nodes[i] = n;
     setButton();
-    if (conv.model) model.textContent = conv.model.replace(/^claude-/, '');
+    if (conv.model) model.textContent = modelName(conv.model);
     if (stick) toBottom();
   }
   const onChange = (full: boolean, index?: number) => {
@@ -315,7 +316,7 @@ export function createAssistantPanel(body: HTMLElement, ctx: DrawerCtx): DrawerH
     askR('chat', { id }).then((d: unknown) => {
       if (seq !== viewSeq) return;
       const c: SavedChat = fromSavedChat(d);
-      headBar(c.title || '(untitled)', [chatWhen(c.updated), c.model?.replace(/^claude-/, '') ?? '']
+      headBar(c.title || '(untitled)', [chatWhen(c.updated), modelName(c.model)]
         .filter(Boolean).join(' · '), showList);
       log.replaceChildren(...c.turns.map(t => turnNode(t, false, false)));
       log.scrollTop = 0;

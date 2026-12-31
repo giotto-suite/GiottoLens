@@ -1,5 +1,5 @@
 // The Assistant panel's model (adr/0051): the conversation as R sends it, and
-// a small markdown reader for Claude's replies. R holds the conversation
+// a small markdown reader for the model's replies. R holds the conversation
 // (R/assistant.R): the page shows it, from `assistant_state` (all of it: on
 // ready, a new message, a reset) and `assistant_turn` (the turn being
 // written, as it streams). Nothing here touches the DOM.
@@ -29,7 +29,13 @@ export interface Conversation {
 // lacks, the models offered and the data notice ──
 
 export interface ModelChoice { id: string; label: string; about: string }
+export interface Provider { id: string; label: string }
 export interface Setup {
+  // Who answers (adr/0053), and its company, app and way of signing in
+  provider: string; provider_fixed: boolean; providers: Provider[];
+  label: string; company: string; cli_name: string; command: string; url: string; option: string;
+  min_version: string | null; new_enough: boolean;
+  sign_in: string; signs_in: boolean;
   processx: boolean;
   cli: string | null; version: string | null;
   // null: not asked (assistant_state), or the CLI could not tell
@@ -40,8 +46,11 @@ export interface Setup {
 }
 
 export const emptySetup = (): Setup => ({
+  provider: 'claude', provider_fixed: false, providers: [], label: 'Claude', company: 'Anthropic',
+  cli_name: 'Claude Code CLI', command: 'claude', url: '', option: '', min_version: null, new_enough: false,
+  sign_in: '', signs_in: false,
   processx: false, cli: null, version: null, signed_in: null, auth_method: null,
-  model: 'opus', model_fixed: false, models: [], accepted: false, notice: [], ready: false,
+  model: '', model_fixed: false, models: [], accepted: false, notice: [], ready: false,
 });
 
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -53,12 +62,23 @@ export function fromSetup(msg: unknown): Setup {
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string')
     .map(x => ({ id: x.id as string, label: typeof x.label === 'string' ? x.label : x.id as string,
       about: typeof x.about === 'string' ? x.about : '' }));
+  const none = emptySetup();
+  const str = (k: 'provider' | 'label' | 'company' | 'cli_name' | 'command' | 'url' | 'option' | 'sign_in') =>
+    strOrNull(m[k]) ?? none[k];
   return {
+    provider: str('provider'), provider_fixed: m.provider_fixed === true,
+    providers: (Array.isArray(m.providers) ? m.providers : [])
+      .filter((x): x is Provider => !!x && typeof x.id === 'string' && typeof x.label === 'string'),
+    label: str('label'), company: str('company'), cli_name: str('cli_name'), command: str('command'),
+    // Only a web address becomes a link
+    url: /^https:\/\//.test(str('url')) ? str('url') : '', option: str('option'),
+    min_version: strOrNull(m.min_version), new_enough: m.new_enough === true,
+    sign_in: str('sign_in'), signs_in: m.signs_in === true,
     processx: m.processx === true,
     cli: strOrNull(m.cli), version: strOrNull(m.version),
     signed_in: typeof m.signed_in === 'boolean' ? m.signed_in : null,
     auth_method: strOrNull(m.auth_method),
-    model: strOrNull(m.model) ?? 'opus', model_fixed: m.model_fixed === true, models,
+    model: strOrNull(m.model) ?? '', model_fixed: m.model_fixed === true, models,
     accepted: m.accepted === true,
     notice: Array.isArray(m.notice) ? m.notice.filter((x): x is string => typeof x === 'string')
       : typeof m.notice === 'string' ? [m.notice] : [],
@@ -72,10 +92,14 @@ export function fromSetup(msg: unknown): Setup {
 export function setupMissing(s: Setup, accept: boolean): string[] {
   const out: string[] = [];
   if (!s.processx) out.push('the processx package');
-  if (!s.cli) out.push('the Claude Code CLI');
+  if (!s.cli) out.push(`the ${s.cli_name}`);
+  else if (!s.new_enough) out.push(`${s.cli_name} ${s.min_version} or later`);
   if (!accept) out.push('your acceptance of the data notice');
   return out;
 }
+
+// A model as the panel's foot shows it
+export const modelName = (m: string | null | undefined): string => (m ?? '').replace(/^claude-/, '');
 
 export const emptyConversation = (): Conversation => ({ available: false, busy: false, turns: [], setup: emptySetup() });
 

@@ -108,29 +108,42 @@ control.
   path of the page above, which they cannot read, and not the viewer URL.
 - **Code from `viewer$rules(code = TRUE)`.** Column names and labels in it are quoted and
   escaped, so running it only rebuilds the selection.
-- **The assistant (adr/0051).** The Assistant panel and `viewer$chat()` run the Claude Code
-  CLI (`claude -p`) as you, signed in with your own account. What you type, and what its
+- **The assistant (adr/0051, adr/0053).** The Assistant panel and `viewer$chat()` run, as you and
+  signed in with your own account, the command-line app of the provider you choose: Claude Code
+  (Anthropic, the default), the Codex CLI (OpenAI, for ChatGPT) or the Antigravity CLI (Google,
+  for Gemini). What you type, and what its
   tools return (metadata column names, categories, counts and summaries, cell coordinates in
   the view, the results of workflow steps such as marker tables, and screenshots of the spatial
-  view), is sent to Anthropic. Do not use it on
-  data you may not share with Anthropic under your account's terms. Nothing is sent until you
+  view), is sent to that company. Do not use it on
+  data you may not share with that company under your account's terms. Nothing is sent until you
   accept a notice saying so, in the panel's setup dialog or with
-  `lens_assistant_setup(accept = TRUE)`; acceptance is saved as preference
-  `assistant_accepted` and asked again when the notice changes. The CLI is given only
-  the viewer's tools: it gets no shell, no file access, no other MCP servers and none of your
-  Claude Code settings or hooks (`--tools ""`, `--strict-mcp-config`, `--restricted`,
-  `--setting-sources ""`), and it runs in the viewer's temporary folder. Its tools are a
+  `lens_assistant_setup(accept = TRUE)`; each company's notice is accepted
+  separately, saved as a preference and asked again when it changes. A conversation is never
+  passed from one company to another. The app is given only
+  the viewer's tools: the model gets no shell, no file access, no web, no other MCP servers and
+  none of your settings, rules or hooks for that app, and it runs in the viewer's temporary
+  folder. For Codex and Antigravity this was checked with the versions GiottoLens asks for as a
+  minimum (`tests/testthat/test-assistant-lockdown.R` repeats it on the version installed); a
+  later version could add a tool GiottoLens does not know to turn off, so an app seen using a
+  tool of its own is stopped, which can be after that tool ran. The apps themselves, like any
+  program you install, run with your rights and may contact their makers. Its tools are a
   fixed list of viewer methods (colour, select, zoom, layers, saved selections, reading
   columns and the catalog, pulling gene expression into a column and summarising a column by
   group, a screenshot, and the viewer's workflow: adding, setting, removing and running its library
   steps, which run Giotto in the viewer's jobs process and write to the project's vault as
   the Workflow panel does); none runs arbitrary R code, saves, opens or deletes
   anything in a project. While it runs, the viewer serves those tools at
-  `/lens/<token>/mcp/<secret>`, where `<secret>` is new each time the CLI starts and is
-  written only to the CLI's config file (readable by you alone) in R's temporary folder; it
-  is never sent to a page. Requests from a browser (with an `Origin` header) are refused.
-  Anyone who can read your files can read that secret, as they could read your Claude
-  Code sign-in.
+  `/lens/<token>/mcp/<secret>`, where `<secret>` is new each time the app starts. It is
+  written only to the app's config file (readable by you alone) in R's temporary folder, or
+  given to Codex over its standard input; it is never sent to a page. Requests from a browser (with an `Origin` header) are refused.
+  Anyone who can read your files can read that secret, as they could read your sign-in
+  to these apps.
+- **Signing in to ChatGPT and Gemini.** The Sign in button and
+  `lens_assistant_setup(sign_in = TRUE)` run the app's own login, which opens the company's page
+  in your browser. GiottoLens does not read, show or keep what the login prints. ChatGPT's
+  sign-in is kept by Codex in a folder for GiottoLens (`tools::R_user_dir("GiottoLens",
+  "config")`'s `codex/`), apart from `~/.codex`. Gemini's is kept by Antigravity and shared with
+  your own use of `agy`: signing out with `sign_in = FALSE` signs that out too.
 - **Saved chats (adr/0052).** Each conversation with the assistant is written, as JSON, to
   `lens/chats/` in the project shown (else to GiottoLens's user data folder). A chat holds
   what was typed and what the tools returned (column names, categories, counts, summaries),

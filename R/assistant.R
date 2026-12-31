@@ -1,26 +1,23 @@
-# ── The assistant: Claude in the viewer (adr/0051) ──────────────────────────
+# ── The assistant: a model in the viewer (adr/0051, adr/0053) ───────────────
 #
-# The page's Assistant panel (and viewer$chat() in R) talk to Claude. Claude
-# runs as headless Claude Code (`claude -p`, the user's own login), one process
-# per viewer kept for the conversation, reading and writing stream-json on
-# stdin/stdout. It drives the viewer through tools: the LensViewer methods,
-# served to it as an MCP endpoint by the viewer's own server, under a secret
-# that only the CLI's config file holds (.lens_app(), `routes$mcp`). The CLI
-# gets no other tools: no shell, no files, no other MCP servers, and none of
-# the user's or a project's settings or hooks (`--tools ""`,
-# `--strict-mcp-config`, `--restricted`, `--setting-sources ""`). It runs in
-# the viewer's temp folder, so no project's CLAUDE.md is found.
+# The page's Assistant panel (and viewer$chat() in R) talk to Claude, ChatGPT or
+# Gemini. The model runs in its company's own command-line app, signed in by the
+# user, one process per viewer kept for the conversation (R/assistant-providers.R).
+# It drives the viewer through tools: the LensViewer methods, served to the app
+# as an MCP endpoint by the viewer's own server, under a secret that only the
+# app is given (.lens_app(), `routes$mcp`). It gets no other tools: no shell, no
+# files, no other MCP servers, and none of the user's or a project's settings.
 #
 # Tools run on R's main thread, on a later() turn after the request arrives
 # (the request is answered by a promise), so a tool that asks the page
 # (describe(), screenshot()) waits as it would from the console. A tool
-# reports its warnings and messages to Claude, never the console. Each tool
-# says the R code it ran: the panel shows it, so whatever Claude did can be
+# reports its warnings and messages to the model, never the console. Each tool
+# says the R code it ran: the panel shows it, so whatever the model did can be
 # done again from R.
 
 .lens_mcp_name <- "giottolens"
 
-# The text Claude is given about the viewer and how to work in it
+# The text the model is given about the viewer and how to work in it
 .lens_assistant_prompt <- function() paste(
     "You are the assistant inside GiottoLens, an interactive viewer for spatial",
     "transcriptomics data (Giotto objects). The user is looking at the viewer and",
@@ -664,7 +661,7 @@
 }
 
 # Run tool `name` with arguments `args`: list(text, code, image, error). Its
-# warnings and messages are added to the text (Claude reads them), never the
+# warnings and messages are added to the text (the model reads them), never the
 # console; an error is the result, with `error = TRUE`.
 .lens_run_tool <- function(tools, name, args, viewer, host) {
     tool <- Filter(function(t) identical(t$name, name), tools)
@@ -753,278 +750,7 @@
     headers = list("Content-Type" = "application/json"),
     body = as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null", digits = NA)))
 
-# ── The CLI ──────────────────────────────────────────────────────────────────
-
-# Where Claude Code's installers put `claude`. An R started from the Dock or
-# a desktop shortcut often has none of these on its PATH, so they are looked
-# in too.
-.claude_places <- function() {
-    home <- path.expand("~")
-    exe <- if (.Platform$OS.type == "windows") "claude.exe" else "claude"
-    c(file.path(home, ".local", "bin", exe), file.path(home, ".claude", "local", exe),
-        file.path("/opt/homebrew/bin", exe), file.path("/usr/local/bin", exe),
-        if (nzchar(Sys.getenv("APPDATA"))) file.path(Sys.getenv("APPDATA"), "npm", "claude.cmd"))
-}
-
-# The Claude Code CLI (option GiottoLens.claude_bin, else `claude` on the
-# PATH, else in a place its installers use), or "" when there is none
-.claude_bin <- function(places = .claude_places()) {
-    bin <- getOption("GiottoLens.claude_bin", "")
-    if (nzchar(bin)) return(if (file.exists(bin)) bin else "")
-    on_path <- unname(Sys.which("claude"))
-    if (nzchar(on_path)) return(on_path)
-    found <- Filter(file.exists, places)
-    if (length(found)) found[[1L]] else ""
-}
-
-# A command's output lines, "" on failure; at most `secs` seconds. `any_status`
-# keeps the output of a command that exits non-zero (`claude auth status`
-# exits 1 when not signed in, with its JSON on stdout)
-.claude_out <- function(bin, args, secs = 15, any_status = FALSE) {
-    out <- tryCatch(suppressWarnings(system2(bin, args, stdout = TRUE, stderr = FALSE,
-        timeout = secs)), error = function(e) character())
-    if (!any_status && !is.null(attr(out, "status")) && !identical(attr(out, "status"), 0L)) return("")
-    paste(out, collapse = "\n")
-}
-
-# `claude --version`, by path: kept for the session, since a call takes a
-# moment and the page asks for the setup's state often
-.claude_versions <- new.env(parent = emptyenv())
-.claude_version <- function(bin = .claude_bin()) {
-    if (!nzchar(bin)) return(NA_character_)
-    v <- .claude_versions[[bin]]
-    if (is.null(v)) {
-        out <- .claude_out(bin, "--version")
-        m <- regmatches(out, regexpr("[0-9]+\\.[0-9]+\\.[0-9]+", out))
-        v <- .claude_versions[[bin]] <- if (length(m)) m else NA_character_
-    }
-    v
-}
-
-# Whether the CLI is signed in, from `claude auth status` (JSON): list(signed_in
-# = TRUE, FALSE or NA when it cannot tell, method). Only these two fields are
-# read; the status also holds the account's email, which stays where it is.
-.claude_auth <- function(bin = .claude_bin()) {
-    if (!nzchar(bin)) return(list(signed_in = NA, method = NA_character_))
-    x <- tryCatch(jsonlite::fromJSON(.claude_out(bin, c("auth", "status"), any_status = TRUE)), error = function(e) NULL)
-    if (!is.list(x) || !is.logical(x$loggedIn)) return(list(signed_in = NA, method = NA_character_))
-    method <- x$authMethod
-    list(signed_in = isTRUE(x$loggedIn),
-        method = if (is.character(method) && length(method) == 1L) method else NA_character_)
-}
-
-# ── Setup: the models offered and the data notice ────────────────────────────
-
-# The models the setup offers (the CLI's aliases: each the newest of its kind)
-.assistant_models <- function() list(
-    list(id = "opus", label = "Opus",
-        about = "most capable, slowest"),
-    list(id = "sonnet", label = "Sonnet",
-        about = "faster"),
-    list(id = "haiku", label = "Haiku",
-        about = "fastest, weaker at analyses"))
-
-# The model: option GiottoLens.assistant_model, else preference `assistant_model`
-.assistant_model <- function() {
-    m <- getOption("GiottoLens.assistant_model")
-    if (is.character(m) && length(m) == 1L && nzchar(m)) m else .lens_pref("assistant_model")
-}
-
-# The data notice. Bump `.assistant_notice_version` when what is sent changes,
-# so everyone is asked again.
-.assistant_notice_version <- 2L
-.assistant_notice <- function() c(
-    "The assistant sends your data to Anthropic.",
-    paste("What you type, and what the viewer's tools return to Claude, go to Anthropic's",
-        "servers to be processed: column and gene names, categories and counts, summaries of",
-        "expression by group, results of workflow steps (such as cluster markers) and, when",
-        "Claude asks for one, screenshots of the view. Your data does not stay on this machine while you use the assistant."),
-    paste("It runs under your own Claude account or API key, on that account's terms. Do not use",
-        "it with data you may not share outside your institution, such as data under a data use",
-        "agreement or protected health information, unless your account is approved for it."),
-    "The rest of GiottoLens sends nothing anywhere: it runs on this machine.")
-
-# Whether the notice was accepted: option GiottoLens.assistant_accept (for
-# scripts and tests), else the version accepted, kept as preference
-# `assistant_accepted`
-.assistant_accepted <- function() {
-    if (isTRUE(getOption("GiottoLens.assistant_accept"))) return(TRUE)
-    .lens_pref("assistant_accepted") >= .assistant_notice_version
-}
-
-# Why the assistant cannot start here, or NULL when it can. `accept = FALSE`
-# leaves out the notice (what the page's setup dialog is for).
-.assistant_unavailable <- function(accept = TRUE) {
-    if (!requireNamespace("processx", quietly = TRUE)) return("it needs the processx package")
-    if (!nzchar(.claude_bin()))
-        return("it needs the Claude Code CLI (`claude`), signed in; or set options(GiottoLens.claude_bin =)")
-    if (accept && !.assistant_accepted())
-        return("its data notice has not been accepted; see lens_assistant_setup()")
-    NULL
-}
-
-# What the setup has and lacks, for the page's dialog and
-# lens_assistant_setup(). `auth = TRUE` asks the CLI whether it is signed in
-# (a second or so); otherwise `signed_in` is NA.
-.assistant_setup_status <- function(auth = FALSE) {
-    bin <- .claude_bin()
-    a <- if (auth) .claude_auth(bin) else list(signed_in = NA, method = NA_character_)
-    processx <- requireNamespace("processx", quietly = TRUE)
-    list(processx = processx,
-        cli = if (nzchar(bin)) bin else NULL,
-        version = if (nzchar(bin)) .claude_version(bin) else NULL,
-        signed_in = a$signed_in, auth_method = a$method,
-        model = .assistant_model(), model_fixed = !is.null(getOption("GiottoLens.assistant_model")),
-        models = .assistant_models(),
-        accepted = .assistant_accepted(), notice = .assistant_notice(),
-        ready = processx && nzchar(bin) && .assistant_accepted())
-}
-
-# A turn's error as the user should read it: the CLI's sign-in and old-CLI
-# errors become what to do about them
-.assistant_error_text <- function(msg) {
-    if (!is.character(msg) || !length(msg)) return(msg)
-    m <- paste(msg, collapse = "\n")
-    if (grepl("not logged in|please run /login|invalid api key|authentication_error|oauth token (has )?expired",
-        m, ignore.case = TRUE))
-        return(paste("Claude Code is not signed in. Open a terminal, run `claude auth login`",
-            "(or `claude` and sign in), then send your message again. With an API key, set it",
-            "in R (`Sys.setenv(ANTHROPIC_API_KEY = \"...\")`, or in ~/.Renviron) and start a new chat."))
-    if (grepl("unknown option|unknown argument|error: option", m, ignore.case = TRUE))
-        return(paste0("This Claude Code CLI is too old for GiottoLens's assistant. Run ",
-            "`claude update` in a terminal, then send your message again.\n(", m, ")"))
-    m
-}
-
-#' Set up the viewer's assistant
-#'
-#' Checks what the assistant (the Assistant panel and [LensViewer]
-#' `$chat()`) needs and sets it up: the processx package, the Claude Code CLI
-#' (`claude`) signed in, the model, and your acceptance of its data notice.
-#' The Assistant panel's setup dialog does the same. Called with no
-#' arguments, it prints what is set up and what is missing, and the notice.
-#'
-#' The assistant sends what you type, and what the viewer's tools return
-#' (column and gene names, categories, counts, expression summaries,
-#' screenshots), to Anthropic, under your own Claude account or API key. It
-#' does not start until you accept this, here or in the dialog. Option
-#' `GiottoLens.assistant_accept = TRUE` accepts it for a session, for scripts.
-#'
-#' @param model `"opus"`, `"sonnet"` or `"haiku"`: saved as preference
-#'   `assistant_model` (see [lens_preferences()]). Option
-#'   `GiottoLens.assistant_model` takes precedence. A chat under way keeps its
-#'   model; the next new chat takes this one.
-#' @param accept `TRUE` to accept the data notice, `FALSE` to withdraw it.
-#' @param install `TRUE` to install processx when it is missing, with
-#'   [utils::install.packages()].
-#' @return A list: `processx`, `cli` (its path, or `NULL`), `version`,
-#'   `signed_in` (`NA` when the CLI cannot tell), `auth_method`, `model`,
-#'   `accepted` and `ready`, invisibly (what it prints says the same).
-#' @examples
-#' \dontrun{
-#' lens_assistant_setup()                  # what is set up, and the notice
-#' lens_assistant_setup(install = TRUE)    # install processx
-#' lens_assistant_setup(model = "sonnet", accept = TRUE)
-#' }
-#' @export
-lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE) {
-    site <- "[lens_assistant_setup]"
-    changed <- FALSE
-    if (isTRUE(install) && !requireNamespace("processx", quietly = TRUE)) {
-        utils::install.packages("processx", lib = .install_lib(site), repos = .install_repos())
-        if (!requireNamespace("processx", quietly = TRUE))
-            stop(site, " processx could not be installed; see the messages above", call. = FALSE)
-        changed <- TRUE
-    }
-    if (.assistant_configure(model, accept, site)) changed <- TRUE
-    else if (changed) .assistant_broadcast()
-    st <- .assistant_setup_status(auth = TRUE)
-    .print_assistant_setup(st)
-    invisible(st[c("processx", "cli", "version", "signed_in", "auth_method", "model", "accepted", "ready")])
-}
-
-# Saves the model and the notice's acceptance as preferences and tells the
-# open viewers; TRUE when something was given
-.assistant_configure <- function(model = NULL, accept = NULL, site = "[lens_assistant_setup]") {
-    ids <- vapply(.assistant_models(), `[[`, "", "id")
-    if (!is.null(model) && !(is.character(model) && length(model) == 1L && model %in% ids))
-        stop(site, " `model` must be one of ", paste0("\"", ids, "\"", collapse = ", "), call. = FALSE)
-    if (!is.null(accept) && !(is.logical(accept) && length(accept) == 1L && !is.na(accept)))
-        stop(site, " `accept` must be TRUE or FALSE", call. = FALSE)
-    prefs <- list()
-    if (!is.null(model)) prefs$assistant_model <- model
-    if (!is.null(accept)) prefs$assistant_accepted <- if (accept) .assistant_notice_version else 0L
-    if (!length(prefs)) return(FALSE)
-    do.call(lens_preferences, prefs)
-    .assistant_broadcast()
-    TRUE
-}
-
-.print_assistant_setup <- function(st) {
-    mark <- function(ok) if (isTRUE(ok)) "[x]" else if (is.na(ok)) "[?]" else "[ ]"
-    line <- function(ok, what, note = "") cat("  ", mark(ok), " ", what, note, "\n", sep = "")
-    cat("GiottoLens assistant\n")
-    line(st$processx, "processx package", if (!st$processx) "   -> lens_assistant_setup(install = TRUE)" else "")
-    line(!is.null(st$cli), "Claude Code CLI",
-        if (!is.null(st$cli)) paste0(": ", st$cli, if (!is.na(st$version %||% NA)) paste0(" (", st$version, ")") else "")
-        else "   -> install it (https://claude.com/claude-code), or options(GiottoLens.claude_bin =)")
-    if (!is.null(st$cli))
-        line(st$signed_in, "signed in",
-            if (isTRUE(st$signed_in) && !is.na(st$auth_method)) paste0(" (", st$auth_method, ")")
-            else if (isFALSE(st$signed_in)) "   -> run `claude auth login` in a terminal"
-            else "   (the CLI could not say; an API key in ANTHROPIC_API_KEY also works)")
-    cat("      model: ", st$model, if (isTRUE(st$model_fixed)) " (option GiottoLens.assistant_model)", "\n", sep = "")
-    line(st$accepted, "data notice accepted", if (!st$accepted) "   -> lens_assistant_setup(accept = TRUE)" else "")
-    if (!st$accepted)
-        cat("\n", paste(vapply(st$notice, function(p) paste(strwrap(p, width = 78, prefix = "  "),
-            collapse = "\n"), ""), collapse = "\n\n"), "\n", sep = "")
-    invisible(st)
-}
-
-# Where an install goes: the first library R can write to
-.install_lib <- function(site) {
-    ok <- .libPaths()[file.access(.libPaths(), 2L) == 0L]
-    if (!length(ok)) stop(site, " no library R can write to; install processx yourself", call. = FALSE)
-    ok[[1L]]
-}
-.install_repos <- function() {
-    r <- getOption("repos")
-    if (!length(r)) r <- c(CRAN = "@CRAN@")
-    r[r == "@CRAN@"] <- "https://cloud.r-project.org"
-    r
-}
-
-# Install packages in a job's worker (the page's Install button)
-.jw_install <- function(pkgs, lib, repos) {
-    utils::install.packages(pkgs, lib = lib, repos = repos, quiet = TRUE)
-    have <- pkgs %in% rownames(utils::installed.packages(lib.loc = lib))
-    if (!all(have)) stop("could not install ", paste(pkgs[!have], collapse = ", "),
-        " into ", lib, call. = FALSE)
-    list(installed = pkgs, lib = lib)
-}
-
-# Tells every open viewer the assistant's setup changed
-.assistant_broadcast <- function() {
-    for (v in as.list(.lens_registry))
-        try(v$.__enclos_env__$private$push_assistant_state(), silent = TRUE)
-    invisible()
-}
-
-# The CLI's arguments: stream-json both ways, partial messages for streaming
-# text, the viewer's tools alone (adr/0051)
-.claude_args <- function(mcp_config, model = NULL, effort = NULL) {
-    c("-p", "--input-format", "stream-json", "--output-format", "stream-json",
-        "--verbose", "--include-partial-messages",
-        # Not --safe-mode, which drops --mcp-config's servers too
-        "--restricted", "--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcp_config,
-        "--tools", "", "--allowedTools", paste0("mcp__", .lens_mcp_name),
-        "--system-prompt", .lens_assistant_prompt(),
-        "--no-session-persistence",
-        if (!is.null(model)) c("--model", model),
-        if (!is.null(effort)) c("--effort", effort))
-}
-
-# How long the CLI waits on one of the viewer's tools, in ms: above the longest
+# How long the app waits on one of the viewer's tools, in ms: above the longest
 # wait of a tool (an hour, workflow_run's `wait`), with nothing sent meanwhile
 .lens_tool_timeout_ms <- 3900 * 1000
 
@@ -1169,7 +895,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE) {
 
 # ── LensAssistant ────────────────────────────────────────────────────────────
 
-# The conversation of one viewer with Claude. Turns are lists: a user turn
+# The conversation of one viewer with the assistant. Turns are lists: a user turn
 # list(role = "user", text, from), an assistant turn list(role = "assistant",
 # parts, done, error, cost); a part is list(type = "text", text) or
 # list(type = "tool", id, name, input, code, result, error). `host`: list of
@@ -1181,12 +907,16 @@ LensAssistant <- R6::R6Class("LensAssistant",
             private$host <- host
             private$tools <- .lens_assistant_tools()
         },
+        # The provider of the conversation under way, else the one chosen
+        provider = function() .assistant_provider(if (length(private$turns) && !is.null(private$backend)) private$backend$id()),
         # Send `text` as the user; `from` "page" or "r" (where it was typed)
         send = function(text, from = "r") {
             if (!is.character(text) || length(text) != 1L || is.na(text) || !nzchar(trimws(text)))
                 stop("[LensViewer$chat] `text` must be one non-empty string", call. = FALSE)
             if (self$busy())
                 stop("[LensViewer$chat] the assistant is still answering; wait, or cancel it", call. = FALSE)
+            # A conversation is never passed on to another provider
+            self$follow_provider()
             private$start()
             if (is.null(private$chat_id)) {
                 private$chat_id <- .new_chat_id()
@@ -1198,29 +928,35 @@ LensAssistant <- R6::R6Class("LensAssistant",
             private$err <- NULL
             private$working <- TRUE
             private$cancelled <- FALSE
-            private$send_line(list(type = "user", message = list(role = "user", content = text)))
+            private$backend$send(text)
             private$save_chat()
             private$push(full = TRUE)
             invisible(self)
         },
         busy = function() isTRUE(private$working),
-        # Stop the answer under way: the CLI's interrupt, keeping the conversation
+        # Stop the answer under way, keeping the conversation
         cancel = function() {
             if (!self$busy()) return(invisible(self))
-            private$seq <- private$seq + 1L
             private$cancelled <- TRUE
-            private$send_line(list(type = "control_request", request_id = paste0("int-", private$seq),
-                request = list(subtype = "interrupt")))
+            private$backend$interrupt()
             invisible(self)
         },
-        # Start a new conversation: the CLI is stopped and starts again on the
+        # The user chose another provider: the conversation with the last one
+        # ends (saved), unless it is still answering
+        follow_provider = function() {
+            if (!is.null(private$backend) && !self$busy() &&
+                !identical(private$backend$id(), .assistant_provider()$id)) self$reset()
+            invisible(self)
+        },
+        # Start a new conversation: the app is stopped and starts again on the
         # next send. The one ended stays saved (adr/0052), unless `save = FALSE`
         # (it is being deleted)
         reset = function(save = TRUE) {
             if (isTRUE(save)) private$save_chat()
-            private$stop_cli()
+            private$stop_app()
             private$turns <- list()
             private$err <- NULL
+            private$model <- NULL
             private$chat_id <- NULL
             private$save_error <- NULL
             private$push(full = TRUE)
@@ -1230,7 +966,7 @@ LensAssistant <- R6::R6Class("LensAssistant",
         current_chat = function() private$chat_id,
         close = function() {
             private$save_chat()
-            private$stop_cli()
+            private$stop_app()
             private$host$send <- function(...) invisible()
         },
         # The last reply's text
@@ -1243,16 +979,16 @@ LensAssistant <- R6::R6Class("LensAssistant",
         history = function() .chat_history_df(private$turns),
         # What the page shows (`assistant_state`); `save_error` when the chat
         # could not be written
-        state = function() list(available = is.null(why <- .assistant_unavailable()), why = why,
+        state = function() list(available = is.null(why <- .assistant_unavailable(self$provider())), why = why,
             busy = self$busy(), model = private$model,
             error = private$err, turns = private$turns, chat_id = private$chat_id,
             save_error = private$save_error, setup = .assistant_setup_status())
     ),
     private = list(
         viewer = NULL, host = NULL, tools = NULL,
-        proc = NULL, dir = NULL, secret = NULL, buf = "", errbuf = character(),
+        backend = NULL,
         turns = list(), working = FALSE, err = NULL, model = NULL,
-        seq = 0L, codes = list(), polling = FALSE, streamed = FALSE, dirty = FALSE, cancelled = FALSE,
+        codes = list(), dirty = FALSE, cancelled = FALSE,
         chat_id = NULL, chat_dir = NULL, created = NULL, save_error = NULL,
 
         # The conversation to its file (adr/0052). A failure is told to the
@@ -1272,73 +1008,23 @@ LensAssistant <- R6::R6Class("LensAssistant",
         },
 
         start = function() {
-            if (!is.null(private$proc) && private$proc$is_alive()) return(invisible())
-            why <- .assistant_unavailable()
+            if (is.null(private$backend)) private$use_backend(.assistant_provider())
+            if (private$backend$alive()) return(invisible())
+            why <- .assistant_unavailable(self$provider())
             if (!is.null(why)) stop("[LensViewer$chat] the assistant is not available: ", why, call. = FALSE)
-            private$dir <- private$host$dir()
-            dir.create(private$dir, showWarnings = FALSE, recursive = TRUE)
-            private$secret <- private$host$open_mcp(function(name, args) private$call_tool(name, args))
-            cfg <- file.path(private$dir, "mcp.json")
-            jsonlite::write_json(list(mcpServers = stats::setNames(list(list(type = "http",
-                url = private$host$mcp_url(private$secret), timeout = .lens_tool_timeout_ms)),
-                .lens_mcp_name)), cfg, auto_unbox = TRUE)
-            Sys.chmod(cfg, "0600")
-            private$buf <- ""
-            private$errbuf <- character()
-            private$proc <- processx::process$new(.claude_bin(),
-                .claude_args(cfg, .assistant_model(),
-                    getOption("GiottoLens.assistant_effort")),
-                stdin = "|", stdout = "|", stderr = "|", wd = private$dir,
-                env = c("current", MCP_TOOL_TIMEOUT = as.character(.lens_tool_timeout_ms),
-                    CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = as.character(.lens_tool_timeout_ms)),
-                cleanup = TRUE, cleanup_tree = TRUE)
-            private$poll()
+            private$backend$start()
         },
-        stop_cli = function() {
-            if (!is.null(private$proc)) {
-                try(private$proc$kill_tree(), silent = TRUE)
-                try(private$proc$wait(2000), silent = TRUE)
-                private$proc <- NULL
-            }
-            if (!is.null(private$secret)) private$host$close_mcp()
-            private$secret <- NULL
+        use_backend = function(p) {
+            host <- private$host
+            private$backend <- p$backend(p, list(dir = host$dir, model = function() .assistant_model(p),
+                open_mcp = function() host$mcp_url(host$open_mcp(function(name, args) private$call_tool(name, args))),
+                close_mcp = host$close_mcp), private$events())
+        },
+        # The app stopped, and forgotten: the next message starts the one chosen then
+        stop_app = function() {
+            if (!is.null(private$backend)) private$backend$stop()
+            private$backend <- NULL
             private$working <- FALSE
-        },
-        send_line = function(x) private$proc$write_input(paste0(
-            jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"), "\n")),
-
-        # Read the CLI's output every 50 ms while it runs
-        poll = function() {
-            if (private$polling) return(invisible())
-            private$polling <- TRUE
-            tick <- function() {
-                p <- private$proc
-                if (is.null(p)) { private$polling <- FALSE; return(invisible()) }
-                out <- tryCatch(p$read_output(), error = function(e) "")
-                err <- tryCatch(p$read_error(), error = function(e) "")
-                if (nzchar(err)) private$errbuf <- utils::tail(c(private$errbuf,
-                    strsplit(err, "\n", fixed = TRUE)[[1L]]), 20L)
-                if (nzchar(out)) {
-                    lines <- strsplit(paste0(private$buf, out), "\n", fixed = TRUE)[[1L]]
-                    private$buf <- if (endsWith(out, "\n")) "" else lines[length(lines)]
-                    if (!endsWith(out, "\n")) lines <- lines[-length(lines)]
-                    for (l in lines[nzchar(lines)]) private$on_line(l)
-                }
-                if (!p$is_alive() && !nzchar(out)) {
-                    if (private$working) {
-                        why <- paste(utils::tail(private$errbuf, 5L), collapse = "\n")
-                        told <- .assistant_error_text(why)
-                        private$fail(if (identical(told, why)) paste(c("Claude stopped.", why), collapse = "\n")
-                            else told)
-                    }
-                    private$proc <- NULL
-                    if (!is.null(private$secret)) private$host$close_mcp()
-                    private$secret <- NULL
-                }
-                if (private$dirty) private$push()
-                later::later(tick, 0.05)
-            }
-            later::later(tick, 0.05)
         },
 
         current = function() {
@@ -1353,86 +1039,65 @@ LensAssistant <- R6::R6Class("LensAssistant",
             private$turns[[n]]$parts <- parts
             private$dirty <- TRUE
         },
-        on_line = function(line) {
-            e <- tryCatch(jsonlite::fromJSON(line, simplifyVector = FALSE), error = function(e) NULL)
-            if (!is.list(e)) return(invisible())
+        # What a backend tells (R/assistant-providers.R), kept as the parts of
+        # the turn being written
+        events = function() list(
+            model = function(name) private$model <- name,
+            text_start = function() private$add_part(list(type = "text", text = "")),
+            text = function(delta) {
+                n <- private$current()
+                if (is.na(n)) return(invisible())
+                parts <- private$turns[[n]]$parts
+                k <- length(parts)
+                if (!k || !identical(parts[[k]]$type, "text")) {
+                    private$add_part(list(type = "text", text = ""))
+                    k <- k + 1L
+                }
+                private$turns[[n]]$parts[[k]]$text <- paste0(private$turns[[n]]$parts[[k]]$text, delta)
+                private$dirty <- TRUE
+            },
+            tool_start = function(id, name, input) {
+                if (is.na(private$current()) || length(private$part_of(id))) return(invisible())
+                private$add_part(list(type = "tool", id = id, name = name,
+                    input = if (length(input)) input else structure(list(), names = character())))
+            },
+            tool_end = function(id, text, error) {
+                n <- private$current()
+                k <- private$part_of(id)
+                if (!length(k)) return(invisible())
+                part <- private$turns[[n]]$parts[[k]]
+                part$result <- substr(text, 1L, 2000L)
+                part$error <- isTRUE(error)
+                key <- private$code_key(part$name, part$input)
+                part$code <- private$codes[[key]]
+                private$codes[[key]] <- NULL
+                private$turns[[n]]$parts[[k]] <- part
+                private$dirty <- TRUE
+            },
+            done = function(error = NULL, cost = NULL, ms = NULL) {
+                n <- private$current()
+                if (!is.na(n)) {
+                    private$turns[[n]]$done <- TRUE
+                    private$turns[[n]]$cost <- cost
+                    private$turns[[n]]$ms <- ms
+                    # Nothing said after its last tool call
+                    said <- Filter(function(p) !identical(p$type, "text") || nzchar(p$text), private$turns[[n]]$parts)
+                    silent <- !length(said) || !identical(said[[length(said)]]$type, "text")
+                    private$turns[[n]]$error <- if (private$cancelled) "Stopped." else error %||%
+                        if (silent) paste(self$provider()$label, "ended without a reply.")
+                }
+                private$cancelled <- FALSE
+                private$working <- FALSE
+                private$dirty <- TRUE
+                private$save_chat()
+            },
+            died = function(msg) if (private$working) private$fail(if (private$cancelled) "Stopped." else msg),
+            tick = function() if (private$dirty) private$push()),
+        # Which part of the turn being written is the tool call `id`
+        part_of = function(id) {
             n <- private$current()
-            switch(e$type %||% "",
-                system = if (identical(e$subtype, "init")) private$model <- e$model,
-                stream_event = {
-                    ev <- e$event
-                    if (identical(ev$type, "content_block_start") && identical(ev$content_block$type, "text"))
-                        private$add_part(list(type = "text", text = ""))
-                    else if (identical(ev$type, "content_block_delta") && identical(ev$delta$type, "text_delta") && !is.na(n)) {
-                        parts <- private$turns[[n]]$parts
-                        k <- length(parts)
-                        if (!k || !identical(parts[[k]]$type, "text")) {
-                            private$add_part(list(type = "text", text = ""))
-                            parts <- private$turns[[n]]$parts
-                            k <- length(parts)
-                        }
-                        private$turns[[n]]$parts[[k]]$text <- paste0(parts[[k]]$text, ev$delta$text)
-                        private$streamed <- TRUE
-                        private$dirty <- TRUE
-                    }
-                },
-                # A whole message: its tool calls, and its text unless that came
-                # as deltas (the CLI may fall back to a reply that is not streamed)
-                assistant = for (b in e$message$content %||% list()) {
-                    if (identical(b$type, "text")) {
-                        if (!private$streamed && nzchar(b$text %||% ""))
-                            private$add_part(list(type = "text", text = b$text))
-                        private$streamed <- FALSE
-                    }
-                    if (!identical(b$type, "tool_use") || is.na(n)) next
-                    known <- vapply(private$turns[[n]]$parts, function(p) identical(p$id, b$id), NA)
-                    if (any(known)) next
-                    private$add_part(list(type = "tool", id = b$id,
-                        name = sub(paste0("^mcp__", .lens_mcp_name, "__"), "", b$name %||% ""),
-                        input = b$input %||% structure(list(), names = character())))
-                },
-                user = for (b in e$message$content %||% list()) {
-                    if (!identical(b$type, "tool_result") || is.na(n)) next
-                    parts <- private$turns[[n]]$parts
-                    k <- which(vapply(parts, function(p) identical(p$id, b$tool_use_id), NA))
-                    if (!length(k)) next
-                    txt <- b$content
-                    if (is.list(txt)) txt <- paste(unlist(lapply(txt, function(x)
-                        if (identical(x$type, "text")) x$text)), collapse = "\n")
-                    txt <- paste(as.character(txt %||% ""), collapse = "\n")
-                    private$turns[[n]]$parts[[k]]$result <- substr(txt, 1L, 2000L)
-                    private$turns[[n]]$parts[[k]]$error <- isTRUE(b$is_error)
-                    key <- private$code_key(parts[[k]]$name, parts[[k]]$input)
-                    private$turns[[n]]$parts[[k]]$code <- private$codes[[key]]
-                    private$codes[[key]] <- NULL
-                    private$dirty <- TRUE
-                },
-                # Fields read with [[: `$` would partial-match a missing one
-                result = {
-                    if (!is.na(n)) {
-                        private$turns[[n]]$done <- TRUE
-                        private$turns[[n]]$cost <- e[["total_cost_usd"]]
-                        private$turns[[n]]$ms <- e[["duration_ms"]]
-                        why <- e[["result"]]
-                        if (private$cancelled) private$turns[[n]]$error <- "Stopped."
-                        else if (isTRUE(e[["is_error"]]))
-                            private$turns[[n]]$error <- if (is.character(why) && nzchar(why[1L]))
-                                .assistant_error_text(why[1L])
-                                else paste("Claude ended with", e[["subtype"]] %||% "an error")
-                        else {
-                            # Nothing said after its last tool call
-                            said <- Filter(function(p) !identical(p$type, "text") || nzchar(p$text),
-                                private$turns[[n]]$parts)
-                            if (!length(said) || !identical(said[[length(said)]]$type, "text"))
-                                private$turns[[n]]$error <- "Claude ended without a reply."
-                        }
-                    }
-                    private$cancelled <- FALSE
-                    private$streamed <- FALSE
-                    private$working <- FALSE
-                    private$dirty <- TRUE
-                    private$save_chat()
-                })
+            if (is.na(n)) return(integer())
+            which(vapply(private$turns[[n]]$parts, function(p) identical(p$id, id), NA))
         },
         fail = function(msg) {
             n <- private$current()
@@ -1441,12 +1106,13 @@ LensAssistant <- R6::R6Class("LensAssistant",
                 private$turns[[n]]$error <- msg
             }
             private$err <- msg
+            private$cancelled <- FALSE
             private$working <- FALSE
             private$dirty <- TRUE
             private$save_chat()
         },
 
-        # A tool call from the CLI (the MCP endpoint), on R's main thread
+        # A tool call from the app (the MCP endpoint), on R's main thread
         call_tool = function(name, args) {
             # A tool that waits (workflow steps) stops waiting when its turn is
             # stopped or over
