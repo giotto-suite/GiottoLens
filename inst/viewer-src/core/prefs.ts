@@ -36,6 +36,8 @@ export interface Prefs {
   import_dir: string;
   perf_monitor: 'off' | 'on';
   overview: 'on' | 'off';
+  assistant_model: 'opus' | 'sonnet' | 'haiku';
+  assistant_accepted: number;
 }
 export type PrefName = keyof Prefs;
 
@@ -48,6 +50,7 @@ export const BUILTIN: Prefs = {
   outline_opacity: 0.8, fill_opacity: 0.9, expr_values: 'normalized', de_values: 'normalized',
   color_by: '', threads: 4, import_dir: '', perf_monitor: 'off',
   overview: 'on',
+  assistant_model: 'opus', assistant_accepted: 0,
 };
 
 let defaults: Prefs = { ...BUILTIN };

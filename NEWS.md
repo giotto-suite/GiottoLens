@@ -1,5 +1,40 @@
 # GiottoLens (development version)
 
+* An assistant in the viewer (adr/0051): the tools rail's sparkles button opens the Assistant
+  panel in the left tray, where Claude changes what the viewer shows and answers questions
+  about the data ("colour by cluster, select the B cells and zoom to them"). It acts through
+  the viewer's R methods, and each step shows the R code it ran. `viewer$chat(text)` asks
+  from R in the same conversation, `viewer$chat_history()` returns it with that code, and
+  `viewer$chat_reset()` starts a new one. It runs headless Claude Code (`claude -p`) with your
+  own sign-in, with the viewer's tools only; it needs the `claude` CLI (or
+  `options(GiottoLens.claude_bin =)`) and the processx package. What the tools return (column
+  names, categories, counts, per-group expression summaries, step results, screenshots) is
+  sent to Anthropic.
+
+  The first time the Assistant panel opens, a setup dialog shows what is missing (processx,
+  with an Install button; the `claude` CLI and whether it is signed in), lets you pick the
+  model (Opus, Sonnet or Haiku: preference `assistant_model`, or
+  `options(GiottoLens.assistant_model =)`) and asks you to accept a notice that your data is
+  sent to Anthropic. Nothing reaches Claude, from the panel or `viewer$chat()`, until it is
+  accepted. `lens_assistant_setup()` does the same from R.
+
+  It also builds and runs the viewer's workflow: asked to re-cluster, label cell types, or find
+  spatial genes or niches, it adds the steps, sets their parameters, runs them and reads their
+  results, following a guide for each analysis (`inst/assistant/skills/`). The steps are in the
+  Workflow panel, to inspect, edit and rerun; their results are columns in the viewer, kept by
+  `save()`, and `viewer$workflow()$gobject()` returns the updated object. It runs no other R
+  code.
+
+* Conversations with the assistant are saved (adr/0052). Each chat is written as it goes to
+  `lens/chats/<id>.json` in the project shown (for an object not in a project, to
+  `tools::R_user_dir("GiottoLens", "data")`'s `chats/` folder, or `options(GiottoLens.chat_dir =)`).
+  The Assistant panel's "chats" button lists them, opens one read-only with its R code, and
+  deletes one. From R: `viewer$chats()` lists them, `viewer$chat_history(id)` reads one and
+  `viewer$chat_delete(id)` deletes one. They stay on this machine unless the project folder
+  is synced. An old chat is shown, not continued: Claude does not remember it.
+
+* The protocol is 20.
+
 * `viewer$columns()` lists the metadata columns the viewer holds with their kind and number
   of categories; `viewer$columns(name)` returns one column's values by cell.
 * The spatial view's camera button and `viewer$screenshot()` paint the pane's background under

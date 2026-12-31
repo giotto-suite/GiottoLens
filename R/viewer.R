@@ -1893,6 +1893,86 @@ LensViewer <- R6::R6Class("LensViewer",
             private$lens_workflow
         },
 
+        #' @description Ask the viewer's assistant (Claude, adr/0051): the same
+        #'   conversation as the page's Assistant panel, which shows it. Claude
+        #'   acts on the viewer through its tools (the methods of this class);
+        #'   `chat_history()` gives the R code of each call. Runs headless
+        #'   Claude Code (`claude -p`) with your own sign-in, started on first
+        #'   use; it has the viewer's tools only. Needs the processx package
+        #'   and the `claude` CLI (or `options(GiottoLens.claude_bin =)`), and
+        #'   your acceptance of its data notice: what you type and what its
+        #'   tools return are sent to Anthropic. See [lens_assistant_setup()],
+        #'   which also picks the model (default `"opus"`).
+        #' @param text What to ask
+        #' @param wait Wait for the answer and print it; `FALSE` returns at once
+        #'   (the page shows the answer)
+        #' @param timeout Seconds to wait
+        #' @return The answer's text, invisibly (`wait = FALSE`: the viewer).
+        chat = function(text, wait = TRUE, timeout = 600) {
+            a <- private$need_assistant()
+            a$send(text, from = "r")
+            if (!isTRUE(wait)) return(invisible(self))
+            t0 <- Sys.time()
+            while (a$busy()) {
+                if (as.numeric(Sys.time() - t0, units = "secs") > timeout) {
+                    a$cancel()
+                    stop("[LensViewer$chat] no answer within ", timeout, " s; cancelled", call. = FALSE)
+                }
+                later::run_now(0.05)
+            }
+            reply <- a$reply()
+            if (nzchar(reply)) cat(reply, "\n", sep = "")
+            invisible(reply)
+        },
+
+        #' @description The conversation with the assistant so far, or a
+        #'   saved one
+        #' @param id A saved chat's id, from `chats()`; `NULL` for the
+        #'   conversation under way
+        #' @return A data.frame, one row per turn: `role` (`"user"` or
+        #'   `"assistant"`), `text`, `tools` (the tools called) and `code` (the
+        #'   R code they ran, one call per line).
+        chat_history = function(id = NULL) {
+            if (!is.null(id)) {
+                .check_chat_id(id, "LensViewer$chat_history")
+                x <- .read_chat(private$chat_folder(), id)
+                if (is.null(x)) stop("[LensViewer$chat_history] no saved chat '", id, "'", call. = FALSE)
+                return(.chat_history_df(x$turns))
+            }
+            if (is.null(private$lens_assistant)) return(.chat_history_df(list()))
+            private$lens_assistant$history()
+        },
+
+        #' @description Start a new conversation with the assistant (the
+        #'   page's panel is cleared too); the next `chat()` starts it. The
+        #'   one ended stays saved: see `chats()`
+        chat_reset = function() {
+            if (!is.null(private$lens_assistant)) private$lens_assistant$reset()
+            invisible(self)
+        },
+
+        #' @description The saved conversations with the assistant (adr/0052).
+        #'   Each chat is saved as it goes, as JSON in `lens/chats/` of the
+        #'   project shown, or, for an object not in a project, in
+        #'   `tools::R_user_dir("GiottoLens", "data")`'s `chats/` folder (option
+        #'   `GiottoLens.chat_dir`). They stay on this machine unless that
+        #'   folder is synced. The page's Assistant panel lists the same chats.
+        #' @return A data.frame, the latest first: `id`, `title` (the first
+        #'   message), `created`, `updated`, `messages` (the number typed) and
+        #'   `model`. Read one with `chat_history(id)`.
+        chats = function() .list_chats(private$chat_folder()),
+
+        #' @description Delete a saved conversation with the assistant. Deleting
+        #'   the conversation under way also starts a new one.
+        #' @param id The chat's id, from `chats()`
+        chat_delete = function(id) {
+            .check_chat_id(id, "LensViewer$chat_delete")
+            .delete_chat(private$chat_folder(), id, "LensViewer$chat_delete")
+            a <- private$lens_assistant
+            if (!is.null(a) && identical(a$current_chat(), id)) a$reset(save = FALSE)
+            invisible(self)
+        },
+
         #' @description Show a Vega-Lite chart as a docked panel, for example
         #'   from `GiottoVisuals::renderSpec(..., engine = "vegalite")`. Rows
         #'   with a `cell_ID` are linked to the viewer: they dim when not
@@ -2093,6 +2173,10 @@ LensViewer <- R6::R6Class("LensViewer",
             if (!is.null(unsaved) && !discard) private$write_state(force = TRUE)
             private$stop_jobs()
             private$close_workflow()
+            if (!is.null(private$lens_assistant)) {
+                private$lens_assistant$close()
+                private$lens_assistant <- NULL
+            }
             if (!is.null(private$server)) {
                 # Tabs stop trying to reconnect and say the viewer is stopped
                 others <- c(as.list(private$knocks),
@@ -2188,6 +2272,89 @@ LensViewer <- R6::R6Class("LensViewer",
         col_types   = list(),
         catalog_data = NULL,    # what the object shown can pull (.lens_catalog())
         owned = list(),         # metadata columns by owner (the workflow), own_columns()
+        # ── The assistant (R/assistant.R, adr/0051) ──
+        lens_assistant = NULL,
+        # Where this viewer's chats are kept (adr/0052): the project's
+        # `lens/chats/`, else the user's chat folder
+        chat_folder = function() {
+            if (!is.null(private$project)) file.path(.lens_dir(private$project), "chats")
+            else .user_chat_dir()
+        },
+        # The chats for the page's history list: plain fields, times in ms
+        chats_payload = function() {
+            ch <- .list_chats(private$chat_folder())
+            list(current = if (!is.null(private$lens_assistant)) private$lens_assistant$current_chat(),
+                chats = lapply(seq_len(nrow(ch)), function(i) list(id = ch$id[i], title = ch$title[i],
+                    created = as.numeric(ch$created[i]) * 1000, updated = as.numeric(ch$updated[i]) * 1000,
+                    messages = ch$messages[i], model = ch$model[i])))
+        },
+        # Asked again on every message: the setup can change under a chat
+        # (lens_assistant_setup(accept = FALSE))
+        need_assistant = function() {
+            why <- .assistant_unavailable()
+            if (!is.null(why))
+                stop("[LensViewer$chat] the assistant is not available: ", why, call. = FALSE)
+            if (is.null(private$lens_assistant))
+                private$lens_assistant <- LensAssistant$new(self, private$assistant_host())
+            private$lens_assistant
+        },
+        # What the assistant is given of the viewer: its folder, the MCP
+        # endpoint under a secret of its own, and sending to the page
+        assistant_host = function() list(
+            dir = function() file.path(private$session, "assistant"),
+            chat_dir = function() private$chat_folder(),
+            open_mcp = function(call_tool) {
+                secret <- .rand_id(24L)
+                tools <- .lens_assistant_tools()
+                private$routes$mcp <- list(secret = secret,
+                    handle = function(req) .mcp_handle(req, tools, call_tool))
+                secret
+            },
+            close_mcp = function() private$routes$mcp <- NULL,
+            mcp_url = function(secret) sprintf("http://127.0.0.1:%d%s/mcp/%s",
+                as.integer(self$port), .lens_root(private$token), secret),
+            send = function(type, data) if (self$connected())
+                private$broadcast(.encode_ws_message(type, data)),
+            # Whether workflow `w` is still the one of the object shown
+            workflow_shown = function(w) identical(private$lens_workflow, w)),
+        # The page's Assistant panel: what it sends
+        assistant_message = function(type, dat) {
+            if (type == "assistant_send") {
+                text <- if (is.character(dat$text) && length(dat$text) == 1L) dat$text
+                private$need_assistant()$send(text, from = "page")
+            } else if (!is.null(private$lens_assistant)) {
+                if (type == "assistant_cancel") private$lens_assistant$cancel()
+                else if (type == "assistant_reset") private$lens_assistant$reset()
+            }
+        },
+        assistant_state = function() {
+            if (!is.null(private$lens_assistant)) return(private$lens_assistant$state())
+            why <- .assistant_unavailable()
+            list(available = is.null(why), why = why, busy = FALSE, turns = list(), chat_id = NULL,
+                setup = .assistant_setup_status())
+        },
+        # The setup changed (lens_assistant_setup(), the page's dialog): every
+        # page gets the panel's state again
+        push_assistant_state = function() {
+            if (self$connected()) private$broadcast(.encode_ws_message("assistant_state", private$assistant_state()))
+        },
+        # Install processx for the setup dialog's button: in a worker of its
+        # own, as a job, answered when it ends
+        assistant_install = function(reply) {
+            if (requireNamespace("processx", quietly = TRUE))
+                return(list(data = .assistant_setup_status(auth = TRUE)))
+            lib <- .install_lib("LensViewer")
+            private$start_job("install processx", .jw_install,
+                list(pkgs = "processx", lib = lib, repos = .install_repos()), own = TRUE,
+                on_end = function(r) {
+                    if (r$state == "done") {
+                        private$add_log("install", list(packages = "processx", lib = lib))
+                        .assistant_broadcast()
+                    }
+                    reply(.job_answer(r, function(x) .assistant_setup_status(auth = TRUE)))
+                })
+            NULL
+        },
 
         # ── Its workflow of analysis steps (R/workflow.R) ──
         # What the workflow is given of the viewer
@@ -2937,6 +3104,19 @@ LensViewer <- R6::R6Class("LensViewer",
                 },
                 # A new, empty GiottoDisk project in a folder picked in a dialog
                 new_project = list(data = private$new_project()),
+                # The Assistant panel's setup dialog (lens_assistant_setup()):
+                # what is set up, with the CLI asked whether it is signed in
+                assistant_setup = list(data = .assistant_setup_status(auth = TRUE)),
+                # Its Install button: processx, as a job (lens_assistant_setup(install = TRUE))
+                assistant_install = private$assistant_install(reply),
+                # Its Start button: the model and the notice accepted
+                # (lens_assistant_setup(model =, accept =))
+                assistant_configure = {
+                    model <- str1(dat$model)
+                    accept <- if (is.logical(dat$accept) && length(dat$accept) == 1L) dat$accept
+                    .assistant_configure(model, accept, "[LensViewer]")
+                    list(data = .assistant_setup_status(auth = TRUE))
+                },
                 # The sample's name and the new project's folder, read before
                 # the form (adr/0036)
                 import_name = {
@@ -3062,6 +3242,20 @@ LensViewer <- R6::R6Class("LensViewer",
                 catalog = list(data = .catalog_payload(private$need_catalog("LensViewer"))),
                 # The tools bar's info button
                 object_info = list(data = private$read_object_info("LensViewer")),
+                # The Assistant panel's saved chats (adr/0052)
+                chats = list(data = private$chats_payload()),
+                chat = {
+                    id <- .check_chat_id(dat$id, "LensViewer")
+                    x <- .read_chat(private$chat_folder(), id)
+                    if (is.null(x)) stop("no saved chat '", id, "'", call. = FALSE)
+                    x$created <- x$created * 1000
+                    x$updated <- x$updated * 1000
+                    list(data = x)
+                },
+                chat_delete = {
+                    self$chat_delete(dat$id)
+                    list(data = private$chats_payload())
+                },
                 # One item's file, for a field that shows it (data/items.ts)
                 item = {
                     private$need_item(str1(dat$key) %||% "", "LensViewer", reply)
@@ -4248,6 +4442,7 @@ LensViewer <- R6::R6Class("LensViewer",
                             if (priv$worker_lost >= 2L) ws$send(priv$worker_json())
                             ws$send(.encode_ws_message("selections", priv$saved_msg()))
                             ws$send(.encode_ws_message("log_entries", list(entries = priv$log_entries)))
+                            ws$send(.encode_ws_message("assistant_state", priv$assistant_state()))
                             if (!is.null(priv$lens_workflow)) {
                                 ws$send(priv$workflow_json(open = priv$workflow_open))
                                 priv$workflow_open <- FALSE
@@ -4272,6 +4467,8 @@ LensViewer <- R6::R6Class("LensViewer",
                         workflow_groups = ,
                         workflow_pick =
                             priv$workflow_message(ws, parsed$type, dat),
+                        assistant_send = , assistant_cancel = , assistant_reset =
+                            priv$assistant_message(parsed$type, dat),
                         ask = priv$answer(ws, parsed$id, dat),
                         # The Preferences dialog (the tools bar's gear); a
                         # refused change puts the dialog back
@@ -4440,7 +4637,7 @@ print.lens_description <- function(x, ...) {
 
 .lens_builtin_panels <- c("spatial", "tools", "scatter", "histogram", "density", "table", "cells",
     "transcripts", "selection", "data", "analysis", "images", "register", "annotations",
-    "layers", "workflow", "library")
+    "layers", "workflow", "library", "assistant")
 
 .check_panel_id <- function(id, arg = "id", builtin_ok = FALSE) {
     if (!is.character(id) || length(id) != 1L || !grepl("^[A-Za-z0-9_.-]{1,64}$", id))

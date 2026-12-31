@@ -108,6 +108,36 @@ control.
   path of the page above, which they cannot read, and not the viewer URL.
 - **Code from `viewer$rules(code = TRUE)`.** Column names and labels in it are quoted and
   escaped, so running it only rebuilds the selection.
+- **The assistant (adr/0051).** The Assistant panel and `viewer$chat()` run the Claude Code
+  CLI (`claude -p`) as you, signed in with your own account. What you type, and what its
+  tools return (metadata column names, categories, counts and summaries, cell coordinates in
+  the view, the results of workflow steps such as marker tables, and screenshots of the spatial
+  view), is sent to Anthropic. Do not use it on
+  data you may not share with Anthropic under your account's terms. Nothing is sent until you
+  accept a notice saying so, in the panel's setup dialog or with
+  `lens_assistant_setup(accept = TRUE)`; acceptance is saved as preference
+  `assistant_accepted` and asked again when the notice changes. The CLI is given only
+  the viewer's tools: it gets no shell, no file access, no other MCP servers and none of your
+  Claude Code settings or hooks (`--tools ""`, `--strict-mcp-config`, `--restricted`,
+  `--setting-sources ""`), and it runs in the viewer's temporary folder. Its tools are a
+  fixed list of viewer methods (colour, select, zoom, layers, saved selections, reading
+  columns and the catalog, pulling gene expression into a column and summarising a column by
+  group, a screenshot, and the viewer's workflow: adding, setting, removing and running its library
+  steps, which run Giotto in the viewer's jobs process and write to the project's vault as
+  the Workflow panel does); none runs arbitrary R code, saves, opens or deletes
+  anything in a project. While it runs, the viewer serves those tools at
+  `/lens/<token>/mcp/<secret>`, where `<secret>` is new each time the CLI starts and is
+  written only to the CLI's config file (readable by you alone) in R's temporary folder; it
+  is never sent to a page. Requests from a browser (with an `Origin` header) are refused.
+  Anyone who can read your files can read that secret, as they could read your Claude
+  Code sign-in.
+- **Saved chats (adr/0052).** Each conversation with the assistant is written, as JSON, to
+  `lens/chats/` in the project shown (else to GiottoLens's user data folder). A chat holds
+  what was typed and what the tools returned (column names, categories, counts, summaries),
+  so anyone who can read the project folder can read its chats, as they can its saves.
+  GiottoLens sends them nowhere; a synced or shared project folder takes them along. Chats
+  are never written or read through a link, and a chat file is read back field by field and
+  shown as text, never as HTML. `viewer$chat_delete(id)` or the panel's × deletes one.
 
 ## Reporting a problem
 

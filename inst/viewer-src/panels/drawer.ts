@@ -1,7 +1,8 @@
 // The left tray (adr/0032): a workbench panel beside the tools rail, outside
 // the dock, as the controls' tray is at the right edge. One panel at a time,
-// opened and closed by its rail button (panels/tools.ts) or by R; the workflow
-// panel today, whose id is `analysis`: saved layouts name it so. Its right edge drags its width. Which panel is open and the
+// opened and closed by its rail button (panels/tools.ts) or by R: the workflow
+// panel, whose id is `analysis` (saved layouts name it so), and the Assistant
+// panel. Its right edge drags its width. Which panel is open and the
 // width are saved with the config (store `drawer`, `drawerWidth`). The panels
 // toggle hides it with the right tray; a module leaves it as it is.
 //
@@ -25,6 +26,7 @@ import type { PanelCtx, PanelHandle } from './dock.ts';
 import { sash } from './tray.ts';
 // @ts-ignore: plain JS module
 import { createAnalysisPanel } from './analysis.js';
+import { createAssistantPanel } from './assistant.ts';
 
 export interface DrawerCtx extends PanelCtx {
   setNarrow(on: boolean): void;
@@ -44,6 +46,9 @@ interface DrawerPanel {
 const DRAWERS = {
   analysis: { create: createAnalysisPanel, title: 'workflow',
               available: () => !!state.cells && !!state.manifest?.catalog },
+  // Claude, acting on the viewer through R (adr/0051); it says itself when
+  // R cannot run it
+  assistant: { create: createAssistantPanel, title: 'assistant', available: () => !!state.cells },
 } satisfies Record<string, DrawerPanel>;
 export type DrawerId = keyof typeof DRAWERS;
 const drawerOf = (id: string | null | undefined): DrawerPanel | undefined =>

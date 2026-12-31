@@ -20,6 +20,7 @@ import { initAnnotations, generateAnnotId, nextAnnotName } from './ui/annotation
 import { initReleaseGuard } from './ui/release.js';
 import { initSelectionBar, initRStatus, initPanelsToggle } from './ui/selbar.js';
 import { initJobs } from './ui/jobs.ts';
+import { initAssistant } from './panels/assistant.ts';
 import { initLog, logEntries } from './ui/log.ts';
 import { initPerf } from './perf/monitor.ts';
 import { onLevelReady } from './data/poly-levels.ts';
@@ -193,6 +194,7 @@ async function main() {
   initReleaseGuard();
   initSelectionBar();
   initJobs();
+  initAssistant();
   initLog();
   initSaved(() => showControl('selection'));
   // The tray beside the dock, so the dock lays out at its own width

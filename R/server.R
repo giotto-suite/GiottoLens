@@ -8,6 +8,9 @@
 #
 #   /lens/<token>/            viewer bundle, served from the package in place
 #   /lens/<token>/ws          the WebSocket
+#   /lens/<token>/mcp/<s>     the assistant's tools, an MCP endpoint, while it
+#                             runs; <s> is random and only the Claude CLI's
+#                             config file holds it (R/assistant.R, adr/0051)
 #   /lens/<token>/d/<secret>/ the data, below. <secret> is random and sent
 #                             over the WebSocket to the one window that shows
 #                             the viewer (adr/0028); it changes when the
@@ -52,12 +55,20 @@
                       check_origin = TRUE) {
     root <- .lens_root(token)
     paths <- c(
-        stats::setNames(list(.static_path(viewer_dir, index = TRUE)), root),
+        stats::setNames(list(.static_path(viewer_dir, index = TRUE),
+            httpuv::excludeStaticPath()), c(root, paste0(root, "/mcp"))),
         .data_paths(.data_root(root, routes$secret), session_dir, routes$mounts)
     )
     list(
-        call = function(req) .data_response(req, routes$mounts,
-            .data_root(root, routes$secret), routes$images, routes$work),
+        call = function(req) {
+            # The assistant's tools (adr/0051), while it runs, under its secret
+            mcp <- routes$mcp
+            if (startsWith(req$PATH_INFO %||% "", paste0(root, "/mcp/")))
+                return(if (!is.null(mcp) && identical(req$PATH_INFO, paste0(root, "/mcp/", mcp$secret)))
+                    mcp$handle(req) else .http_status(404L))
+            .data_response(req, routes$mounts,
+                .data_root(root, routes$secret), routes$images, routes$work)
+        },
         staticPaths = paths,
         onWSOpen = function(ws) {
             if (!.ws_allowed(ws$request, token, check_origin)) {

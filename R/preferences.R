@@ -43,7 +43,11 @@
     threads = list(type = "number", default = 4L, min = 1, max = 256, integer = TRUE),
     import_dir = list(type = "text", default = ""),
     perf_monitor = list(type = "choice", default = "off", choices = c("off", "on")),
-    overview = list(type = "choice", default = "on", choices = c("on", "off"))
+    overview = list(type = "choice", default = "on", choices = c("on", "off")),
+    # The assistant (lens_assistant_setup()): its model, and the version of
+    # its data notice accepted (0: none)
+    assistant_model = list(type = "choice", default = "opus", choices = c("opus", "sonnet", "haiku")),
+    assistant_accepted = list(type = "number", default = 0L, min = 0, max = 1e6, integer = TRUE)
 )
 
 # The preferences file: option GiottoLens.preferences_file, else
@@ -208,6 +212,10 @@
 #'   open, the import asks for a folder).
 #' * `perf_monitor`: `"on"` shows the performance monitor over the spatial
 #'   view (see [LensViewer] `$perf()` and `$benchmark()`); `"off"` hides it.
+#' * `assistant_model`: the model of the viewer's assistant, `"opus"`,
+#'   `"sonnet"` or `"haiku"` (see [lens_assistant_setup()]).
+#' * `assistant_accepted`: the version of the assistant's data notice you
+#'   accepted, 0 for none; set it with [lens_assistant_setup()] `accept =`.
 #'
 #' @param ... `name = value` pairs to set; `name = NULL` takes the built-in
 #'   default again.

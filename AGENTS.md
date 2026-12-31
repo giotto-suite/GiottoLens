@@ -64,6 +64,13 @@ R/
   workflow-library.R  the steps, operations and templates (.steplib_*, .oplib_*, .template_*)
   analysis-steps.R  step parameters: builders, values as keys, .analysis_table()
   analysis-rd-help.R  parameters' help from the installed help files
+  assistant.R  Claude in the viewer (adr/0051): the tools (.lens_assistant_tools(), each a
+               LensViewer call with its R code), .lens_run_tool(), the MCP endpoint
+               (.mcp_handle()), the analysis guides (.lens_skills(), inst/assistant/skills/),
+               the CLI's arguments (.claude_args()) and LensAssistant (the
+               `claude -p` process, its stream-json turns, the page's assistant_* messages),
+               saved chats (.write_chat(), .read_chat(), .list_chats(), adr/0052), the setup
+               (lens_assistant_setup(), .assistant_setup_status(), the data notice)
   preferences.R lens_preferences(): built-in defaults, the preferences file, broadcast to viewers
   images.R     .image_source() (the file an image is read from), .pick_images(), manifest entries,
                .tiff_info() (a TIFF's size, layout and pyramid from its header, base R)
@@ -104,7 +111,8 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               log.ts (the log: the status line's notice, the bottom bar's log button and drawer),
               preferences.ts (the tools bar's Preferences dialog), cell-hover.ts (the tooltip
               of cells drawn as marks, found on the CPU when the pointer rests, adr/0041),
-              slow-notice.ts (the slow-drawing note over the spatial view)
+              slow-notice.ts (the slow-drawing note over the spatial view),
+              assistant-setup.ts (the assistant's setup dialog: requirements, model, data notice)
   panels/     dock.ts (dockview: view types, placement, layout), tray.ts (the controls' tray:
               CONTROLS, rail, sections), tools.ts (the tools rail), selection.ts (the selection
               panel: AND/OR, invert, clear, the rule cards, saved selections),
@@ -122,6 +130,8 @@ inst/viewer-src/  Vite source (edit here, then npm run build:dev)
               analysis.js + analysis-model.ts (the workflow panel, in the left tray: drawer.ts;
               parameter rows and result tables), workflow.ts (its view and library),
               workflow-editor.ts (the editor module),
+              assistant.ts + assistant-model.ts (the Assistant panel, in the left tray: the
+              conversation R sends, Claude's markdown as nodes, never HTML),
               picker.ts (the popover a field picks a column or an item with),
               register.ts, annotations.ts (the annotations' list)
   test/       vitest (+ fixtures/)
@@ -167,6 +177,9 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `document.baseURI`; the Vite `base` is `./`), so path-prefixing proxies work:
   - `/lens/<token>/`: bundle, from the package;
   - `.../ws`: the WebSocket;
+  - `.../mcp/<secret>`: the assistant's tools (adr/0051), only while its CLI runs, under a
+    secret of its own written only to the CLI's config file; `.../mcp` is excluded from the
+    static paths so it reaches `call`;
   - `.../d/<secret>/`: the data, below. The secret is sent only in `grant`, to the window
     that shows the viewer (adr/0028); the page builds every data URL with `dataUrl()`
     (`core/base.ts`), never from `document.baseURI` directly;
@@ -494,7 +507,7 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   before a style (`migrateConfig()`): sequential, `blue-red` when they named no preset, and
   the 7-color `blue-white-red` as `RdBu`.
 
-### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 19)
+### Protocol (`core/comms.js` ↔ `R/protocol.R`, PROTOCOL = 20)
 
 - `{type, id?, data}`. Messages from R with an `id` are requests; the handler's return value
   comes back as `{type: 'reply', id, data | error}`; `LensViewer` private `request()` waits.
@@ -543,6 +556,58 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `cell_selection` reports the latest `seq` its selection was computed with (`r_seq`); R
   drops one older than its count, which would otherwise undo `select()`. Never send a
   clearing `set_rule` on connect: the page may hold rules R has not heard of yet.
+
+### Assistant (adr/0051)
+
+- `viewer$chat()` and the Assistant panel are one conversation, held by `LensAssistant`
+  (`private$lens_assistant`, made on first use by `need_assistant()`; `close()` stops it). It
+  runs one `claude -p` process (stream-json in and out, partial messages) per viewer, started on
+  the first message and polled every 50 ms with `later`. The page gets `assistant_state` (the
+  whole conversation: on `ready`, a new message, a reset) and `assistant_turn` (the turn being
+  written); it sends `assistant_send`, `assistant_cancel`, `assistant_reset`.
+- The CLI gets the viewer's tools only (`.claude_args()`): `--tools ""`, `--strict-mcp-config`,
+  `--restricted`, `--setting-sources ""`, in the viewer's temp folder. Never `--safe-mode`: it
+  drops the `--mcp-config` server.
+- A tool is an entry of `.lens_assistant_tools()`: a name, a description, a JSON schema and
+  `run(v, a, h)` returning `list(text, code, image?)`. It calls public `LensViewer` methods
+  only, and `code` is the R call that does the same. Tools run on R's main thread on a `later`
+  turn (`.mcp_handle()` answers `tools/call` with a promise), inside `.lens_run_tool()`, which
+  gives their warnings and messages to Claude and never the console. No tool evaluates R code
+  given by Claude, saves, opens, imports or deletes.
+- The workflow tools (`workflow_library`, `_steps`, `_add`, `_parameters`, `_set`, `_remove`,
+  `_run`, `_result`, `_code`) call `.LensWorkflow`'s public methods on
+  `viewer$workflow(open = FALSE)`: the workflow and Assistant panels share the left tray, so a
+  tool must not open the other. `with_wf()` waits for the workflow's worker.
+- A tool that waits returns a promise (`poll()`: a `later` tick every 250 ms), never a nested
+  `run_now()`, so R and the page stay free. `workflow_run` waits up to its `wait` (at most an
+  hour; `.lens_tool_timeout_ms`, the CLI's limit, is above it) and stops waiting, not the
+  steps, when the turn is stopped (the host's `cancelled()`). `.tool_result()` gives warnings
+  and errors of each tick to Claude.
+- The guides (`inst/assistant/skills/<name>/SKILL.md`, read by `analysis_guide`) name steps and
+  parameters of `R/workflow-library.R`: change them with it. `test-assistant.R` checks the
+  names.
+- Chats are saved (adr/0052): `LensAssistant` gives a conversation an id on its first message
+  (`.new_chat_id()`) and writes it whole (`.write_chat()`: a temp file renamed) after each
+  message and turn, before a reset and on `close()`, to the folder the host's `chat_dir()`
+  gave then: `lens/chats/` of the project, else `.user_chat_dir()` (option
+  `GiottoLens.chat_dir`, set to a temp folder in `tests/testthat/setup.R`). A write that fails
+  is `save_error` in `assistant_state`, never a console warning or a stopped chat. Read chat
+  files only through `.read_chat()` (id checked, no links, fields checked): the project is
+  written by others. The page asks `chats`, `chat` and `chat_delete` (`.lens_object_ops`); a
+  saved chat is shown read-only and never sent to the CLI.
+- Setup (`lens_assistant_setup()`, `ui/assistant-setup.ts`): nothing reaches the CLI until the
+  data notice is accepted (`.assistant_accepted()`: preference `assistant_accepted` at least
+  `.assistant_notice_version`, or option `GiottoLens.assistant_accept`, set in
+  `tests/testthat/setup.R`). `need_assistant()` checks `.assistant_unavailable()` on every
+  message, so withdrawing stops a chat under way. Bump `.assistant_notice_version` when what
+  is sent changes. `assistant_state` carries `setup` (`.assistant_setup_status()`, without
+  asking the CLI); the dialog's asks are `assistant_setup` (with `claude auth status`, of
+  which only `loggedIn` and `authMethod` are read), `assistant_install` (processx, a job with
+  `own = TRUE`) and `assistant_configure` (`.assistant_configure()`: model and acceptance as
+  preferences, then `.assistant_broadcast()`). The model is option
+  `GiottoLens.assistant_model`, else preference `assistant_model` (`.assistant_model()`).
+  `.claude_bin()` looks on the PATH, then `.claude_places()`. CLI errors a user can act on
+  (not signed in, too old) go through `.assistant_error_text()`.
 
 ### Tiles (adr/0004, adr/0005)
 
@@ -635,8 +700,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   `placeFixed()` adds the view to a layout without it. Keep `.lens_builtin_panels` in R in step with `TYPES`, `CONTROLS` and `DRAWERS`. A
   pushed panel without `ref` goes next to the charts, never beside a single panel.
 - The left tray (`panels/drawer.ts`, `#drawer`, adr/0032) holds one workbench panel at a time
-  (`DRAWERS`: the workflow panel, id `analysis`), between the tools rail and the dock. The rail's workflow
-  button, R's `workflow()` (`showDrawer()`) and `remove_panel()` (`closeDrawer()`) open and
+  (`DRAWERS`: the workflow panel, id `analysis`, and the Assistant panel), between the tools rail and the dock.
+  Their rail buttons, R's `workflow()` (`showDrawer()`) and `remove_panel()` (`closeDrawer()`) open and
   close it; its right edge drags (`sash()` from `tray.ts`). Store `drawer`, `drawerWidth`;
   `panels()` lists it with group `"drawer"`. The panels toggle hides it with the right tray
   (`setDrawerHidden()`): its rail button goes dark (`onDrawerHidden()`) and what floats beside it
@@ -723,7 +788,8 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
 `delete_save()`, `detect_dataset()`, `import_dataset()`, `save_selection()`, `selections()`,
 `restore_selection()`, `rename_selection()`, `remove_selection()`, `compare_selections()`, `de_results()`,
 `panels()`, `push_polygons()`,
-`workflow()`, `screenshot()`, `log()`, `on()`, `send()`, `close()`. Rule builders: `lens_polygon()`,
+`workflow()`, `screenshot()`, `log()`, `on()`, `send()`, `close()`, `columns()`, `chat()`,
+`chat_history()`, `chat_reset()`, `chats()`, `chat_delete()`. Rule builders: `lens_polygon()`,
 `lens_bbox()`, `lens_range()`, `lens_categories()`, `lens_compare()`, `lens_cells()`,
 `lens_union()`, `lens_intersect()`. New user-facing capability gets an R method; agent-facing helpers count as
 having a consumer.
