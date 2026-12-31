@@ -1834,11 +1834,12 @@ columns of the viewer.
 \if{html}{\out{<a id="method-LensViewer-chat"></a>}}
 \if{latex}{\out{\hypertarget{method-LensViewer-chat}{}}}
 \subsection{\code{LensViewer$chat()}}{
-  Ask the viewer's assistant (Claude, ChatGPT or Gemini,
-adr/0051, adr/0053): the same conversation as the page's Assistant
+  Ask the viewer's assistant (Claude, ChatGPT, Gemini
+or Ollama, adr/0051, adr/0053, adr/0054): the same conversation as the page's Assistant
 panel, which shows it. The model acts on the viewer through its
 tools (the methods of this class); \code{chat_history()} gives the R
-code of each call. It runs in its company's own command-line app
+code of each call. A model of Ollama's runs on this computer, and
+nothing is sent. The others: each runs in its company's own command-line app
 with your own sign-in, started on first use, and has the viewer's
 tools only. Needs the processx package, that app, and your
 acceptance of its data notice: what you type and what its tools

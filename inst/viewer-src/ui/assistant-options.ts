@@ -2,19 +2,20 @@
 // the Assistant panel's "options" button opens too, and the panel itself the
 // first time it is shown before the assistant can answer. It does what
 // lens_assistant_setup() does in R: who answers (adr/0053), what is missing
-// for it (the processx package, the provider's app), the account, the model
+// for it (an R package, the provider's app), the account, the model
 // and the data notice. As other preferences, each choice is saved at once.
 // Nothing is sent to a provider before its notice is accepted.
 //
 // Asks: `assistant_setup` (what R has for a provider, its app asked for the
-// account), `assistant_install` (processx, a job), `assistant_sign_in` (R sends
+// account), `assistant_install` (the R package, a job), `assistant_sign_in` (R sends
 // the company's page, which opens in a tab of this browser, wherever R runs,
-// and answers when the user is done) and `assistant_configure`.
+// and answers when the user is done), `assistant_pull` (Ollama downloads a
+// model, told of in messages until it is over) and `assistant_configure`.
 // @ts-ignore: plain JS module
 import { askR, onMessage, sendToR } from '../core/comms.js';
 import { prefs, prefIsSet, onPrefs, type PrefName } from '../core/prefs.ts';
 import {
-  emptySetup, fromSetup, fromPrompt, showModels, type Setup, type SignInPrompt,
+  emptySetup, fromSetup, fromPrompt, fromPull, pullText, showModels, type Setup, type SignInPrompt,
 } from '../panels/assistant-model.ts';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') =>
@@ -39,11 +40,19 @@ const link = (href: string, text: string) => {
 // Shown until R answers: what it said last
 let last: Setup = emptySetup();
 let onPrompt: ((p: SignInPrompt) => void) | null = null;
+let onPull: ((d: unknown) => void) | null = null;
 onMessage('assistant_state', (d: { setup?: unknown }) => { if (d?.setup) last = fromSetup(d.setup); });
 onMessage('assistant_sign_in', (d: unknown) => {
   const p = fromPrompt(d);
   if (p) onPrompt?.(p);
 });
+onMessage('assistant_pull', (d: unknown) => onPull?.(d));
+
+// Models offered for download, with what they take; any other can be typed
+const MODELS: [string, string][] = [
+  ['qwen3.5:4b', '3.3 GB'], ['qwen3.5:9b', '6.6 GB'], ['gemma4', '6.6 GB'],
+  ['gpt-oss:20b', '13.8 GB'], ['qwen3.8:27b', '17.7 GB'], ['qwen4:35b-a3b', '37 GB'],
+];
 
 /**
  * The section's content, drawn in `root` and kept across the dialog's redraws.
@@ -85,6 +94,19 @@ export function buildAssistantOptions(root: HTMLElement, onDraw?: () => void): {
       tab.location.href = p.url;
     }
     draw();
+  };
+
+  // The model to download, as typed; and the row showing how far one is
+  let wanted: string | null = null;
+  let progress: { text: HTMLElement; bar: HTMLProgressElement } | null = null;
+  onPull = d => {
+    if (!s.local || !loaded) return;
+    if ((d as { over?: boolean })?.over) return void (pending || check());
+    s = { ...s, pull: fromPull(d) };
+    if (progress && s.pull) {
+      progress.text.textContent = `${s.pull.model}: ${pullText(s.pull)}`;
+      if (s.pull.total) progress.bar.value = s.pull.completed / s.pull.total;
+    } else if (!pending) draw();
   };
 
   // Asks R `op` about `provider`; its answer is what is shown
@@ -209,6 +231,7 @@ export function buildAssistantOptions(root: HTMLElement, onDraw?: () => void): {
 
   function draw(): void {
     const rows: HTMLElement[] = [];
+    progress = null;
 
     // ── Who answers
     const who = el('select', 'ctl-select') as HTMLSelectElement;
@@ -226,13 +249,13 @@ export function buildAssistantOptions(root: HTMLElement, onDraw?: () => void): {
 
     // ── Only what is missing for it
     if (loaded && busy !== 'save') {
-      if (!s.processx) {
+      if (!s.package_ok) {
         const b = btn(busy === 'install' ? 'installing…' : 'install', 'asu-install',
           () => ask('assistant_install', 'install', {},
-            m => `processx could not be installed: ${m}. In R: install.packages("processx")`),
+            m => `${s.package} could not be installed: ${m}. In R: install.packages("${s.package}")`),
           'lens_assistant_setup(install = TRUE)');
         b.disabled = busy !== null;
-        rows.push(row('processx', 'processx R package', [el('span', 'asu-missing', 'Not installed'), b]));
+        rows.push(row('package', `${s.package} R package`, [el('span', 'asu-missing', 'Not installed'), b]));
       }
       if (!s.cli || !s.new_enough) {
         const site = s.url ? link(s.url, s.url.replace(/^https:\/\//, '')) : s.command;
@@ -242,8 +265,9 @@ export function buildAssistantOptions(root: HTMLElement, onDraw?: () => void): {
         at.append('Installed elsewhere: ', code(`options(${s.option} = "/path/to/${s.command}")`));
         const b = btn(busy === 'check' ? 'checking…' : 'check again', 'asu-check', check);
         b.disabled = busy !== null;
-        rows.push(row('cli', s.cli_name, s.cli ? [d, b] : [d, at, b]));
-      } else {
+        rows.push(row('cli', s.cli_name, s.cli || s.local ? [d, b] : [d, at, b]));
+      } else if (s.local) rows.push(...ollama());
+      else {
         rows.push(row('account', 'Account', account()));
         // ── The model, once signed in
         if (showModels(s, busy === 'check')) rows.push(models());
@@ -255,18 +279,73 @@ export function buildAssistantOptions(root: HTMLElement, onDraw?: () => void): {
     onDraw?.();
   }
 
+  // Ollama: running, with a model that can use the viewer's tools
+  function ollama(): HTMLElement[] {
+    const again = (...what: (string | Node)[]) => {
+      const d = el('div', 'asu-missing');
+      d.append(...what);
+      const b = btn(busy === 'check' ? 'checking…' : 'check again', 'asu-check', check);
+      b.disabled = busy !== null;
+      return [d, b];
+    };
+    if (!s.running) return [row('cli', s.cli_name,
+      again('Not running. Open the Ollama app, or in a terminal run ', code('ollama serve')))];
+    return [s.models.length ? models()
+      : row('assistant_model', 'Model', [el('span', 'asu-missing', 'None installed that can use tools')]),
+    download(),
+    row('data', 'Your data', ['Stays on the computer running R'])];
+  }
+
+  // Ollama downloads a model: how far it is, or which one to get
+  function download(): HTMLElement {
+    if (s.pull && !s.pull.error) {
+      const text = el('div', '', `${s.pull.model}: ${pullText(s.pull)}`);
+      const bar = el('progress', 'asu-progress') as HTMLProgressElement;
+      if (s.pull.total) bar.value = s.pull.completed / s.pull.total;
+      progress = { text, bar };
+      return row('pull', 'Download a model', [text, bar, btn('cancel', 'asu-pull-cancel', () => ask('assistant_pull_cancel', null))]);
+    }
+    const i = el('input', 'ctl-input') as HTMLInputElement;
+    Object.assign(i, { type: 'text', placeholder: 'name', autocomplete: 'off', spellcheck: false,
+      value: wanted ?? (s.models.length ? '' : MODELS[0][0]) });
+    const list = el('datalist');
+    list.id = 'asu-pull-models';
+    for (const [name, size] of MODELS) if (!s.models.some(m => m.id.replace(/:latest$/, '') === name))
+      list.append(Object.assign(new Option(size, name), { label: size }));
+    i.setAttribute('list', list.id);
+    const go = () => {
+      if (!i.value.trim() || busy) return;
+      wanted = null;
+      ask('assistant_pull', 'save', { model: i.value.trim() });
+    };
+    i.addEventListener('input', () => { wanted = i.value; });
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    const b = btn('download', 'asu-pull', go, 'lens_assistant_setup(provider = "ollama", pull = )');
+    b.disabled = busy !== null;
+    const f = el('div', 'asu-sign-in-paste');
+    f.append(i, list, b);
+    const out: Node[] = [f];
+    if (s.pull?.error) out.push(el('div', 'asu-problem', `${s.pull.model}: ${s.pull.error}`));
+    const all = el('div', 'pref-hint');
+    all.append(link('https://ollama.com/search?c=tools', 'all models'));
+    out.push(all);
+    return row('pull', 'Download a model', out);
+  }
+
   function models(): HTMLElement {
     const m = el('select', 'ctl-select') as HTMLSelectElement;
     // "" is the app's own choice; a model saved that it no longer lists is kept
-    const all = s.provider === 'claude' ? [...s.models] : [{ id: '', label: 'Default', about: '' }, ...s.models];
-    if (!all.some(x => x.id === s.model)) all.push({ id: s.model, label: s.model, about: '' });
+    const all = s.provider === 'claude' || s.local ? [...s.models] : [{ id: '', label: 'Default', about: '' }, ...s.models];
+    // Ollama's own choice is the first
+    const chosen = s.local && !s.model ? all[0].id : s.model;
+    if (!all.some(x => x.id === chosen)) all.push({ id: chosen, label: chosen, about: s.local ? 'Not installed' : '' });
     for (const x of all) m.append(new Option(x.label, x.id));
-    m.value = s.model;
+    m.value = chosen;
     m.disabled = s.model_fixed;
     m.addEventListener('change', () => save({ model: m.value }, { model: m.value }));
     const pref = (s.provider === 'claude' ? 'assistant_model' : `assistant_model_${s.provider}`) as PrefName;
     const r = row('assistant_model', 'Model', [m], pref);
-    const about = all.find(x => x.id === s.model)?.about;
+    const about = all.find(x => x.id === chosen)?.about;
     if (s.model_fixed) fixed(r, 'GiottoLens.assistant_model');
     else if (about) r.append(el('div', 'pref-hint', about));
     return r;
@@ -302,7 +381,7 @@ export function buildAssistantOptions(root: HTMLElement, onDraw?: () => void): {
     destroy() {
       endSignIn(true);
       asked++;
-      onPrompt = null;
+      onPrompt = onPull = null;
       off();
     },
   };

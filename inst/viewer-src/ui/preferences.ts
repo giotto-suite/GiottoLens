@@ -100,6 +100,7 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
     { id: 'assistant_model', label: 'Claude model', kind: 'select' },
     { id: 'assistant_model_chatgpt', label: 'ChatGPT model', kind: 'select' },
     { id: 'assistant_model_gemini', label: 'Gemini model', kind: 'select' },
+    { id: 'assistant_model_ollama', label: 'Ollama model', kind: 'select' },
   ] }] },
   { title: 'Developer', groups: [{ title: null, items: [
     { id: 'perf_monitor', label: 'Performance monitor', kind: 'select', options: ['off', 'on'],

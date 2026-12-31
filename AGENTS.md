@@ -73,6 +73,8 @@ R/
                Gemini), finding their apps, sign-in, models, the setup
                (lens_assistant_setup(), .assistant_setup_status(), the data notices), and
                the backends that run them (ClaudeBackend, CodexBackend, AgyBackend)
+  assistant-ollama.R  a model on this computer (adr/0054): the Ollama server, its models,
+               and OllamaBackend, which runs the tools itself
   preferences.R lens_preferences(): built-in defaults, the preferences file, broadcast to viewers
   images.R     .image_source() (the file an image is read from), .pick_images(), manifest entries,
                .tiff_info() (a TIFF's size, layout and pyramid from its header, base R)
@@ -570,6 +572,13 @@ viewer <- launch_lens(g); viewer$push_metadata(g, dimreds = "umap")
   which provider it is. The page gets `assistant_state` (the
   whole conversation: on `ready`, a new message, a reset) and `assistant_turn` (the turn being
   written); it sends `assistant_send`, `assistant_cancel`, `assistant_reset`.
+- Ollama (`OllamaBackend`, `R/assistant-ollama.R`, adr/0054) has no app: R streams `/api/chat`
+  (curl, on `later()` turns), keeps the messages and runs the tools through `ctx$call_tool()`.
+  There is no data notice, so nothing may leave the computer: `.ollama_url()` takes loopback
+  addresses only, `.ollama_handle()` uses no proxy, `.ollama_models()` drops cloud models. Keep all
+  three. `use_fake_ollama()` is its stand-in.
+  Downloads (`.ollama_pull()`, one at a time for the R session) go on when the dialog closes; the page
+  follows them by `assistant_pull` messages and the setup's `pull`.
 - An app gets the viewer's tools only (adr/0053). Claude (`.claude_args()`): `--tools ""`,
   `--strict-mcp-config`, `--restricted`, `--setting-sources ""`; never `--safe-mode`, which
   drops the `--mcp-config` server. Codex (`.codex_args()`, `.codex_catalog()`): its features off,

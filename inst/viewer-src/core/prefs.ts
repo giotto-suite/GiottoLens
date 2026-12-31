@@ -36,10 +36,11 @@ export interface Prefs {
   import_dir: string;
   perf_monitor: 'off' | 'on';
   overview: 'on' | 'off';
-  assistant_provider: 'claude' | 'chatgpt' | 'gemini';
+  assistant_provider: 'claude' | 'chatgpt' | 'gemini' | 'ollama';
   assistant_model: 'opus' | 'sonnet' | 'haiku';
   assistant_model_chatgpt: string;
   assistant_model_gemini: string;
+  assistant_model_ollama: string;
   assistant_accepted: number;
   assistant_accepted_chatgpt: number;
   assistant_accepted_gemini: number;
@@ -56,6 +57,7 @@ export const BUILTIN: Prefs = {
   color_by: '', threads: 4, import_dir: '', perf_monitor: 'off',
   overview: 'on',
   assistant_provider: 'claude', assistant_model: 'opus', assistant_model_chatgpt: '', assistant_model_gemini: '',
+  assistant_model_ollama: '',
   assistant_accepted: 0, assistant_accepted_chatgpt: 0, assistant_accepted_gemini: 0,
 };
 

@@ -260,7 +260,8 @@ test_that("the setup's state: the CLI's version and sign-in, the model, the noti
         GiottoLens.assistant_model = NULL)
     withr::defer(lens_preferences(reset = c("assistant_model", "assistant_accepted")))
     st <- .assistant_setup_status(auth = TRUE)
-    expect_true(st$processx)
+    expect_identical(st$package, "processx")
+    expect_true(st$package_ok)
     expect_identical(st$cli, bin)
     expect_identical(st$version, "9.9.9")
     expect_true(st$signed_in)
@@ -312,7 +313,7 @@ test_that("the assistant does not start before its data notice is accepted, from
     expect_true(s$signed_in)
     expect_false(s$accepted)
     # processx is here, so the install button's ask answers at once
-    expect_true(lens_ask(v, op = "assistant_install")$data$processx)
+    expect_true(lens_ask(v, op = "assistant_install")$data$package_ok)
     s <- lens_ask(v, op = "assistant_configure", model = "haiku", accept = TRUE)$data
     expect_true(s$ready)
     expect_identical(s$model, "haiku")

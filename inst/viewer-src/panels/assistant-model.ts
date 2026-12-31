@@ -30,13 +30,19 @@ export interface Conversation {
 
 export interface ModelChoice { id: string; label: string; about: string }
 export interface Provider { id: string; label: string }
+// A model Ollama is downloading, in bytes; or the last one's `error`
+export interface Pull { model: string; completed: number; total: number; error: string | null }
 export interface Setup {
   // Who answers (adr/0053), and its company, app and way of signing in
   provider: string; provider_fixed: boolean; providers: Provider[];
   label: string; company: string; cli_name: string; command: string; url: string; option: string;
   min_version: string | null; new_enough: boolean;
   sign_in: string; signs_in: boolean;
-  processx: boolean;
+  // The R package it is reached with
+  package: string; package_ok: boolean;
+  // Ollama: a model on the computer running R, no account and nothing sent;
+  // `running`: its server answers
+  local: boolean; running: boolean; pull: Pull | null;
   cli: string | null; version: string | null;
   // null: not asked (assistant_state), or the CLI could not tell
   signed_in: boolean | null;
@@ -51,7 +57,7 @@ export const emptySetup = (): Setup => ({
   provider: 'claude', provider_fixed: false, providers: [], label: 'Claude', company: 'Anthropic',
   cli_name: 'Claude Code CLI', command: 'claude', url: '', option: '', min_version: null, new_enough: false,
   sign_in: '', signs_in: false,
-  processx: false, cli: null, version: null, signed_in: null, account: null, auth_method: null,
+  package: 'processx', package_ok: false, local: false, running: true, pull: null, cli: null, version: null, signed_in: null, account: null, auth_method: null,
   model: '', model_fixed: false, models: [], accepted: false, notice: [], ready: false,
 });
 
@@ -65,7 +71,7 @@ export function fromSetup(msg: unknown): Setup {
     .map(x => ({ id: x.id as string, label: typeof x.label === 'string' ? x.label : x.id as string,
       about: typeof x.about === 'string' ? x.about : '' }));
   const none = emptySetup();
-  const str = (k: 'provider' | 'label' | 'company' | 'cli_name' | 'command' | 'url' | 'option' | 'sign_in') =>
+  const str = (k: 'provider' | 'label' | 'company' | 'cli_name' | 'command' | 'url' | 'option' | 'sign_in' | 'package') =>
     strOrNull(m[k]) ?? none[k];
   return {
     provider: str('provider'), provider_fixed: m.provider_fixed === true,
@@ -76,7 +82,7 @@ export function fromSetup(msg: unknown): Setup {
     url: /^https:\/\//.test(str('url')) ? str('url') : '', option: str('option'),
     min_version: strOrNull(m.min_version), new_enough: m.new_enough === true,
     sign_in: str('sign_in'), signs_in: m.signs_in === true,
-    processx: m.processx === true,
+    package: str('package'), package_ok: m.package_ok === true, local: m.local === true, running: m.running !== false, pull: fromPull(m.pull),
     cli: strOrNull(m.cli), version: strOrNull(m.version),
     account: strOrNull(m.account),
     signed_in: typeof m.signed_in === 'boolean' ? m.signed_in : null,
@@ -88,6 +94,18 @@ export function fromSetup(msg: unknown): Setup {
     ready: m.ready === true,
   };
 }
+
+export function fromPull(d: unknown): Pull | null {
+  const m = (d ?? {}) as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0);
+  if (typeof m.model !== 'string') return null;
+  return { model: m.model, completed: n(m.completed), total: n(m.total), error: strOrNull(m.error) };
+}
+// How far a download is: "1.2 of 3.3 GB"
+export const pullText = (p: Pull): string => {
+  const gb = (v: number) => (v / 1e9).toFixed(1);
+  return p.total ? `${gb(p.completed)} of ${gb(p.total)} GB` : 'starting…';
+};
 
 // Whether the models are offered: once signed in. Claude Code may not be able to
 // say (an API key, a cloud provider), which does not hide them

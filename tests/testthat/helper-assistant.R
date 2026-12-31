@@ -258,3 +258,70 @@ mcp_req <- function(body, method = "POST", origin = NULL) {
     list(REQUEST_METHOD = method, HTTP_ORIGIN = origin, rook.input = list(read = function() raw))
 }
 mcp_body <- function(res) jsonlite::fromJSON(res$body, simplifyVector = FALSE)
+
+# A stand-in for the Ollama server, in a process of its own, for the test:
+# GiottoLens.ollama_url is set to it. `models`: which it has. What it answers
+# goes by the last message: `tool:<name> {args}` calls a tool, "fail", "cut",
+# "midway", "slow", "loop", "think", "count"; anything else is echoed
+use_fake_ollama <- function(models = c("here:4b", "big:35b", "embed:1b", "far:cloud", "far2"), env = parent.frame()) {
+    testthat::skip_if_not_installed("processx")
+    testthat::skip_if_not_installed("curl")
+    script <- withr::local_tempfile(fileext = ".R", .local_envir = env)
+    writeLines(c(sprintf(".libPaths(c(%s))", paste(encodeString(.libPaths(), quote = '"'), collapse = ", ")),
+        '`%||%` <- function(a, b) if (is.null(a)) b else a',
+        'args <- commandArgs(TRUE); has <- strsplit(args[1L], ",")[[1L]]',
+        'none <- structure(list(), names = character())',
+        'js <- function(x) as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"))',
+        'send <- function(x, status = 200L) list(status = status, headers = list("Content-Type" = "application/json"), body = js(x))',
+        'lines <- function(...) list(status = 200L, headers = list("Content-Type" = "application/x-ndjson"),',
+        '    body = paste0(vapply(list(...), js, ""), "\\n", collapse = ""))',
+        'say <- function(text, ...) list(message = list(role = "assistant", content = text, ...), done = FALSE)',
+        'end <- list(message = list(role = "assistant", content = ""), done = TRUE, done_reason = "stop")',
+        'call <- function(name, args) say("", tool_calls = list(list(`function` = list(name = name, arguments = args))))',
+        'model <- function(n) c(list(name = n, digest = n, size = 4e9),',
+        '    if (n != "big:35b") list(capabilities = if (n == "embed:1b") list("embedding") else list("completion", "tools")),',
+        '    if (n == "far2") list(remote_host = "https://ollama.com", remote_model = "far"))',
+        'chat <- function(b) {',
+        '    m <- b$messages; last <- m[[length(m)]]; text <- last$content',
+        '    asked <- Filter(function(x) x$role == "user", m); asked <- asked[[length(asked)]]$content',
+        '    if (asked == "loop") return(lines(call("clear_selection", none), end))',
+        '    if (last$role == "tool") return(lines(say(paste0("tool ", last$tool_name, " said: ", text)), end))',
+        '    if (startsWith(text, "tool:")) {',
+        '        t <- regmatches(text, regexec("^tool:(\\\\S+)\\\\s*(.*)$", text))[[1L]]',
+        '        return(lines(call(t[2L], if (nzchar(t[3L])) jsonlite::fromJSON(t[3L], simplifyVector = FALSE) else none), end)) }',
+        '    if (text == "fail") return(send(list(error = "the model runner stopped"), 500L))',
+        '    if (text == "cut") return(lines(say("half")))',
+        '    if (text == "midway") return(lines(say("half"), list(error = "out of memory")))',
+        '    if (text == "think") return(lines(say("", thinking = "hm"), say("\\n\\n"), say("done thinking"), end))',
+        '    if (text == "slow") return(promises::promise(function(resolve, reject) later::later(function() resolve(lines(say("late"), end)), 20)))',
+        '    if (text == "count") return(lines(say(js(list(roles = vapply(m, `[[`, "", "role"), ctx = b$options$num_ctx,',
+        '        tools = length(b$tools), model = b$model))), end))',
+        '    lines(say("you "), say(paste("said:", text)), end)',
+        '}',
+        # Names say how a download goes; a model downloaded is then listed
+        'pull <- function(b) {',
+        '    if (b$model == "slow:1b") return(promises::promise(function(resolve, reject) NULL))',
+        '    if (b$model == "none:1b") return(lines(list(status = "pulling manifest"), list(error = "pull model manifest: file does not exist")))',
+        '    if (b$model == "half:1b") return(lines(list(status = "pulling a", digest = "a", total = 2e9, completed = 1e9)))',
+        '    has <<- c(b$model, has)',
+        '    lines(list(status = "pulling manifest"), list(status = "pulling a", digest = "a", total = 2e9),',
+        '        list(status = "pulling a", digest = "a", total = 2e9, completed = 2e9), list(status = "success"))',
+        '}',
+        'app <- list(call = function(req) switch(req$PATH_INFO,',
+        '    "/api/version" = send(list(version = "9.9.9")),',
+        '    "/api/tags" = send(list(models = lapply(has[nzchar(has)], model))),',
+        '    "/api/show" = send(list(capabilities = list("completion", "tools", "vision"))),',
+        '    "/api/chat" = chat(jsonlite::fromJSON(rawToChar(req$rook.input$read()), simplifyVector = FALSE)),',
+        '    "/api/pull" = pull(jsonlite::fromJSON(rawToChar(req$rook.input$read()), simplifyVector = FALSE)),',
+        '    send(list(error = "not found"), 404L)))',
+        'port <- httpuv::randomPort(); s <- httpuv::startServer("127.0.0.1", port, app); cat(port, "\\n")',
+        'repeat httpuv::service(100)'), script)
+    p <- processx::process$new(file.path(R.home("bin"), "Rscript"), c("--vanilla", script, paste(models, collapse = ",")),
+        stdout = "|", cleanup = TRUE)
+    withr::defer(p$kill(), envir = env)
+    p$poll_io(20000)
+    port <- as.integer(trimws(p$read_output_lines(n = 1L)))
+    withr::local_options(GiottoLens.assistant_provider = "ollama", GiottoLens.ollama_url = paste0("http://127.0.0.1:", port),
+        GiottoLens.assistant_accept = NULL, GiottoLens.chat_dir = withr::local_tempdir(.local_envir = env), .local_envir = env)
+    p
+}

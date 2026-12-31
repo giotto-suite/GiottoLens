@@ -1,6 +1,7 @@
-# ── Who answers in the assistant: Claude, ChatGPT or Gemini (adr/0053) ──────
+# ── Who answers in the assistant: Claude, ChatGPT, Gemini (adr/0053) or Ollama ─
 #
-# Each provider is reached through its company's own command-line app, signed
+# Ollama runs a model on this computer (`local`) and is in R/assistant-ollama.R
+# (adr/0054). Each other provider is reached through its company's own command-line app, signed
 # in by the user: Claude Code, OpenAI's Codex CLI, Google's Antigravity CLI.
 # GiottoLens never sees the sign-in. The apps are coding agents: each is started
 # with everything of its own turned off (shell, files, web, the user's servers,
@@ -36,7 +37,17 @@
         model_pref = "assistant_model_gemini", accepted_pref = "assistant_accepted_gemini", notice_version = 1L,
         sign_in = "lens_assistant_setup(provider = \"gemini\", sign_in = TRUE)", signs_in = TRUE,
         update = "agy update",
-        auth = .agy_auth, models = .agy_models, backend = function(...) AgyBackend$new(...)))
+        auth = .agy_auth, models = .agy_models, backend = function(...) AgyBackend$new(...)),
+    # No account and no data notice: nothing leaves the computer
+    ollama = list(id = "ollama", label = "Ollama", title = "Ollama (local)", company = "Ollama", local = TRUE,
+        cli = "Ollama", command = "ollama", url = "https://ollama.com/download",
+        min_version = NULL, option = "GiottoLens.ollama_url", model_pref = "assistant_model_ollama",
+        sign_in = "", signs_in = FALSE,
+        auth = function(bin) .unknown_auth(), models = .ollama_models, backend = function(...) OllamaBackend$new(...)))
+
+# The R package a provider is reached with
+.assistant_package <- function(p) if (isTRUE(p$local)) "curl" else "processx"
+.has_package <- function(pkg) requireNamespace(pkg, quietly = TRUE)
 
 # A provider by id, the one chosen when NULL: option
 # GiottoLens.assistant_provider, else preference `assistant_provider`
@@ -62,6 +73,8 @@
     c(file.path(home, ".local", "bin", exe),
         if (p$id == "claude") file.path(home, ".claude", "local", exe),
         if (p$id == "gemini") in_env("LOCALAPPDATA", "agy", "bin", exe),
+        if (p$id == "ollama") c("/Applications/Ollama.app/Contents/Resources/ollama",
+            in_env("LOCALAPPDATA", "Programs", "Ollama", exe)),
         file.path("/opt/homebrew/bin", exe), file.path("/usr/local/bin", exe),
         in_env("APPDATA", "npm", paste0(p$command, ".cmd")))
 }
@@ -69,7 +82,8 @@
 # A provider's app (its option, else on the PATH, else in a place its
 # installers use), or "" when there is none
 .cli_bin <- function(p = .assistant_provider(), places = .cli_places(p)) {
-    bin <- getOption(p$option, "")
+    # Ollama's option is its server's address, not its program
+    bin <- if (isTRUE(p$local)) "" else getOption(p$option, "")
     if (nzchar(bin)) return(if (file.exists(bin)) bin else "")
     on_path <- unname(Sys.which(p$command))
     if (nzchar(on_path)) return(on_path)
@@ -153,13 +167,15 @@
 # Whether the notice of `p` was accepted: option GiottoLens.assistant_accept
 # (for scripts and tests), else the version accepted, kept as a preference
 .assistant_accepted <- function(p = .assistant_provider()) {
-    if (isTRUE(getOption("GiottoLens.assistant_accept"))) return(TRUE)
+    if (isTRUE(p$local) || isTRUE(getOption("GiottoLens.assistant_accept"))) return(TRUE)
     .lens_pref(p$accepted_pref) >= p$notice_version
 }
 
 # Why the assistant cannot start here, or NULL when it can
 .assistant_unavailable <- function(p = .assistant_provider()) {
-    if (!requireNamespace("processx", quietly = TRUE)) return("it needs the processx package")
+    pkg <- .assistant_package(p)
+    if (!.has_package(pkg)) return(paste("it needs the", pkg, "package"))
+    if (isTRUE(p$local)) return(.ollama_unavailable(p))
     bin <- .cli_bin(p)
     if (!nzchar(bin))
         return(sprintf("it needs the %s (`%s`), signed in; or set options(%s =)", p$cli, p$command, p$option))
@@ -174,26 +190,28 @@
 # lens_assistant_setup(). `auth = TRUE` asks the app whether it is signed in
 # and which models it has (a second or so); otherwise `signed_in` is NA.
 .assistant_setup_status <- function(auth = FALSE, p = .assistant_provider()) {
+    pkg <- .assistant_package(p)
+    who <- list(provider = p$id, provider_fixed = !is.null(getOption("GiottoLens.assistant_provider")),
+        providers = unname(lapply(.assistant_providers(), function(x) list(id = x$id, label = x$title %||% x$label))),
+        label = p$label, company = p$company, cli_name = p$cli, url = p$url, option = p$option,
+        command = p$command, min_version = p$min_version, sign_in = p$sign_in, signs_in = p$signs_in,
+        package = pkg, package_ok = .has_package(pkg), local = isTRUE(p$local),
+        model = .assistant_model(p), model_fixed = !is.null(getOption("GiottoLens.assistant_model")),
+        accepted = .assistant_accepted(p))
+    if (who$local) return(c(who, .ollama_status(p)))
     bin <- .cli_bin(p)
     has <- nzchar(bin)
     # Asked for real: the app may have been updated since
     if (auth && has) .cli_cache[[paste0("version:", bin)]] <- NULL
     new <- has && .cli_new_enough(p, bin)
     a <- if (auth && new) p$auth(bin) else .unknown_auth()
-    processx <- requireNamespace("processx", quietly = TRUE)
-    list(provider = p$id, provider_fixed = !is.null(getOption("GiottoLens.assistant_provider")),
-        providers = unname(lapply(.assistant_providers(), `[`, c("id", "label"))),
-        label = p$label, company = p$company, cli_name = p$cli, url = p$url, option = p$option,
-        command = p$command, min_version = p$min_version, new_enough = new,
-        sign_in = p$sign_in, signs_in = p$signs_in,
-        processx = processx,
+    c(who, list(new_enough = new, running = TRUE,
         cli = if (has) bin else NULL,
         version = if (has) .cli_version(bin) else NULL,
         signed_in = a$signed_in, auth_method = a$method, account = if (isTRUE(a$signed_in)) a$account,
-        model = .assistant_model(p), model_fixed = !is.null(getOption("GiottoLens.assistant_model")),
         models = if (auth && new) p$models(bin) else .models_known(p, bin),
-        accepted = .assistant_accepted(p), notice = .assistant_notice(p),
-        ready = processx && new && .assistant_accepted(p))
+        notice = .assistant_notice(p),
+        ready = who$package_ok && new && who$accepted))
 }
 
 # The models last listed for `p`, without asking its app
@@ -223,13 +241,14 @@
 #' Set up the viewer's assistant
 #'
 #' Checks what the assistant (the Assistant panel and [LensViewer]
-#' `$chat()`) needs and sets it up: who answers (Claude, ChatGPT or Gemini),
-#' the processx package, the provider's own command-line app signed in, the
+#' `$chat()`) needs and sets it up: who answers (Claude, ChatGPT,
+#' Gemini or Ollama), the R package and app it needs, the sign-in, the
 #' model, and your acceptance of the data notice. The Assistant section of
 #' the viewer's preferences does the same. Called with no arguments, it prints what is set up
 #' and what is missing, and the notice.
 #'
-#' Each provider is reached through its company's app, with your own account:
+#' Ollama runs a model on this computer (below). Each other provider is reached
+#' through its company's app, with your own account:
 #'
 #' * `"claude"`: Claude Code (`claude`), signed in with `claude auth login`
 #'   or an API key in `ANTHROPIC_API_KEY`.
@@ -244,7 +263,17 @@
 #' option `GiottoLens.claude_bin`, `GiottoLens.codex_bin` or
 #' `GiottoLens.agy_bin`. It gets the viewer's tools and no others.
 #'
-#' The assistant sends what you type, and what the viewer's tools return
+#' `"ollama"` uses a model you installed with [Ollama](https://ollama.com), on the
+#' computer running R, with no account. Nothing is sent anywhere, so there is no
+#' notice to accept. Ollama must be running and have a model that can use tools
+#' (`pull` downloads one); models Ollama runs on its own servers are not
+#' offered. Small models make more mistakes than the other providers' do: check
+#' what one tells you. Option `GiottoLens.ollama_url` is the server's address, when not
+#' `"http://127.0.0.1:11434"` (this computer only), and
+#' `GiottoLens.ollama_context` how much of a chat the model sees, in tokens
+#' (32768; more takes more memory).
+#'
+#' With the others, the assistant sends what you type, and what the viewer's tools return
 #' (column and gene names, categories, counts, expression summaries,
 #' screenshots), to the provider's company, under your own account. It does
 #' not start until you accept this for that provider, here or in the preferences.
@@ -253,14 +282,16 @@
 #'
 #' @param model The model, saved as a preference of the provider (see
 #'   [lens_preferences()]): for Claude `"opus"`, `"sonnet"` or `"haiku"`; for
-#'   ChatGPT and Gemini one its app lists, or `""` for the app's own choice.
+#'   ChatGPT and Gemini one its app lists, or `""` for the app's own choice; for
+#'   Ollama one you installed, or `""` for the newest.
 #'   Option `GiottoLens.assistant_model` takes precedence. A chat under way
 #'   keeps its model; the next new chat takes this one.
 #' @param accept `TRUE` to accept the provider's data notice, `FALSE` to
 #'   withdraw it.
-#' @param install `TRUE` to install processx when it is missing, with
+#' @param install `TRUE` to install the R package the provider needs (processx,
+#'   or curl for Ollama) when it is missing, with
 #'   [utils::install.packages()].
-#' @param provider `"claude"`, `"chatgpt"` or `"gemini"`: saved as preference
+#' @param provider `"claude"`, `"chatgpt"`, `"gemini"` or `"ollama"`: saved as preference
 #'   `assistant_provider`, and what the other arguments are about. Option
 #'   `GiottoLens.assistant_provider` takes precedence. `NULL` keeps the one
 #'   chosen. A chat with another provider ends (it stays saved): a
@@ -270,7 +301,11 @@
 #'   `"link"`, for R reached over SSH: gives the page's link, to open on any
 #'   computer, and a code (ChatGPT must have device code login turned on, in
 #'   its security settings). `FALSE` signs out.
-#' @return A list: `provider`, `processx`, `cli` (its path, or `NULL`),
+#' @param pull The name of a model for Ollama to download, as on
+#'   [ollama.com](https://ollama.com/search?c=tools), e.g. `"qwen3.5:4b"` (3.3 GB): it is
+#'   then the model chosen. A download stopped goes on where it was.
+#' @return A list: `provider`, `package` (the R package it needs) and
+#'   `package_ok`, `cli` (its app's path, or `NULL`; Ollama's address),
 #'   `version`, `signed_in` (`NA` when the app cannot tell), `auth_method`,
 #'   `account`,
 #'   `model`, `accepted` and `ready`, invisibly (what it prints says the
@@ -281,17 +316,24 @@
 #' lens_assistant_setup(install = TRUE)    # install processx
 #' lens_assistant_setup(model = "sonnet", accept = TRUE)
 #' lens_assistant_setup(provider = "chatgpt", sign_in = TRUE, accept = TRUE)
+#' lens_assistant_setup(provider = "ollama", pull = "qwen3.5:4b")
 #' }
 #' @export
 lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
-    provider = NULL, sign_in = NULL) {
+    provider = NULL, sign_in = NULL, pull = NULL) {
     site <- "[lens_assistant_setup]"
     changed <- FALSE
-    if (isTRUE(install) && !requireNamespace("processx", quietly = TRUE)) {
-        utils::install.packages("processx", lib = .install_lib(site), repos = .install_repos())
-        if (!requireNamespace("processx", quietly = TRUE))
-            stop(site, " processx could not be installed; see the messages above", call. = FALSE)
+    pkg <- .assistant_package(.assistant_provider(if (.is_provider(provider)) provider))
+    if (isTRUE(install) && !.has_package(pkg)) {
+        utils::install.packages(pkg, lib = .install_lib(site), repos = .install_repos())
+        if (!.has_package(pkg))
+            stop(site, " ", pkg, " could not be installed; see the messages above", call. = FALSE)
         changed <- TRUE
+    }
+    if (!is.null(pull)) {
+        if (!isTRUE(.assistant_provider(if (.is_provider(provider)) provider)$local))
+            stop(site, " `pull` downloads a model for provider = \"ollama\"", call. = FALSE)
+        .ollama_pull_wait(pull, site)
     }
     if (.assistant_configure(model, accept, site, provider)) changed <- TRUE
     if (!is.null(sign_in)) {
@@ -320,23 +362,25 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     if (changed) .assistant_broadcast()
     st <- .assistant_setup_status(auth = TRUE, p = .assistant_provider(provider))
     .print_assistant_setup(st)
-    invisible(st[c("provider", "processx", "cli", "version", "signed_in", "auth_method", "account", "model",
+    invisible(st[c("provider", "package", "package_ok", "cli", "version", "signed_in", "auth_method", "account", "model",
         "accepted", "ready")])
 }
+
+.is_provider <- function(x) is.character(x) && length(x) == 1L && x %in% names(.assistant_providers())
 
 # Saves the provider, and its model and notice's acceptance, as preferences
 # and tells the open viewers; TRUE when something was given
 .assistant_configure <- function(model = NULL, accept = NULL, site = "[lens_assistant_setup]", provider = NULL) {
     all <- names(.assistant_providers())
-    if (!is.null(provider) && !(is.character(provider) && length(provider) == 1L && provider %in% all))
+    if (!is.null(provider) && !.is_provider(provider))
         stop(site, " `provider` must be one of ", paste0("\"", all, "\"", collapse = ", "), call. = FALSE)
     p <- .assistant_provider(provider)
     if (!is.null(model)) {
         if (!(is.character(model) && length(model) == 1L && !is.na(model)))
             stop(site, " `model` must be one string", call. = FALSE)
         bin <- .cli_bin(p)
-        ids <- vapply(if (length(k <- .models_known(p, bin))) k else if (nzchar(bin)) p$models(bin) else list(),
-            `[[`, "", "id")
+        ids <- vapply(if (isTRUE(p$local)) p$models() else if (length(k <- .models_known(p, bin))) k
+            else if (nzchar(bin)) p$models(bin) else list(), `[[`, "", "id")
         # An app that lists no models (not signed in) is asked again when it runs
         if (length(ids) && !model %in% c(ids, if (p$id != "claude") ""))
             stop(site, " `model` must be one of ", paste0("\"", ids, "\"", collapse = ", "), call. = FALSE)
@@ -346,7 +390,8 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     prefs <- list()
     if (!is.null(provider)) prefs$assistant_provider <- provider
     if (!is.null(model)) prefs[[p$model_pref]] <- model
-    if (!is.null(accept)) prefs[[p$accepted_pref]] <- if (accept) p$notice_version else 0L
+    # Ollama has no notice to accept
+    if (!is.null(accept) && !isTRUE(p$local)) prefs[[p$accepted_pref]] <- if (accept) p$notice_version else 0L
     if (!length(prefs)) return(FALSE)
     do.call(lens_preferences, prefs)
     TRUE
@@ -356,7 +401,8 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
     mark <- function(ok) if (isTRUE(ok)) "[x]" else if (is.na(ok)) "[?]" else "[ ]"
     line <- function(ok, what, note = "") cat("  ", mark(ok), " ", what, note, "\n", sep = "")
     cat("GiottoLens assistant: ", st$label, if (st$provider_fixed) " (option GiottoLens.assistant_provider)", "\n", sep = "")
-    line(st$processx, "processx package", if (!st$processx) "   -> lens_assistant_setup(install = TRUE)" else "")
+    line(st$package_ok, paste(st$package, "package"), if (!st$package_ok) "   -> lens_assistant_setup(install = TRUE)" else "")
+    if (st$local) return(.print_ollama_setup(st, line))
     line(!is.null(st$cli) && st$new_enough, st$cli_name,
         if (is.null(st$cli)) paste0("   -> install it (", st$url, "), or options(", st$option, " =)")
         else paste0(": ", st$cli, if (!is.na(st$version %||% NA)) paste0(" (", st$version, ")") else "",
@@ -385,6 +431,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
 # in, else why not. One at a time for each provider: a second ends the first.
 .sign_ins <- new.env(parent = emptyenv())
 .assistant_sign_in <- function(p, on_end, site, secs = 300) {
+    if (isTRUE(p$local)) stop(site, " ", p$label, " needs no sign-in", call. = FALSE)
     if (!p$signs_in)
         stop(site, " sign in to ", p$label, " in a terminal: ", p$sign_in, call. = FALSE)
     if (!requireNamespace("processx", quietly = TRUE))
@@ -426,6 +473,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
 # for the user alone: they are sent to the window that asked, or printed for the
 # call that asked, and kept nowhere. `on_end(err)` as above.
 .assistant_sign_in_link <- function(p, on_prompt, on_end, site, secs = 900) {
+    if (isTRUE(p$local)) stop(site, " ", p$label, " needs no sign-in", call. = FALSE)
     if (!p$signs_in)
         stop(site, " sign in to ", p$label, " in a terminal: ", p$sign_in, call. = FALSE)
     if (!requireNamespace("processx", quietly = TRUE))
@@ -522,6 +570,7 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
 }
 
 .assistant_sign_out <- function(p, site) {
+    if (isTRUE(p$local)) stop(site, " ", p$label, " needs no sign-in", call. = FALSE)
     if (!p$signs_in) stop(site, " sign out of ", p$label, " in a terminal: claude auth logout", call. = FALSE)
     bin <- .cli_bin(p)
     if (!nzchar(bin)) stop(site, " the ", p$cli, " was not found; see ", p$url, call. = FALSE)
@@ -566,7 +615,8 @@ lens_assistant_setup <- function(model = NULL, accept = NULL, install = FALSE,
 
 # One provider's app, running for one conversation. `ctx`: `dir()` (a folder of
 # its own), `open_mcp()` (serves the viewer's tools, gives their address),
-# `close_mcp()` and `model()`. `on`: what it tells, a list of functions:
+# `close_mcp()` and `model()`; for a backend that runs the tools itself, `tools()`
+# (.lens_assistant_tools()) and `call_tool(name, args)` (what .lens_run_tool() gives). `on`: what it tells, a list of functions:
 #   model(name)                      the model answering
 #   text_start(), text(delta)        a new block of the reply, and its text
 #   tool_start(id, name, input)      a call of one of the viewer's tools

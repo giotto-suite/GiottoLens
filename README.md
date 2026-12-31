@@ -165,7 +165,7 @@ counts; × drops one, and the bar's rules button hides them.
 ### An assistant in the viewer
 
 The Assistant panel (the tools rail's sparkles button) is a chat with Claude, ChatGPT or
-Gemini that acts on the viewer through these same methods; each step shows the R code it
+Gemini, or a local model, that acts on the viewer through these same methods; each step shows the R code it
 ran. It can look up columns,
 genes and their values, pull a gene's expression and summarise it by group, so "select the
 cluster where KRT17 is highest" works without naming the cluster. It also runs the viewer's
@@ -186,8 +186,8 @@ viewer$workflow()$steps()         # the workflow steps it ran
 g2 <- viewer$workflow()$gobject() # the object with the new clusters and labels
 ```
 
-The model runs in its company's own command-line app, signed in with your own account and given
-the viewer's tools only: no shell, no access to your files, no other servers. **What you type and
+With Claude, ChatGPT and Gemini, the model runs in its company's own command-line app, signed in
+with your own account and given the viewer's tools only: no shell, no access to your files, no other servers. **What you type and
 what its tools return (column and gene names, counts, expression summaries, screenshots) is sent
 to that company**; see [SECURITY.md](SECURITY.md).
 
@@ -196,6 +196,7 @@ to that company**; see [SECURITY.md](SECURITY.md).
 | Claude (default) | [Claude Code](https://claude.com/claude-code) | Anthropic | in a terminal, `claude auth login`; or set `ANTHROPIC_API_KEY` in R |
 | ChatGPT | [Codex CLI](https://developers.openai.com/codex/cli) 0.180.0 or later | OpenAI | in the options |
 | Gemini | [Antigravity CLI](https://antigravity.google/product/antigravity-cli) 1.6.6 or later | Google | in the options |
+| Ollama | [Ollama](https://ollama.com/download), with a model that can use tools | nobody: it runs on the computer running R | none |
 
 To set it up, open the Assistant panel, which opens its options (also under Preferences,
 Assistant): pick the provider, install what it says is missing, sign in, pick a model, and
@@ -207,11 +208,16 @@ lens_assistant_setup(install = TRUE)                     # install processx
 lens_assistant_setup(model = "sonnet", accept = TRUE)    # pick the model, accept the notice
 lens_assistant_setup(provider = "chatgpt", sign_in = TRUE)  # ChatGPT instead, signed in
 lens_assistant_setup(provider = "chatgpt", sign_in = "link")  # the same, from another computer
+lens_assistant_setup(provider = "ollama")                # a model on this computer
 ```
 
 GiottoLens finds each app on the PATH or where its installers put it (`~/.local/bin`,
 Homebrew); otherwise set `options(GiottoLens.claude_bin = "/path/to/claude")`,
 `GiottoLens.codex_bin` or `GiottoLens.agy_bin`.
+
+**Local models.** With Ollama running, pick Ollama (local) as the provider and download a model there,
+or in R `lens_assistant_setup(provider = "ollama", pull = "qwen3.5:4b")` (3.3 GB). Small models make more mistakes; larger ones do better and need more
+memory. Models Ollama runs on its own servers are not offered.
 
 ## Viewer
 
