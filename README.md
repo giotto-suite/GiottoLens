@@ -249,7 +249,8 @@ npm run build:dev   # writes inst/viewer-dev/ (untracked), which load_all() serv
 
 ```r
 devtools::load_all()
-devtools::test()    # unit, server and end-to-end tests (end-to-end needs Chrome, NOT_CRAN=true)
+devtools::test()    # unit, server and end-to-end tests (end-to-end needs Chrome, NOT_CRAN=true);
+                    # TESTTHAT_CPUS=8 runs 8 files at a time
 ```
 
 ## License
