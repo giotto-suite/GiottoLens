@@ -1,5 +1,7 @@
 # GiottoLens (development version)
 
+* The spatial view's camera button and `viewer$screenshot()` paint the pane's background under
+  the cells, so the PNG is no longer transparent (blank in most image viewers).
 * The Analysis panel is removed, with `viewer$analysis()` and `LensAnalysis`: analyses are run
   as workflows, which are no longer experimental. The tools rail's button opens the workflow
   panel, `viewer$workflow()` does from R, and the old analyses are templates of its library.

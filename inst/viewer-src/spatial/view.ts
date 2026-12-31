@@ -260,9 +260,8 @@ export function createSpatialPanel(body: HTMLElement, ctx: PanelCtx): PanelHandl
     else if (e.key === '-' || e.key === '_') zoomStep(view, -1);
   }, { signal: off.signal });
   el.screenshot.addEventListener('click', () => {
-    view.deck.redraw('screenshot');
     const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
+    a.href = viewPng(view);
     a.download = `giottolens-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`;
     document.body.appendChild(a);
     a.click();
@@ -309,4 +308,26 @@ export function createSpatialPanel(body: HTMLElement, ctx: PanelCtx): PanelHandl
       root.remove();
     },
   };
+}
+
+// The view as a PNG data URL (the camera button, viewer$screenshot()), drawn
+// on the pane's background: the canvas is transparent where nothing is drawn,
+// so the frame alone looks blank around the marks
+export function viewPng(view: SpatialView): string {
+  view.deck.redraw('screenshot');
+  const src = view.canvas;
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d')!;
+  for (let e: HTMLElement | null = src; e; e = e.parentElement) {
+    const c = getComputedStyle(e).backgroundColor;
+    if (c && c !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(c)) {
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, out.width, out.height);
+      break;
+    }
+  }
+  ctx.drawImage(src, 0, 0);
+  return out.toDataURL('image/png');
 }
