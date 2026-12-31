@@ -1606,6 +1606,32 @@ LensViewer <- R6::R6Class("LensViewer",
             structure(out, class = "lens_description")
         },
 
+        #' @description The metadata columns the viewer holds (pushed with
+        #'   `push_metadata()`, pulled, or an analysis's), or one column's
+        #'   values.
+        #' @param name A column name; `NULL` for the list of columns
+        #' @return Without `name`, a data.frame with `name`, `kind`
+        #'   (`"categorical"` or `"continuous"`) and `categories` (their
+        #'   number, NA for continuous columns). With `name`, the column's
+        #'   values in cell order, named by cell ID (a factor for categorical
+        #'   columns).
+        columns = function(name = NULL) {
+            if (is.null(name)) {
+                cols <- private$cached_meta$columns %||% list()
+                return(data.frame(name = vapply(cols, `[[`, "", "name"),
+                    kind = vapply(cols, function(e) e$kind %||% "", ""),
+                    categories = vapply(cols, function(e)
+                        if (identical(e$kind, "categorical")) length(e$levels) else NA_integer_, 1L)))
+            }
+            if (!is.character(name) || length(name) != 1L || is.na(name))
+                stop("[LensViewer$columns] `name` must be one column name", call. = FALSE)
+            v <- private$meta_column(name)
+            if (is.null(v))
+                stop("[LensViewer$columns] no metadata column '", name, "'; the viewer has: ",
+                    paste(private$meta_names(), collapse = ", "), call. = FALSE)
+            stats::setNames(v, private$cell_ids)
+        },
+
         #' @description The rules behind the current selection, one row per
         #'   source, with a readable summary and how many cells each matches on
         #'   its own (which shows what is narrowing a cross-filter).

@@ -85,6 +85,7 @@ complete pairs on, the placement before). See
     \item \href{#method-LensViewer-draw_mode}{\code{LensViewer$draw_mode()}}
     \item \href{#method-LensViewer-benchmark}{\code{LensViewer$benchmark()}}
     \item \href{#method-LensViewer-describe}{\code{LensViewer$describe()}}
+    \item \href{#method-LensViewer-columns}{\code{LensViewer$columns()}}
     \item \href{#method-LensViewer-rules}{\code{LensViewer$rules()}}
     \item \href{#method-LensViewer-wait_for_selection}{\code{LensViewer$wait_for_selection()}}
     \item \href{#method-LensViewer-subset}{\code{LensViewer$subset()}}
@@ -1470,6 +1471,34 @@ with \code{push_metadata()}); categories are counted, numbers summarised}
   }
   \subsection{Returns}{
     A \code{lens_description} list; printing it gives the summary.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-LensViewer-columns"></a>}}
+\if{latex}{\out{\hypertarget{method-LensViewer-columns}{}}}
+\subsection{\code{LensViewer$columns()}}{
+  The metadata columns the viewer holds (pushed with
+\code{push_metadata()}, pulled, or an analysis's), or one column's
+values.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{LensViewer$columns(name = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{A column name; \code{NULL} for the list of columns}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Without \code{name}, a data.frame with \code{name}, \code{kind}
+(\code{"categorical"} or \code{"continuous"}) and \code{categories} (their
+number, NA for continuous columns). With \code{name}, the column's
+values in cell order, named by cell ID (a factor for categorical
+columns).
   }
 }
 
