@@ -263,6 +263,8 @@ lens_preferences <- function(..., reset = NULL) {
     if (changed) {
         .lens_pref_write(set)
         .lens_pref_broadcast()
+        # The Assistant panel follows its provider, model and notice
+        if (isTRUE(reset) || any(startsWith(c(names(args), as.character(reset)), "assistant_"))) .assistant_broadcast()
     }
     out <- lapply(stats::setNames(names(spec), names(spec)), function(k)
         if (!is.null(set[[k]])) set[[k]] else spec[[k]]$default)

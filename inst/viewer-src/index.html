@@ -460,40 +460,19 @@
     .as-reset, .as-history, .as-setup { border: none; background: none; color: var(--fg-3); font: inherit; cursor: pointer; padding: 0; }
     .as-reset:hover, .as-history:hover, .as-setup:hover { color: var(--fg-1); text-decoration: underline; }
     .as-setup-go { margin-top: 4px; }
-    /* The assistant's setup (ui/assistant-setup.ts): a dialog like the Preferences one */
-    .start.asu-dialog { width: min(560px, calc(100% - 32px)); gap: 6px; }
-    .asu-body { display: flex; flex-direction: column; gap: 6px; }
-    .asu-note { margin: 0; color: var(--fg-2); }
-    .asu-note { font-size: 11px; }
-    .asu-req { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: start; padding: 4px 0; }
-    .asu-mark { font-weight: 700; text-align: center; }
-    .asu-req.ok .asu-mark { color: var(--accent-fg); }
-    .asu-req.missing .asu-mark { color: var(--err-text); }
-    .asu-req.unknown .asu-mark { color: var(--fg-3); }
-    .asu-req-title { color: var(--fg-0); }
-    .asu-req-detail { color: var(--fg-2); overflow-wrap: anywhere; }
-    .asu-req-detail a { color: var(--accent-fg); }
-    .asu-body code { font-size: 11px; background: var(--bg-2); padding: 0 3px; border-radius: 3px; }
-    .asu-providers { display: flex; gap: 4px; }
-    .asu-provider { flex: 1; padding: 6px 8px; border: 1px solid var(--bg-2); border-radius: 6px; background: none; color: var(--fg-1); font: inherit; cursor: pointer; }
-    .asu-provider.picked { border-color: var(--accent-fg); color: var(--fg-0); font-weight: 600; }
-    .asu-provider:disabled { cursor: default; opacity: 0.6; }
-    .asu-models { display: flex; flex-direction: column; gap: 4px; }
-    .asu-model { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--bg-2); border-radius: 6px; cursor: pointer; }
-    .asu-model.picked { border-color: var(--accent-fg); }
-    .asu-model input { margin-top: 3px; }
-    .asu-model-text { display: flex; flex-direction: column; }
-    .asu-model-name { color: var(--fg-0); font-weight: 600; }
-    .asu-model-about { color: var(--fg-2); }
-    .asu-notice { border: 1px solid var(--err-deep); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
-    .asu-notice p { margin: 0; color: var(--fg-1); }
-    .asu-notice .asu-notice-head { color: var(--err-text); font-weight: 600; }
-    .asu-accept { display: flex; gap: 8px; align-items: center; color: var(--fg-0); cursor: pointer; }
-    .asu-foot { display: flex; gap: 10px; align-items: flex-end; justify-content: space-between; margin-top: 6px; }
-    .asu-foot-text { display: flex; flex-direction: column; gap: 2px; color: var(--fg-2); font-size: 11px; }
-    .asu-problem { color: var(--err-text); }
-    .asu-r { color: var(--fg-3); font-family: monospace; }
-    .asu-start:disabled, .asu-install:disabled { opacity: 0.5; cursor: default; }
+    /* The Assistant section of the preferences (ui/assistant-options.ts) */
+    .pref-row[data-pref=account], .pref-row[data-pref=processx], .pref-row[data-pref=cli], .pref-row[data-pref=assistant_accepted] { align-items: start; }
+    .pref-row[data-pref=account] .pref-ctl, .pref-row[data-pref=processx] .pref-ctl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+    .pref-row[data-pref=cli] .start-btn { margin-top: 6px; }
+    .pref-row[data-pref=account] .pref-ctl > div { flex: 1 0 100%; }
+    .asu-missing, .asu-problem { color: var(--err-text); }
+    .asu-sign-in-code code { font-size: 16px; color: var(--fg-0); user-select: all; }
+    .asu-sign-in-paste { display: flex; gap: 6px; }
+    .asu-sign-in-paste input { flex: 1; min-width: 0; }
+    .pref-panel .asu-notice { border: 0; color: var(--fg-1); }
+    .pref-panel .asu-notice summary { padding: 0; font-weight: 600; color: var(--err-text); }
+    .asu-notice p { margin: 6px 0; }
+    .asu-accept { display: flex; gap: 8px; align-items: center; margin-top: 6px; color: var(--fg-0); cursor: pointer; }
     .as-actions { display: flex; gap: 10px; align-items: center; }
     .as-unsaved { color: var(--err-text); cursor: help; }
     /* Saved chats (adr/0039): the list and a chat read-only */

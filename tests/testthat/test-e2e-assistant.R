@@ -75,7 +75,15 @@ test_that("the Assistant panel sends what is typed, shows the reply and its tool
     expect_no_browser_errors(br)
 })
 
-test_that("the Assistant panel's setup dialog opens before the first chat, and Start needs the notice accepted", {
+# The Assistant section of the Preferences dialog, by element
+asu <- function(sel = "") sprintf("document.querySelector('.pref-dialog details[data-section=Assistant] %s')", sel)
+asu_is <- function(br, sel) browser_wait(br, sprintf("!!%s", asu(sel)))
+asu_no <- function(br, sel) br$js(sprintf("%s === null", asu(sel)))
+asu_pick <- function(br, pref, value) br$js(sprintf(
+    "(() => { const e = %s; e.value = '%s'; e.dispatchEvent(new Event('change')); })()",
+    asu(sprintf("[data-pref=%s] select", pref)), value))
+
+test_that("the Assistant panel opens its options in the preferences, which show the account, model and notice", {
     bin <- fake_claude()
     fx <- lens_fixture()
     withr::local_options(GiottoLens.claude_bin = bin, GiottoLens.assistant_accept = NULL,
@@ -87,39 +95,104 @@ test_that("the Assistant panel's setup dialog opens before the first chat, and S
     on.exit(br$close(), add = TRUE)
     expect_true(pump_until(function() v$connected(), 30))
     expect_true(browser_wait(br, "window.__giottolens?.state.cells?.n === 100"))
-    d <- function(sel) sprintf("document.querySelector('[data-panel=assistant-setup] %s')", sel)
-    all <- function(sel) sprintf("[...document.querySelectorAll('[data-panel=assistant-setup] %s')]", sel)
 
-    # The panel opens the dialog by itself; the panel asks for setup, not suggestions
+    # Opened by the panel itself, at the section; the panel asks for setup, not suggestions
     br$js("document.querySelector('[data-panel=tools] [data-act=assistant]').click()")
-    expect_true(browser_wait(br, "!!document.querySelector('[data-panel=assistant-setup]')"))
+    expect_true(asu_is(br, ""))
+    expect_true(br$js(sprintf("%s.open", asu())))
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=assistant] .as-setup-go')"))
     expect_false(br$js("!!document.querySelector('[data-panel=assistant] .as-suggest')"))
-    # R's answer: processx, the CLI with its version, signed in; three models
-    expect_true(browser_wait(br, sprintf("%s.length === 3 && %s.every(e => e.classList.contains('ok'))",
-        all(".asu-req"), all(".asu-req"))))
-    expect_match(br$js(sprintf("%s.map(e => e.textContent).join('|')", all(".asu-req"))), "9.9.9")
-    expect_identical(br$js(sprintf("%s.map(e => e.value)", all(".asu-model input"))),
+    # What is there already is not listed; the account and models are
+    expect_true(asu_is(br, "[data-pref=assistant_model] select"))
+    expect_true(asu_no(br, "[data-pref=processx]"))
+    expect_true(asu_no(br, "[data-pref=cli]"))
+    expect_identical(br$js(sprintf("%s.innerText", asu("[data-pref=account] .pref-ctl"))), "Signed in as someone@example.org")
+    expect_identical(br$js(sprintf("[...%s.options].map(o => o.value)", asu("[data-pref=assistant_provider] select"))),
+        list("claude", "chatgpt", "gemini"))
+    expect_identical(br$js(sprintf("[...%s.options].map(o => o.value)", asu("[data-pref=assistant_model] select"))),
         list("opus", "sonnet", "haiku"))
-    expect_match(br$js(sprintf("%s.textContent", d(".asu-notice-head"))), "sends your data to Anthropic")
-    # Start waits for the notice
-    expect_true(br$js(sprintf("%s.disabled", d(".asu-start"))))
-    br$js(sprintf("%s.click()", d(".asu-model input[value=sonnet]")))
-    br$js(sprintf("%s.click()", d(".asu-accept input")))
-    expect_true(browser_wait(br, sprintf("!%s.disabled", d(".asu-start"))))
-    expect_match(br$js(sprintf("%s.textContent", d(".asu-r"))),
-        'lens_assistant_setup(provider = "claude", model = "sonnet", accept = TRUE)', fixed = TRUE)
-    br$js(sprintf("%s.click()", d(".asu-start")))
-    # Saved in R, and the panel is ready
-    expect_true(browser_wait(br, "!document.querySelector('[data-panel=assistant-setup]')"))
+    # The notice, in full until accepted; each choice saved at once
+    expect_match(br$js(sprintf("%s.textContent", asu(".asu-notice summary"))), "sends your data to Anthropic")
+    expect_true(br$js(sprintf("%s.open", asu(".asu-notice"))))
+    asu_pick(br, "assistant_model", "sonnet")
+    expect_true(pump_until(function() identical(lens_preferences()$assistant_model, "sonnet"), 10))
+    br$js(sprintf("%s.click()", asu(".asu-accept input")))
     expect_true(pump_until(function() .assistant_accepted(), 10))
-    expect_identical(lens_preferences()$assistant_model, "sonnet")
+    expect_false(br$js(sprintf("%s.open", asu(".asu-notice"))))
     expect_true(browser_wait(br, "!!document.querySelector('[data-panel=assistant] .as-suggest')"))
-    # The footer's setup button opens it again, with what was saved
+    # Changed from R while open
+    lens_preferences(assistant_model = "haiku")
+    expect_true(browser_wait(br, sprintf("%s?.value === 'haiku'", asu("[data-pref=assistant_model] select"))))
+    br$js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    expect_true(browser_wait(br, "!document.querySelector('.pref-dialog')"))
+    # The panel's options button opens it again
+    expect_identical(br$js("document.querySelector('[data-panel=assistant] .as-setup').textContent"), "options")
     br$js("document.querySelector('[data-panel=assistant] .as-setup').click()")
-    expect_true(browser_wait(br, sprintf("!!%s && %s.checked && %s.textContent === 'save'",
-        d(".asu-model input[value=sonnet]:checked"), d(".asu-accept input"), d(".asu-start"))))
-    br$js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
-    expect_true(browser_wait(br, "!document.querySelector('[data-panel=assistant-setup]')"))
+    expect_true(browser_wait(br, sprintf("%s?.value === 'haiku' && %s.checked",
+        asu("[data-pref=assistant_model] select"), asu(".asu-accept input"))))
+    expect_no_browser_errors(br)
+})
+
+test_that("only what is missing is asked for, and signing in opens a tab, with the link and code below, then the models", {
+    use_fake_app("chatgpt", signed_in = FALSE)
+    use_fake_app("gemini", signed_in = FALSE)
+    withr::local_options(GiottoLens.assistant_provider = NULL, GiottoLens.claude_bin = "/no/such/claude",
+        GiottoLens.assistant_accept = NULL)
+    withr::defer(lens_preferences(reset = grep("^assistant_", names(.lens_pref_spec()), value = TRUE)))
+    fx <- lens_fixture()
+    v <- suppressMessages(launch_lens(fx$gpoints, fx$gpolygons, open = FALSE))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    br <- lens_browser(v$url)
+    on.exit(br$close(), add = TRUE, after = FALSE)
+    expect_true(pump_until(function() v$connected(), 30))
+    text <- function(s) br$js(sprintf("%s.innerText", asu(s)))
+    # The tab, seen from here: `blocked` as a browser that opens none
+    br$js("window.__tab = null; window.__blocked = false; window.open = () => window.__blocked ? null : (window.__tab = { location: {}, close() { this.closed = true; } }); true")
+    browser_wait(br, "!!document.querySelector('[data-panel=tools] [data-act=assistant]')")
+    br$js("document.querySelector('[data-panel=tools] [data-act=assistant]').click()")
+    # Claude's app is not there: how to get it, and nothing further
+    expect_true(asu_is(br, "[data-pref=cli]"))
+    expect_match(text("[data-pref=cli]"), "Not installed. Install it from claude.com/claude-code", fixed = TRUE)
+    for (gone in c("account", "assistant_model", "assistant_accepted")) expect_true(asu_no(br, sprintf("[data-pref=%s]", gone)))
+    asu_pick(br, "assistant_provider", "chatgpt")
+    expect_true(asu_is(br, ".asu-sign-in"))
+    expect_identical(lens_preferences()$assistant_provider, "chatgpt")
+    expect_true(asu_no(br, "[data-pref=cli]"))
+    expect_true(asu_no(br, "[data-pref=assistant_model]"))
+    br$js(sprintf("%s.click()", asu(".asu-sign-in")))
+    expect_true(asu_is(br, ".asu-sign-in-code"))
+    expect_identical(br$js("window.__tab.location.href"), "https://auth.openai.com/codex/device")
+    expect_match(text("[data-pref=account]"), "A tab was opened in your browser to sign in to ChatGPT.", fixed = TRUE)
+    expect_identical(text(".asu-sign-in-page"), "Alternatively, use this link")
+    expect_identical(text(".asu-sign-in-code code"), "ABCD-12345")
+    # The notice may be accepted meanwhile: the sign-in goes on
+    br$js(sprintf("%s.click()", asu(".asu-accept input")))
+    # Done there: the account and the models, by themselves
+    expect_true(browser_wait(br, sprintf("[...(%s?.options ?? [])].some(o => o.value === 'gpt-a')",
+        asu("[data-pref=assistant_model] select"))))
+    expect_identical(text("[data-pref=account] .pref-ctl"), "Signed in as someone@example.org")
+    expect_true(pump_until(function() .assistant_accepted(), 10))
+    expect_true(br$js(sprintf("%s.checked", asu(".asu-accept input"))))
+    # Gemini, its tab blocked: the link alone, and its code pasted here
+    br$js("window.__blocked = true")
+    asu_pick(br, "assistant_provider", "gemini")
+    expect_true(browser_wait(br, sprintf("!!%s && %s.value === 'gemini'", asu(".asu-sign-in"),
+        asu("[data-pref=assistant_provider] select"))))
+    expect_true(asu_no(br, "[data-pref=assistant_model]"))
+    br$js(sprintf("%s.click()", asu(".asu-sign-in")))
+    expect_true(asu_is(br, ".asu-sign-in-paste input"))
+    expect_match(text("[data-pref=account]"), "Your browser blocked the sign-in tab.", fixed = TRUE)
+    br$js(sprintf("(() => { const i = %s; i.value = 'good'; i.dispatchEvent(new Event('input')); %s.click(); })()",
+        asu(".asu-sign-in-paste input"), asu(".asu-sign-in-paste button")))
+    expect_true(asu_is(br, "[data-pref=assistant_model]"))
+    # Closing the dialog ends a sign-in under way
+    .assistant_sign_out(.assistant_provider("gemini"), "[test]")
+    br$js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    br$js("document.querySelector('[data-panel=assistant] .as-setup').click()")
+    expect_true(asu_is(br, ".asu-sign-in"))
+    br$js(sprintf("%s.click()", asu(".asu-sign-in")))
+    expect_true(asu_is(br, ".asu-sign-in-paste input"))
+    br$js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    expect_true(pump_until(function() is.null(.sign_ins$gemini), 10))
     expect_no_browser_errors(br)
 })

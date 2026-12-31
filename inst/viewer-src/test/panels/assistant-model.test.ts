@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   emptyConversation, fromState, withTurn, pending, toolLabel, parseMarkdown, parseInline,
-  fromChatList, fromSavedChat, chatWhen, fromSetup, setupMissing, emptySetup,
+  fromChatList, fromSavedChat, chatWhen, fromSetup, fromPrompt, showModels, emptySetup,
 } from '../../panels/assistant-model.ts';
 
 describe('conversation from R', () => {
@@ -116,7 +116,17 @@ describe('the setup (lens_assistant_setup())', () => {
     expect(s.models.map(m => m.id)).toEqual(['opus', 'sonnet']);
     expect(s.notice).toHaveLength(2);
     expect(s.providers.map(p => p.id)).toEqual(['claude', 'gemini']);
+    // The models: once signed in, or when Claude Code cannot say
+    const m = { ...s, cli: '/x', new_enough: true };
+    expect([true, false, null].map(signed_in => showModels({ ...m, signs_in: true, signed_in }, false))).toEqual([true, false, false]);
+    expect([true, false, null].map(signed_in => showModels({ ...m, signs_in: false, signed_in }, false))).toEqual([true, false, true]);
+    expect(showModels({ ...m, signs_in: false, signed_in: null }, true)).toBe(false);
+    expect(fromPrompt({ provider: 'chatgpt', url: 'https://auth.openai.com/x', code: 'AB-1', paste: false }))
+      .toEqual({ provider: 'chatgpt', url: 'https://auth.openai.com/x', code: 'AB-1', paste: false });
+    expect(fromPrompt({ provider: 'gemini', url: 'javascript:alert(1)', paste: true })).toBeNull();
     expect(s.min_version).toBeNull();
+    expect(s.account).toBeNull();
+    expect(fromSetup({ ...r, account: 'someone@example.org' }).account).toBe('someone@example.org');
     // Only a web address becomes a link
     expect(fromSetup({ ...r, url: 'javascript:alert(1)' }).url).toBe('');
     // jsonlite sends NULL as {} and NA as null
@@ -127,16 +137,5 @@ describe('the setup (lens_assistant_setup())', () => {
     expect(fromSetup(undefined)).toEqual(emptySetup());
     // A model entry without an id is dropped
     expect(fromSetup({ ...r, models: [{ label: 'x' }, r.models[0]] }).models).toHaveLength(1);
-  });
-
-  it('says what still stops Start: processx, the CLI, the notice; never the sign-in', () => {
-    const s = fromSetup(r);
-    expect(setupMissing(s, false)).toEqual(['your acceptance of the data notice']);
-    expect(setupMissing(s, true)).toEqual([]);
-    expect(setupMissing({ ...s, signed_in: false }, true)).toEqual([]);
-    expect(setupMissing({ ...s, processx: false, cli: null }, true))
-      .toEqual(['the processx package', 'the Claude Code CLI']);
-    expect(setupMissing({ ...s, cli_name: 'Codex CLI', new_enough: false, min_version: '0.180.0' }, true))
-      .toEqual(['Codex CLI 0.180.0 or later']);
   });
 });

@@ -38,8 +38,15 @@ the apps' own tools:
 - The lock-down is a condition: an app older than the version checked is refused, a chat does not
   start when Codex's model list cannot be changed, and an app that uses a tool of its own is
   stopped. `test-assistant-lockdown.R` repeats the check with the real apps where installed.
+- The options are one section of the preferences, with the provider in a list, so that more can
+  be added; what a provider needs is shown only when missing.
 - Each company has its own data notice. A conversation is never passed to another provider.
-- GiottoLens runs the app's own login and never reads what it prints.
+- GiottoLens runs the app's own login. For R on another computer it passes on the link and code
+  the app gives, to the window or call that asked only: Codex's `chatgptDeviceCode` login
+  (app-server), and `agy login --no-browser`, which takes the code back on its standard input.
+  Which computer the user sits at cannot be told from R (a tunnel looks local), so the page
+  always uses these, which work from any. ChatGPT needs device code login turned on in the
+  account; `lens_assistant_setup(sign_in = TRUE)`, at R's computer, does not.
 
 ## Consequences
 

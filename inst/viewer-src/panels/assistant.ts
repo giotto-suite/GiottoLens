@@ -18,7 +18,7 @@ import {
   type Conversation, type Turn, type Part, type Inline, type Block, type ChatList, type SavedChat,
   modelName,
 } from './assistant-model.ts';
-import { openAssistantSetup } from '../ui/assistant-setup.ts';
+import { openPreferences } from '../ui/preferences.ts';
 
 // The conversation, kept from page load: R sends it on ready, before the
 // panel is first opened
@@ -40,7 +40,7 @@ export function initAssistant(): void {
 }
 export const assistantConversation = (): Conversation => conv;
 
-// The setup dialog opens by itself once a page load, the first time the
+// The options open by themselves once a page load, the first time the
 // panel is shown while the assistant is not set up
 let setupOffered = false;
 let haveState = false;   // R's first assistant_state has come
@@ -133,10 +133,10 @@ export function createAssistantPanel(body: HTMLElement, ctx: DrawerCtx): DrawerH
   history.type = 'button';
   history.title = 'saved conversations (viewer$chats())';
   const unsaved = el('span', 'as-unsaved', 'not saved');
-  const setupBtn = el('button', 'as-setup', 'setup') as HTMLButtonElement;
+  const setupBtn = el('button', 'as-setup', 'options') as HTMLButtonElement;
   setupBtn.type = 'button';
-  setupBtn.title = 'who answers, the model, the data notice and what the assistant needs (lens_assistant_setup())';
-  const openSetup = () => openAssistantSetup(conv.setup, () => { if (view === 'live') input.focus(); });
+  setupBtn.title = 'lens_assistant_setup()';
+  const openSetup = () => openPreferences('Assistant');
   setupBtn.addEventListener('click', openSetup);
   const actions = el('span', 'as-actions');
   actions.append(unsaved, setupBtn, history, reset);

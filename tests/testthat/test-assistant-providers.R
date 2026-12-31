@@ -64,14 +64,12 @@ test_that("an app not signed in, or too old, says so; its setup signs in and out
         expect_identical(st$provider, who)
         expect_true(st$signs_in)
         expect_match(st$notice[1L], paste("sends your data to", p$company))
-        # The page's Sign in button, answered when it is over
-        ans <- NULL
-        lens_priv(v)$ask(list(op = "assistant_sign_in", provider = who), function(x) ans <<- x)
-        expect_null(ans)
-        expect_true(pump_until(function() !is.null(ans), 20))
-        s <- ans$data
-        expect_true(s$signed_in)
-        expect_false(any(grepl("example.org", unlist(s), fixed = TRUE)))
+        # Signed in, in the browser of R's computer
+        out <- utils::capture.output(r <- suppressMessages(lens_assistant_setup(sign_in = TRUE)))
+        expect_true(r$signed_in)
+        expect_true(any(grepl("signed in as someone@example.org", out, fixed = TRUE)))
+        # Nothing the sign-in printed
+        expect_false(any(grepl("auth.example.org|secret", out)))
         utils::capture.output(v$chat("hello", timeout = 60))
         expect_identical(utils::tail(v$chat_history()$text, 1L), "you said: hello")
         # From R: out, then in
@@ -90,6 +88,72 @@ test_that("an app not signed in, or too old, says so; its setup signs in and out
     })
     expect_error(lens_assistant_setup(provider = "claude", sign_in = TRUE), "in a terminal: claude auth login")
     expect_error(lens_assistant_setup(provider = "other"), "`provider` must be one of")
+})
+
+test_that("signing in by link gives the page and code to who asked alone, and takes a code back", {
+    ask <- function(v, who, got) lens_priv(v)$ask(list(op = "assistant_sign_in", provider = who),
+        function(x, type = "answer") got[[type]] <- x)
+    fx <- lens_fixture()
+    v <- suppressMessages(launch_lens(fx$gpoints, fx$gpolygons, open = FALSE))
+    on.exit(suppressMessages(v$close(discard = TRUE)), add = TRUE)
+    local({
+        use_fake_app("chatgpt", signed_in = FALSE)
+        p <- .assistant_provider()
+        got <- new.env()
+        ask(v, "chatgpt", got)
+        expect_true(pump_until(function() !is.null(got$assistant_sign_in), 20))
+        expect_null(got$answer)
+        expect_identical(got$assistant_sign_in[c("provider", "url", "code", "paste")], list(provider = "chatgpt",
+            url = "https://auth.openai.com/codex/device", code = "ABCD-12345", paste = FALSE))
+        expect_true(pump_until(function() !is.null(got$answer), 20))
+        expect_true(got$answer$data$signed_in)
+        # The account, for who asked: not in what every page is sent
+        expect_identical(got$answer$data$account, "someone@example.org")
+        expect_null(lens_priv(v)$assistant_state()$setup$account)
+        expect_null(.sign_ins[[p$id]])
+        # From R
+        said <- testthat::capture_messages(utils::capture.output(r <- lens_assistant_setup(sign_in = "link")))
+        expect_match(paste(said, collapse = ""), "https://auth.openai.com/codex/device\nand enter the code ABCD-12345", fixed = TRUE)
+        expect_true(r$signed_in)
+        # Another site's page is not shown; a refusal says why
+        for (e in list(c(FAKE_LOGIN_URL = "https://auth.openai.com.example.org/x"), c(FAKE_LOGIN_ERROR = "1"))) withr::with_envvar(e, {
+            got <- new.env()
+            ask(v, "chatgpt", got)
+            expect_true(pump_until(function() !is.null(got$answer), 20))
+            expect_null(got$assistant_sign_in)
+            expect_match(got$answer$error, "gave no sign-in page of OpenAI|not allowed")
+        })
+    })
+    local({
+        use_fake_app("gemini", signed_in = FALSE)
+        p <- .assistant_provider()
+        expect_error(.sign_in_paste(p, "good", "[x]"), "no sign-in to Gemini is waiting")
+        for (code in c("bad", "good")) {
+            got <- new.env()
+            ask(v, "gemini", got)
+            expect_true(pump_until(function() !is.null(got$assistant_sign_in), 20))
+            expect_identical(got$assistant_sign_in$url, "https://accounts.google.com/o/x?state=1")
+            expect_true(got$assistant_sign_in$paste)
+            expect_error(lens_ask(v, op = "assistant_sign_in_code", provider = "gemini", code = "a\nb"), "not a sign-in code")
+            lens_ask(v, op = "assistant_sign_in_code", provider = "gemini", code = code)
+            expect_true(pump_until(function() !is.null(got$answer), 20))
+            if (code == "bad") expect_match(got$answer$error, "the code was not accepted")
+            else {
+                expect_true(got$answer$data$signed_in)
+                expect_identical(lapply(got$answer$data$models, `[`, c("id", "label")), list(
+                    list(id = "gemini-4-neon-high", label = "Gemini 4 Neon (High)"),
+                    list(id = "gemini-4-flash", label = "Gemini 4 Flash")))
+            }
+        }
+        # Given up
+        got <- new.env()
+        ask(v, "gemini", got)
+        expect_true(pump_until(function() !is.null(got$assistant_sign_in), 20))
+        lens_ask(v, op = "assistant_sign_in_cancel", provider = "gemini")
+        expect_true(pump_until(function() !is.null(got$answer), 20))
+        expect_match(got$answer$error, "stopped")
+        expect_null(.sign_ins[[p$id]])
+    })
 })
 
 test_that("each provider has its own models and notice, and a chat is never passed to another", {

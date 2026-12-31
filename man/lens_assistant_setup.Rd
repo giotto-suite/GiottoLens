@@ -33,11 +33,14 @@ conversation is never passed from one company to another.}
 
 \item{sign_in}{\code{TRUE} to sign in to ChatGPT or Gemini: opens the company's
 sign-in page in the browser of the machine running R, and waits for it.
-\code{FALSE} signs out.}
+\code{"link"}, for R reached over SSH: gives the page's link, to open on any
+computer, and a code (ChatGPT must have device code login turned on, in
+its security settings). \code{FALSE} signs out.}
 }
 \value{
 A list: \code{provider}, \code{processx}, \code{cli} (its path, or \code{NULL}),
 \code{version}, \code{signed_in} (\code{NA} when the app cannot tell), \code{auth_method},
+\code{account},
 \code{model}, \code{accepted} and \code{ready}, invisibly (what it prints says the
 same).
 }
@@ -45,8 +48,8 @@ same).
 Checks what the assistant (the Assistant panel and \link{LensViewer}
 \verb{$chat()}) needs and sets it up: who answers (Claude, ChatGPT or Gemini),
 the processx package, the provider's own command-line app signed in, the
-model, and your acceptance of the data notice. The Assistant panel's setup
-dialog does the same. Called with no arguments, it prints what is set up
+model, and your acceptance of the data notice. The Assistant section of
+the viewer's preferences does the same. Called with no arguments, it prints what is set up
 and what is missing, and the notice.
 }
 \details{
@@ -69,7 +72,7 @@ option \code{GiottoLens.claude_bin}, \code{GiottoLens.codex_bin} or
 The assistant sends what you type, and what the viewer's tools return
 (column and gene names, categories, counts, expression summaries,
 screenshots), to the provider's company, under your own account. It does
-not start until you accept this for that provider, here or in the dialog.
+not start until you accept this for that provider, here or in the preferences.
 Option \code{GiottoLens.assistant_accept = TRUE} accepts it for a session, for
 scripts.
 }

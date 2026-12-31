@@ -13,6 +13,7 @@ import { CATEGORY_PALETTES } from '../core/constants.js';
 import { THEMES } from './theme.ts';
 import { closeRailPopup } from './rail-popup.ts';
 import { onEscape } from './escape.ts';
+import { buildAssistantOptions } from './assistant-options.ts';
 
 // 'check': an 'on' / 'off' preference as a tick box; 'steps': a number
 // preference picked from `options` with a slider, and with `optional` a tick
@@ -94,14 +95,11 @@ const SECTIONS: { title: string; groups: Group[] }[] = [
       title: 'Folder the new-project dialog starts in; empty, the folder of the project open.' },
   ] }] },
   { title: 'Assistant', groups: [{ title: null, items: [
-    { id: 'assistant_provider', label: 'provider', kind: 'select', options: ['claude', 'chatgpt', 'gemini'],
-      title: 'who answers in the Assistant panel and viewer$chat() (lens_assistant_setup(provider =))' },
-    { id: 'assistant_model', label: 'Claude model', kind: 'select', options: ['opus', 'sonnet', 'haiku'],
-      title: 'a chat under way keeps its model (lens_assistant_setup(model =))' },
-    { id: 'assistant_model_chatgpt', label: 'ChatGPT model', kind: 'text', placeholder: 'default',
-      title: 'a chat under way keeps its model (lens_assistant_setup(provider = "chatgpt", model =))' },
-    { id: 'assistant_model_gemini', label: 'Gemini model', kind: 'text', placeholder: 'default',
-      title: 'a chat under way keeps its model (lens_assistant_setup(provider = "gemini", model =))' },
+    // Drawn by ui/assistant-options.ts; listed for the counts and the R code
+    { id: 'assistant_provider', label: 'Provider', kind: 'select' },
+    { id: 'assistant_model', label: 'Claude model', kind: 'select' },
+    { id: 'assistant_model_chatgpt', label: 'ChatGPT model', kind: 'select' },
+    { id: 'assistant_model_gemini', label: 'Gemini model', kind: 'select' },
   ] }] },
   { title: 'Developer', groups: [{ title: null, items: [
     { id: 'perf_monitor', label: 'Performance monitor', kind: 'select', options: ['off', 'on'],
@@ -266,8 +264,17 @@ function rCode(): string {
   return `lens_preferences(${set.map(it => `\n    ${it.id} = ${val(p[it.id])}`).join(',')})`;
 }
 
-// The preferences, in `body`; returns what stops them following changes
-function buildPreferences(body: HTMLElement): () => void {
+// The preferences, in `body`; `stop()` stops them following changes.
+// `keepInView`: the section to scroll to as its content arrives
+function buildPreferences(body: HTMLElement): { stop(): void; keepInView(section: string): void } {
+  // The Assistant section asks R and has steps of its own
+  // (ui/assistant-options.ts): it is kept, not drawn again, when a preference
+  // changes. The wanted section is followed until the user scrolls
+  let inView: string | null = null;
+  const follow = () => {
+    if (inView) root.querySelector(`details[data-section="${inView}"]`)?.scrollIntoView({ block: 'start' });
+  };
+  for (const ev of ['wheel', 'pointerdown', 'keydown']) body.addEventListener(ev, () => { inView = null; }, { passive: true });
   const root = el('div', 'ctl-body pref-panel');
   const sections = el('div', 'pref-sections');
   const foot = el('div', 'pref-foot');
@@ -284,10 +291,19 @@ function buildPreferences(body: HTMLElement): () => void {
   root.append(sections, foot);
   body.append(root);
 
+  const assistantBody = el('div', 'pref-body');
+  const assistant = buildAssistantOptions(assistantBody, () => follow());
+
   const draw = () => {
     sections.replaceChildren(...SECTIONS.map(sec => {
       const n = sec.groups.flatMap(g => g.items).filter(it => prefIsSet(it.id)).length;
       return section(sec.title, sec.title, n, d => {
+        if (sec.title === 'Assistant') {
+          d.append(assistantBody);
+          if ((d as HTMLDetailsElement).open) assistant.load();
+          else d.addEventListener('toggle', () => assistant.load(), { once: true });
+          return;
+        }
         for (const g of sec.groups) {
           if (!g.title) {
             const b = el('div', 'pref-body');
@@ -307,7 +323,11 @@ function buildPreferences(body: HTMLElement): () => void {
     code.textContent = rCode();
   };
   draw();
-  return onPrefs(() => draw());
+  const off = onPrefs(() => draw());
+  return {
+    stop() { off(); assistant.destroy(); },
+    keepInView(section) { inView = section; follow(); },
+  };
 }
 
 // Opens the preferences at one section, expanded (the slow-drawing note,
@@ -319,10 +339,17 @@ export function openPreferences(section: string): void { _openAt?.(section); }
 // its ×, a click outside it or Escape
 export function initPreferencesButton(btn: HTMLElement, signal?: AbortSignal) {
   let overlay: HTMLElement | null = null;
-  let stop = () => {};
+  let built: ReturnType<typeof buildPreferences> | null = null;
   let offEsc = () => {};
+  let before: string[] | null = null;
   const close = () => {
-    stop();
+    if (before) {
+      open.clear();
+      before.forEach(s => open.add(s));
+      before = null;
+    }
+    built?.stop();
+    built = null;
     offEsc();
     overlay?.remove();
     overlay = null;
@@ -340,16 +367,21 @@ export function initPreferencesButton(btn: HTMLElement, signal?: AbortSignal) {
     const body = el('div', 'pref-dialog-body');
     box.append(x, el('div', 'start-title', 'Preferences'), body);
     overlay.append(box);
-    stop = buildPreferences(body);
     document.body.append(overlay);
+    built = buildPreferences(body);
     offEsc = onEscape(close, overlay);
     btn.classList.add('active');
   });
   _openAt = section => {
+    // That section alone is expanded; the others as they were, once closed
+    if (!overlay) {
+      before = [...open];
+      open.clear();
+    }
     open.add(section);
     if (!overlay) btn.click();
     const d = overlay?.querySelector<HTMLDetailsElement>(`details[data-section="${section}"]`);
-    if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); }
+    if (d) { d.open = true; built?.keepInView(section); }
   };
   signal?.addEventListener('abort', () => { close(); _openAt = null; });
 }
