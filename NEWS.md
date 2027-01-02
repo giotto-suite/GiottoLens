@@ -1,5 +1,8 @@
 # GiottoLens (development version)
 
+* Workflow steps check and call the analysis verbs in GiottoGenerics, where they moved from
+  GiottoClass (which no longer exports them). Requires GiottoClass 0.8.30, Giotto 4.3.12
+  and GiottoDisk 0.0.0.33, the versions built against it.
 * A giottoMulti opens like a giotto object: its samples are drawn side by side (or where its
   one `combinedSpace` puts them), with the multi's joint metadata, expression and dim
   reductions to colour by and pull. Its cells are `sample::id`.

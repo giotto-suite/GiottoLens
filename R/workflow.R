@@ -215,7 +215,7 @@
 #
 # `.methods(list(.method(...), ...), verb, ctor)`: `verb` is the Giotto generic
 # the methods dispatch through (`c(generic, package)`, e.g. c("reduceData",
-# "GiottoClass")) and `on` what it is tested on: "expression" (the class of
+# "GiottoGenerics")) and `on` what it is tested on: "expression" (the class of
 # the object's raw expression values) or a class name such as "igraph". NULL
 # verb: every method is offered. `ctor` is the Giotto constructor that makes
 # the param object from a method id (`normParam("log", base = 2)`), for
